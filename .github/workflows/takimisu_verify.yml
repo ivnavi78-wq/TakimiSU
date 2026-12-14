@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Check explicit numbered moves, stale progress protection and chapter previews.
+# Verify consecutive Radar chapters, first-volume labels and manual review of unconfirmed leads.
 
 on:
   push:

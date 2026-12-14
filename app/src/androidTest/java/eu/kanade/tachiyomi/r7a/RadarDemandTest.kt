@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.manga.RadarReviewReason
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -43,6 +44,9 @@ class RadarDemandTest {
         @Volatile
         var hold = false
 
+        @Volatile
+        var volumeChapters: List<Int>? = null
+
         override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
             requests.incrementAndGet()
             return MangasPage(
@@ -67,9 +71,10 @@ class RadarDemandTest {
                 entered.complete(Unit)
                 resume.await()
             }
-            val rows = (1..4).map { i ->
+            val volume = volumeChapters
+            val rows = (volume ?: (1..4).toList()).map { i ->
                 SChapter.create().apply {
-                    name = "Chapter $i"
+                    name = if (volume != null) "Том 1 Глава $i" else "Chapter $i"
                     chapter_number = i.toFloat()
                     url = "/candidate/$i"
                 }
@@ -93,13 +98,13 @@ class RadarDemandTest {
         SourceRadar.initCacheDir(InstrumentationRegistry.getInstrumentation().targetContext)
         prefs.getBoolean(SourceRadar.NOTIFY_BATCH_PREF_KEY, true).set(false)
         prefs.getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false).set(true)
-        suspend fun seed(url: String, numbers: List<Int>, complete: Boolean = false): tachiyomi.domain.manga.model.Manga {
+        suspend fun seed(url: String, numbers: List<Int>, complete: Boolean = false, read: Boolean = complete): tachiyomi.domain.manga.model.Manga {
             val row = BackupManga(
                 12,
                 url,
                 "The King of Soloplay",
                 description = "Alternative titles: Emperor of Solo Play",
-                chapters = numbers.map { i -> BackupChapter("/$i", "Chapter $i", read = complete, chapterNumber = i.toFloat()) },
+                chapters = numbers.map { i -> BackupChapter("/$i", "Chapter $i", read = read, chapterNumber = i.toFloat()) },
                 status = if (complete) SManga.COMPLETED else SManga.ONGOING,
                 initialized = true,
             )
@@ -130,6 +135,20 @@ class RadarDemandTest {
             val first = checkNotNull(radar.scanIfNeeded(ready))
             check(follower.await() == first && first.aheadBy == 3)
             check(donor.requests.get() == start + 3)
+            val tail = seed("/tail", listOf(252, 253), read = true)
+            donor.volumeChapters = (252..257).toList()
+            val confirmed = checkNotNull(radar.scanIfNeeded(tail, force = true))
+            check(confirmed.aheadBy == 4 && confirmed.continuationEnd == 257.0)
+            check(SourceRadar.aheadMap.value[tail.id] == 4)
+            donor.volumeChapters = listOf(252, 253, 255, 256, 257)
+            val uncertain = checkNotNull(radar.scanWithDetails(tail, force = true))
+            check(uncertain.match == null && uncertain.review?.reason == RadarReviewReason.MISSING_NEXT)
+            check(uncertain.review?.candidate?.remoteUrl == "/candidate")
+            check(tail.id !in SourceRadar.matchMap.value && tail.id !in SourceRadar.aheadMap.value)
+            val requests = donor.requests.get()
+            val cached = checkNotNull(radar.scanWithDetails(tail))
+            check(cached.cached && cached.review == uncertain.review && donor.requests.get() == requests)
+            donor.volumeChapters = null
             SourceRadar.clearCacheForManga(ready.id)
             donor.hold = true
             withTimeout(30000) {
