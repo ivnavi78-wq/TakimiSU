@@ -1,0 +1,62 @@
+{
+  "branch": "fix/build187-feedback",
+  "commit": "c42c93f01473b4136bf8fca0bf49565b5cd37398",
+  "run": 49339369848,
+  "runNumber": 120,
+  "versionCode": 202,
+  "versionName": "1.14.2-13016",
+  "package": "app.takimisu.dev",
+  "published": false,
+  "artifactId": 16783412224,
+  "artifactSha256": "7fd0f3455a7bb8a3c3f1527e5441ac60a40d6c83f6acd79e98e5013931e792c3",
+  "signingCertificateSha256": "6b7ed90b63e71209606b5769246c2d9cae7309241a654ec88aea71c7816dc5b9",
+  "referenceArm64Code": 201,
+  "referenceArm64Sha256": "f1549b928b56d1cb632dbed87ee8011a6c630babdb5cfec9cb4e897da50cc389",
+  "matchesReferenceSigner": true,
+  "artifacts": {
+    "arm64-v8a": {
+      "size": 50159085,
+      "sha256": "8feecf606f9eb01779122cae8ffcaa29d8a35eaf5de5762f4291c2ee4fe05adb",
+      "driveConfig": false
+    },
+    "armeabi-v7a": {
+      "size": 46176753,
+      "sha256": "897e86aa380ecbea045dfe4e67d2e191f6e13809fbde6afd58c67b1fe5f8de54",
+      "driveConfig": false
+    },
+    "universal": {
+      "size": 93925326,
+      "sha256": "2c5bdcbe008eca9e37d1e2400850d98bb61fdc5a957d092cd092a5d6070688e2",
+      "driveConfig": false
+    },
+    "x86": {
+      "size": 51792273,
+      "sha256": "16917c0b4d5a37f25f3fcbe981aec2f705328ad5b84f90b2f03cbe86222cafe0",
+      "driveConfig": false
+    },
+    "x86_64": {
+      "size": 52865197,
+      "sha256": "bbc880c5b83070a78854e0ac69f073131b1730e6b754d03d7f624696c4d7a79a",
+      "driveConfig": false
+    }
+  },
+  "jvm": {
+    "passed": 738,
+    "tests": 739,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "radar": {
+    "tests": 30,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "skippedTests": [
+    "measure native protobuf export and decode()"
+  ],
+  "reportSha256": "dde6228371665403d10f01b7c34e5aafea16145ceb779ad84595374fe8e0f024",
+  "androidEvidence": "radar-continuation.json",
+  "physicalDeviceVerified": false
+}

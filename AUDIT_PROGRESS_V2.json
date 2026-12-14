@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-14",
-  "snapshot": "Радар и продолжение серии · audit/radar-continuation.md · Verify №116, Android №48 на 0d7a60dfc. На JVM прошли 738 тестов, один дополнительный замер памяти бэкапа пропущен. На трёх эмуляторах Android 16 и 17 прошли 207 проверок. Предыдущий блок в audit/numbered-transfer.md. В №201 этих изменений нет. Проверка на реальных источниках открыта.",
+  "snapshot": "Радар и продолжение серии · audit/radar-continuation.md · Verify №116, Android №48 на 0d7a60dfc. На JVM прошли 738 тестов, один дополнительный замер памяти бэкапа пропущен. На трёх эмуляторах Android 16 и 17 прошли 207 проверок. Предыдущий блок в audit/numbered-transfer.md. Контрольная сборка №202 на c42c93f01 · audit/ci-results/feedback-202.json. В канале осталась №201. Проверка на реальных источниках открыта.",
   "phases": [
     "audit",
     "implementation",
