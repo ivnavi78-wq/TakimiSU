@@ -2077,15 +2077,17 @@ class MangaScreenModel(
         }
     }
 
+    // KMK -->
     fun dismissRadarMatch() {
-        updateSuccessState { it.copy(radarMatch = null, radarCheckedEmpty = false) }
+        updateSuccessState { it.copy(radarMatch = null, radarReview = null, radarCheckedEmpty = false) }
     }
 
     fun ignoreRadarManga() {
         val current = successState ?: return
         SourceRadar.ignoreManga(current.manga.id)
-        updateSuccessState { it.copy(radarMatch = null, radarCheckedEmpty = false) }
+        dismissRadarMatch()
     }
+    // KMK <--
 
     fun ignoreRadarSource(sourceId: Long) {
         val current = successState ?: return
@@ -2107,7 +2109,9 @@ class MangaScreenModel(
         } else {
             null
         }
-        updateSuccessState { it.copy(radarMatch = nextMatch, radarCheckedEmpty = false) }
+        // KMK -->
+        updateSuccessState { it.copy(radarMatch = nextMatch, radarReview = null, radarCheckedEmpty = false) }
+        // KMK <--
     }
 
     fun openRadarMatch(match: RadarMatch, onOpened: (Long) -> Unit) {
@@ -2218,14 +2222,18 @@ class MangaScreenModel(
             },
         )
         var outcome = "unfinished"
+        // KMK -->
+        var scan: RadarScanResult? = null
+        // KMK <--
         fun sameIdentity(state: State.Success): Boolean =
             state.manga.id == manga.id && state.manga.source == manga.source && state.manga.url == manga.url
         try {
             val current = successState ?: return
             if (!sameIdentity(current)) return
-            updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = true, radarCheckedEmpty = false) else it }
             // KMK -->
-            val match = sourceRadar.scanIfNeeded(manga, force = force)
+            updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = true, radarReview = null, radarCheckedEmpty = false) else it }
+            val result = sourceRadar.scanWithDetails(manga, force = force)
+            scan = result
             // KMK <--
             val live = getManga.awaitStrict(manga.id)
             if (live == null || live.source != manga.source || live.url != manga.url ||
@@ -2238,8 +2246,11 @@ class MangaScreenModel(
                     it
                 } else {
                     it.copy(
-                        radarMatch = match,
-                        radarCheckedEmpty = force && match == null,
+                        // KMK -->
+                        radarMatch = result?.match,
+                        radarReview = result?.review,
+                        radarCheckedEmpty = force && result?.match == null,
+                        // KMK <--
                     )
                 }
             }
@@ -2256,7 +2267,21 @@ class MangaScreenModel(
                 updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = false) else it }
             } finally {
                 radarUiLock.unlock()
-                eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, outcome)
+                // KMK -->
+                eu.kanade.tachiyomi.data.library.TakimiTimings.finish(
+                    timing,
+                    outcome,
+                    units = scan?.match?.aheadBy,
+                    dataPath = when {
+                        scan == null -> null
+                        scan.cached -> "cache"
+                        scan.review != null -> "review"
+                        scan.match != null -> "match"
+                        else -> "no_match"
+                    },
+                    reasonCounts = scan?.reasons,
+                )
+                // KMK <--
             }
         }
     }
@@ -2307,6 +2332,9 @@ class MangaScreenModel(
             // KMK <--
             // TakimiSU -->
             val radarMatch: RadarMatch? = null,
+            // KMK -->
+            val radarReview: RadarReview? = null,
+            // KMK <--
             val isRadarChecking: Boolean = false,
             val radarCheckedEmpty: Boolean = false,
             // TakimiSU <--

@@ -128,7 +128,9 @@ private fun FindingRow(finding: Finding, featured: Boolean = false) {
             MangaCover.Book(data = finding.title.manga, modifier = Modifier.width(if (featured) 64.dp else 40.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(finding.title.manga.title, style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
-                Text("${match.sourceName} · ${numbers.format(match.currentMaxChapter)} → ${numbers.format(match.remoteMaxChapter)}", style = MaterialTheme.typography.bodySmall)
+                // KMK -->
+                Text("${match.sourceName} · ${numbers.format(match.currentMaxChapter)} → ${numbers.format(match.continuationEnd)}", style = MaterialTheme.typography.bodySmall)
+                // KMK <--
             }
             Text("+${match.aheadBy}", color = MaterialTheme.colorScheme.primary)
         }

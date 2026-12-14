@@ -300,6 +300,17 @@
     <string name="takimi_library_metadata_cost">Вместе с главами проверять обложку и описание. Некоторые источники делают для этого дополнительный запрос.</string>
     <string name="takimi_reader_inherit_preset">По умолчанию (%1$s)</string>
     <string name="takimi_radar_loading">Загрузка находок…</string>
+    <!-- KMK -->
+    <string name="takimi_radar_lead">%1$s · до главы %2$d (+%3$d)</string>
+    <string name="takimi_radar_review">%1$s · до главы %2$s, у вас %3$s</string>
+    <string name="takimi_radar_numbering">Нумерация неоднозначна. Сверьте главы в источнике.</string>
+    <string name="takimi_radar_missing_boundary">Не удалось сопоставить главу %1$d с вашей последней главой.</string>
+    <string name="takimi_radar_missing_next">Не найдена целая глава %1$d. Дальше есть главы с большими номерами.</string>
+    <string name="takimi_radar_open_source">Открыть источник</string>
+    <string name="takimi_radar_retry">Проверить ещё раз</string>
+    <string name="takimi_radar_details">Подробности</string>
+    <string name="takimi_radar_hide_details">Свернуть</string>
+    <!-- KMK -->
     <string name="takimi_radar_empty">В библиотеке пока нет найденных опережений</string>
     <string name="takimi_radar_count">Тайтлов с опережением: %1$d</string>
     <string name="takimi_radar_all">Показать все %1$d</string>

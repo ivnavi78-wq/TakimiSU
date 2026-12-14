@@ -55,7 +55,6 @@ import tachiyomi.core.common.util.TakimiTitleEngine
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
-import tachiyomi.domain.chapter.service.ChapterCoverage
 import tachiyomi.domain.chapter.service.ChapterIdentity
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.chapter.service.missingChapterRanges
@@ -150,7 +149,11 @@ data class RadarMatch(
     val remoteThumbnailUrl: String? = null,
     val alternatives: List<RadarAlternative> = emptyList(),
     val coveredMissingChapters: List<Int> = emptyList(),
-)
+) {
+    // KMK -->
+    val continuationEnd: Double get() = if (aheadBy > 0) currentMaxChapter + aheadBy else remoteMaxChapter
+    // KMK <--
+}
 
 @Serializable
 private data class RememberedRadarDonor(
@@ -162,12 +165,26 @@ private data class RememberedRadarDonor(
     val checkedAtMillis: Long,
 )
 
+// KMK -->
+/** This candidate can only be opened for inspection. It is never a donor or a badge. */
+@Serializable
+data class RadarReview(val candidate: RadarMatch, val reason: RadarReviewReason)
+
+internal data class RadarScanResult(
+    val match: RadarMatch?,
+    val review: RadarReview?,
+    val cached: Boolean = false,
+    val reasons: Map<String, Int>? = null,
+)
+
 @Serializable
 private data class RadarCacheEntry(
     val checkedAtMillis: Long,
     val match: RadarMatch? = null,
     val snapshotKey: String? = null,
+    val review: RadarReview? = null,
 )
+// KMK <--
 
 class SourceRadar(
     private val preferenceStore: PreferenceStore,
@@ -229,17 +246,19 @@ class SourceRadar(
     // KMK -->
     private fun saveCache(
         manga: Manga,
-        match: RadarMatch?,
+        result: RadarScanResult,
         snapshotKey: String,
         expectedEpoch: Long,
         remember: Boolean,
     ): Boolean = synchronized(cacheIoLock) {
         if (cacheEpoch.get() != expectedEpoch) return@synchronized false
         val cache = readCache().toMutableMap()
+        val match = result.match
         cache[manga.id.toString()] = RadarCacheEntry(
             checkedAtMillis = System.currentTimeMillis(),
             match = match,
             snapshotKey = snapshotKey,
+            review = result.review,
         )
         if (!writeCache(cache)) return@synchronized false
         // Keep donor publication ordered with cache clear/ignore operations.
@@ -253,8 +272,16 @@ class SourceRadar(
         force: Boolean = false,
         replacementMode: Boolean = false,
         automatic: Boolean = !force,
-    ): RadarMatch? {
-        suspend fun scan(): RadarMatch? = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
+    ): RadarMatch? = scanWithDetails(manga, force, replacementMode, automatic)?.match
+
+    // KMK -->
+    internal suspend fun scanWithDetails(
+        manga: Manga,
+        force: Boolean = false,
+        replacementMode: Boolean = false,
+        automatic: Boolean = !force,
+    ): RadarScanResult? {
+        suspend fun scan(): RadarScanResult? = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
             scanUnlocked(manga, force, replacementMode, automatic)
         }
         // Batch timing is recorded once, not for every title in a large library.
@@ -265,7 +292,8 @@ class SourceRadar(
         }
     }
 
-    private suspend fun scanUnlocked(manga: Manga, force: Boolean, replacementMode: Boolean, automatic: Boolean): RadarMatch? = withIOContext {
+    private suspend fun scanUnlocked(manga: Manga, force: Boolean, replacementMode: Boolean, automatic: Boolean): RadarScanResult? = withIOContext {
+        // KMK <--
         if (manga.isLocal() || manga.source == MERGED_SOURCE_ID) return@withIOContext null
         if ((automatic && !isAutoScanEnabled()) || (!force && isMangaIgnored(manga.id))) return@withIOContext null
         val detectedErrMsg = detectUpdateErrorForManga(manga.id)
@@ -289,7 +317,7 @@ class SourceRadar(
                 digest.update(bytes)
             }
             // KMK -->
-            add("radar-identity-coverage-v4")
+            add("radar-identity-coverage-v5")
             // Installed/removed sources and pinning affect the candidate set and order.
             sourceManager.getOnlineSources().sortedBy { it.id }.forEach {
                 add(it.id)
@@ -373,17 +401,27 @@ class SourceRadar(
                 // KMK -->
                 if (!snapshotStillCurrent()) return@withIOContext null
                 return@withIOContext synchronized(cacheIoLock) {
-                    if (cacheEpoch.get() == initialEpoch) cached.match?.takeIf { it.mangaId == manga.id } else null
+                    if (cacheEpoch.get() != initialEpoch) return@synchronized null
+                    setStatus(manga.id, null)
+                    RadarScanResult(
+                        cached.match?.takeIf { it.mangaId == manga.id },
+                        cached.review?.takeIf { it.candidate.mangaId == manga.id },
+                        cached = true,
+                    )
                 }
                 // KMK <--
             }
         }
         // A one-off manual scan does not change the user's automatic-search exclusions.
 
-        val currentMax = RadarChapterPolicy.maximum(localKeys) ?: 0.0
+        // KMK -->
+        val localSeries = RadarChapterPolicy.Series(localKeys)
+        val currentMax = localSeries.maximum
+        var review: RadarReview? = null
+        val reasons = mutableMapOf<String, Int>()
+        // KMK <--
         val localMissingCount = verifiedGapRanges.sumOf { it.count }
         val localGapRanges = verifiedGapRanges
-        val localHasSeasonMarkers = localKeys.any { it.season != null || it.volume != null }
         // Reuse a persisted bridge only while its source and URL agree with the donor row.
         val knownLink = if (!force && !effectiveReplacement) {
             TakimiChapterBridgeStore.getLinkForPrimary(manga.id)
@@ -632,12 +670,16 @@ class SourceRadar(
                     continue
                 }
                 matchedSources++
-                val (remoteMax, _, remoteSManga, remoteNumbers, remoteHasSeasonMarkers) = remoteHit
-                val coveredMissing = if (localHasSeasonMarkers || remoteHasSeasonMarkers) {
-                    emptyList()
+                // KMK -->
+                val remoteMax = remoteHit.series.maximum
+                val remoteSManga = remoteHit.manga
+                val coveredMissing = if (hasGaps) {
+                    RadarChapterPolicy.wholeNumbers(remoteHit.keys)
+                        .filter { number -> localGapRanges.any { number in it.first..it.last } }.sorted()
                 } else {
-                    remoteNumbers.filter { number -> localGapRanges.any { number in it.first..it.last } }.sorted()
+                    emptyList()
                 }
+                // KMK <--
                 if (remoteMax > highestRemoteSeen) {
                     highestRemoteSeen = remoteMax
                 }
@@ -648,7 +690,32 @@ class SourceRadar(
 
                 val diff = remoteMax - currentMax
                 val isSameSourceFix = allowSameSourceFix && candidateSource.id == manga.source && remoteSManga.url != manga.url
-                val verifiedAhead = ChapterCoverage.contiguousAhead(localWholeNumbers, remoteNumbers)
+                // KMK -->
+                val continuation = localSeries.continuationIn(remoteHit.series)
+                val verifiedAhead = continuation.count
+                fun candidate(displaySourceName: String) = RadarMatch(
+                    mangaId = manga.id,
+                    sourceId = candidateSource.id,
+                    sourceName = displaySourceName,
+                    queryTitle = searchTitle,
+                    currentMaxChapter = currentMax,
+                    remoteMaxChapter = remoteMax,
+                    aheadBy = verifiedAhead,
+                    checkedAtMillis = System.currentTimeMillis(),
+                    remoteUrl = remoteSManga.url,
+                    remoteTitle = remoteSManga.title.ifBlank { searchTitle },
+                    remoteThumbnailUrl = remoteSManga.thumbnail_url,
+                    coveredMissingChapters = coveredMissing,
+                )
+                val reason = continuation.review
+                if (reason != null) {
+                    val label = reason.name.lowercase()
+                    reasons[label] = (reasons[label] ?: 0) + 1
+                    if (remoteMax > (review?.candidate?.remoteMaxChapter ?: 0.0) && remoteSManga.url.isNotBlank()) {
+                        review = RadarReview(candidate(candidateSource.name), reason)
+                    }
+                }
+                // KMK <--
                 val normalAheadHit = verifiedAhead > 0
                 val gapFillHit = coveredMissing.isNotEmpty()
                 val replacementHit = effectiveReplacement &&
@@ -684,20 +751,7 @@ class SourceRadar(
                         (aheadCount == prevBest.aheadBy && coveredMissing.size > prevBest.coveredMissingChapters.size) ||
                         (aheadCount == prevBest.aheadBy && coveredMissing.size == prevBest.coveredMissingChapters.size && remoteMax > prevBest.remoteMaxChapter)
                     if (isBetter) {
-                        bestMatch = RadarMatch(
-                            mangaId = manga.id,
-                            sourceId = candidateSource.id,
-                            sourceName = displaySourceName,
-                            queryTitle = searchTitle,
-                            currentMaxChapter = currentMax,
-                            remoteMaxChapter = remoteMax,
-                            aheadBy = aheadCount,
-                            checkedAtMillis = System.currentTimeMillis(),
-                            remoteUrl = remoteSManga.url,
-                            remoteTitle = remoteSManga.title.ifBlank { searchTitle },
-                            remoteThumbnailUrl = remoteSManga.thumbnail_url,
-                            coveredMissingChapters = coveredMissing,
-                        )
+                        bestMatch = candidate(displaySourceName)
                     }
                 }
             }
@@ -755,13 +809,20 @@ class SourceRadar(
             setStatus(manga.id, "Список глав изменился; результат проверки устарел")
             return@withIOContext null
         }
+        // KMK -->
+        val result = RadarScanResult(
+            bestMatch,
+            review.takeIf { bestMatch == null },
+            reasons = reasons + mapOf("checked" to checkedSources, "matched" to matchedSources, "failed" to failedSources),
+        )
         // A partial or failed scan is not proof that no donor exists.
         if (bestMatch != null || RadarCachePolicy.canCacheNegative(checkedSources, candidateSources.size, failedSources, deferredSources.size)) {
-            if (!saveCache(manga, bestMatch, initialSignature, initialEpoch, remember = !effectiveReplacement)) {
+            if (!saveCache(manga, result, initialSignature, initialEpoch, remember = !effectiveReplacement)) {
                 return@withIOContext null
             }
         }
-        synchronized(cacheIoLock) { bestMatch.takeIf { cacheEpoch.get() == initialEpoch } }
+        synchronized(cacheIoLock) { result.takeIf { cacheEpoch.get() == initialEpoch } }
+        // KMK <--
     }
 
     private fun shortErrorLabel(e: Throwable): String {
@@ -826,14 +887,13 @@ class SourceRadar(
         return candTags != expTags
     }
 
+    // KMK -->
     private data class RemoteChapterHit(
-        val first: Double,
-        val second: Int,
-        val third: SManga,
-        val integerChapterNumbers: Set<Int>,
-        val hasSeasonMarkers: Boolean,
+        val series: RadarChapterPolicy.Series,
+        val manga: SManga,
         val keys: List<ChapterIdentity.Key>,
     )
+    // KMK <--
 
     private suspend fun findRemoteMaxChapter(
         source: CatalogueSource,
@@ -1003,15 +1063,10 @@ class SourceRadar(
                 val number = key.number?.toDouble()
                 number != null && number in 2018.0..2030.0 && max(currentMaxChapter, chapters.size.toDouble()) < 250.0
             }
-        val resolvedMax = RadarChapterPolicy.maximum(keys) ?: return null
-        return RemoteChapterHit(
-            resolvedMax,
-            keys.distinct().size,
-            targetManga,
-            RadarChapterPolicy.wholeNumbers(keys),
-            keys.any { it.season != null || it.volume != null },
-            keys,
-        )
+        // KMK -->
+        val series = RadarChapterPolicy.Series(keys)
+        return if (series.maximum > 0.0) RemoteChapterHit(series, targetManga, keys) else null
+        // KMK <--
     }
 
     private fun isSaneChapterJump(
@@ -1296,16 +1351,18 @@ class SourceRadar(
                         }.getOrNull()
                     }
                 }
-                if (sameHit != null && includesRequested(sameHit) && sameHit.third.url.isNotBlank() && sameHit.third.url != manga.url &&
+                // KMK -->
+                if (sameHit != null && includesRequested(sameHit) && sameHit.manga.url.isNotBlank() && sameHit.manga.url != manga.url &&
                     (!automatic || RadarChapterPolicy.coversBoundary(localKeys, sameHit.keys))
                 ) {
                     val sameCandidate = RadarRepairCandidate(
                         sourceId = sameSource.id,
                         sourceName = sameSource.name,
-                        remoteUrl = sameHit.third.url,
-                        remoteTitle = sameHit.third.title.ifBlank { manga.title },
-                        remoteThumbnailUrl = sameHit.third.thumbnail_url,
-                        remoteMaxChapter = sameHit.first,
+                        remoteUrl = sameHit.manga.url,
+                        remoteTitle = sameHit.manga.title.ifBlank { manga.title },
+                        remoteThumbnailUrl = sameHit.manga.thumbnail_url,
+                        remoteMaxChapter = sameHit.series.maximum,
+                        // KMK <--
                         isSameSourceUrlFix = true,
                     )
                     if (!permissionCurrent()) return@withIOContext emptyList()
@@ -1393,7 +1450,10 @@ class SourceRadar(
                 // KMK -->
                 if (hit == null || !includesRequested(hit) || sourceManager.get(src.id) !== src || !sourceAllowed(src.id)) continue
                 // KMK <--
-                val (remoteMax, _, remoteSManga) = hit
+                // KMK -->
+                val remoteMax = hit.series.maximum
+                val remoteSManga = hit.manga
+                // KMK <--
                 if (remoteSManga.url.isBlank()) continue
                 if (automatic && !RadarChapterPolicy.coversBoundary(localKeys, hit.keys)) continue
                 val sane = currentMax <= 0.0 || remoteMax <= currentMax || isSaneChapterJump(currentMax, remoteMax, localChapters.size)
@@ -1879,6 +1939,13 @@ class SourceRadar(
                 var changed = false
                 val updated = parsed.toMutableMap()
                 for ((key, entry) in parsed) {
+                    // KMK -->
+                    if (entry.review?.candidate?.sourceId == sourceId) {
+                        updated.remove(key)
+                        changed = true
+                        continue
+                    }
+                    // KMK <--
                     val m = entry.match ?: continue
                     val remainingAlts = m.alternatives.filterNot { it.sourceId == sourceId }
                     if (m.sourceId == sourceId) {

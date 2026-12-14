@@ -135,6 +135,8 @@ import eu.kanade.tachiyomi.ui.manga.MangaScreenModel
 import eu.kanade.tachiyomi.ui.manga.MergedMangaData
 import eu.kanade.tachiyomi.ui.manga.PagePreviewState
 import eu.kanade.tachiyomi.ui.manga.RadarMatch
+import eu.kanade.tachiyomi.ui.manga.RadarReview
+import eu.kanade.tachiyomi.ui.manga.RadarReviewReason
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
@@ -757,6 +759,9 @@ private fun MangaScreenSmallImpl(
                             SourceRadarSection(
                                 mangaId = state.manga.id,
                                 match = state.radarMatch,
+                                // KMK -->
+                                review = state.radarReview,
+                                // KMK <--
                                 isChecking = state.isRadarChecking,
                                 checkedEmpty = state.radarCheckedEmpty,
                                 onCheckRadar = onCheckRadarClicked,
@@ -1294,6 +1299,9 @@ private fun MangaScreenLargeImpl(
                             SourceRadarSection(
                                 mangaId = state.manga.id,
                                 match = state.radarMatch,
+                                // KMK -->
+                                review = state.radarReview,
+                                // KMK <--
                                 isChecking = state.isRadarChecking,
                                 checkedEmpty = state.radarCheckedEmpty,
                                 onCheckRadar = onCheckRadarClicked,
@@ -1670,6 +1678,9 @@ private fun onChapterItemClick(
 private fun SourceRadarSection(
     mangaId: Long = -1L,
     match: RadarMatch?,
+    // KMK -->
+    review: RadarReview?,
+    // KMK <--
     isChecking: Boolean,
     checkedEmpty: Boolean,
     onCheckRadar: () -> Unit,
@@ -1702,6 +1713,9 @@ private fun SourceRadarSection(
                 remoteUrl = alt.remoteUrl,
                 remoteTitle = alt.remoteTitle,
                 remoteThumbnailUrl = alt.remoteThumbnailUrl,
+                // KMK -->
+                coveredMissingChapters = alt.coveredMissingChapters,
+                // KMK <--
             )
         } else {
             match
@@ -1715,12 +1729,22 @@ private fun SourceRadarSection(
                 modifier = Modifier.padding(MaterialTheme.padding.medium),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                val radarSuffix = if (activeMatch.aheadBy > 0) " (+${activeMatch.aheadBy})" else ""
+                // KMK -->
                 Text(
-                    text = "Радар: на ${activeMatch.sourceName} доступно до гл. ${activeMatch.remoteMaxChapter.toInt()}$radarSuffix",
+                    text = if (activeMatch.aheadBy > 0) {
+                        stringResource(
+                            KMR.strings.takimi_radar_lead,
+                            activeMatch.sourceName,
+                            activeMatch.continuationEnd.toInt(),
+                            activeMatch.aheadBy,
+                        )
+                    } else {
+                        activeMatch.sourceName
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                // KMK <--
                 if (activeMatch.remoteTitle.isNotBlank()) {
                     Text(
                         text = "Найдено: ${activeMatch.remoteTitle}",
@@ -1923,44 +1947,64 @@ private fun SourceRadarSection(
         }
         // KMK <--
     } else {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilterChip(
-                selected = isChecking,
-                enabled = !isChecking,
-                onClick = onCheckRadar,
-                label = {
-                    val isProblemOrMissing = statusText != null && (
-                        statusText.contains("ошибк", ignoreCase = true) ||
-                            statusText.contains("совпадений: 0", ignoreCase = true) ||
-                            statusText.contains("не найдено", ignoreCase = true) ||
-                            statusText.contains("пропущено:", ignoreCase = true) ||
-                            statusText.contains("нет других", ignoreCase = true)
-                        )
+        // KMK -->
+        Column(modifier = modifier.fillMaxWidth()) {
+            var expanded by remember(mangaId, statusText) { mutableStateOf(false) }
+            if (review != null) {
+                val candidate = review.candidate
+                val numbers = remember { java.text.NumberFormat.getNumberInstance().apply { isGroupingUsed = false } }
+                Text(
+                    text = stringResource(
+                        KMR.strings.takimi_radar_review,
+                        candidate.sourceName,
+                        numbers.format(candidate.remoteMaxChapter),
+                        numbers.format(candidate.currentMaxChapter),
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = when (review.reason) {
+                        RadarReviewReason.NUMBERING -> stringResource(KMR.strings.takimi_radar_numbering)
+                        RadarReviewReason.MISSING_BOUNDARY ->
+                            stringResource(KMR.strings.takimi_radar_missing_boundary, candidate.currentMaxChapter.toInt())
+                        RadarReviewReason.MISSING_NEXT ->
+                            stringResource(KMR.strings.takimi_radar_missing_next, candidate.currentMaxChapter.toInt() + 1)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (review != null && onOpenSource != null) {
+                    TextButton(onClick = { onOpenSource(review.candidate) }) {
+                        Text(stringResource(KMR.strings.takimi_radar_open_source))
+                    }
+                }
+                TextButton(onClick = onCheckRadar, enabled = !isChecking) {
                     Text(
                         when {
                             isChecking -> "Радар: поиск..."
-                            checkedEmpty && isProblemOrMissing -> "Радар: не найдено • Повторить"
-                            checkedEmpty -> "Радар: актуально • Повторить"
+                            checkedEmpty || review != null -> stringResource(KMR.strings.takimi_radar_retry)
                             else -> "Радар источников"
                         },
                     )
-                },
-            )
-            if (!statusText.isNullOrBlank()) {
+                }
+                if (!statusText.isNullOrBlank() && (review != null || '\n' in statusText)) {
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(stringResource(if (expanded) KMR.strings.takimi_radar_hide_details else KMR.strings.takimi_radar_details))
+                    }
+                }
+            }
+            if (!statusText.isNullOrBlank() && (review == null || expanded)) {
                 Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = if (expanded) statusText else statusText.substringBefore('\n'),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
                 )
             }
         }
+        // KMK <--
     }
 }
 // TakimiSU <--

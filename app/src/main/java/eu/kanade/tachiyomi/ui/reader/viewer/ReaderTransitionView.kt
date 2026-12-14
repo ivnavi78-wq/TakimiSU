@@ -135,11 +135,9 @@ class ReaderTransitionView @JvmOverloads constructor(
                             val matchMap by SourceRadar.matchMap.collectAsState()
                             val radarMatch = matchMap[it.mangaId]
                             if (radarMatch != null && radarMatch.aheadBy > 0) {
-                                val remoteCh = if (radarMatch.remoteMaxChapter % 1.0 == 0.0) {
-                                    radarMatch.remoteMaxChapter.toInt().toString()
-                                } else {
-                                    radarMatch.remoteMaxChapter.toString()
-                                }
+                                // KMK -->
+                                val remoteCh = radarMatch.continuationEnd.toInt()
+                                // KMK <--
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.secondaryContainer,

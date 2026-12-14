@@ -1429,7 +1429,9 @@ object TakimiV21Coordinator {
             }
             fun eligible(chapter: tachiyomi.domain.chapter.model.Chapter): Boolean =
                 chapter.mangaId == donorManga.id && chapter.id > 0L && chapter.url.isNotBlank() &&
-                    RadarChapterPolicy.isNumericChapter(ChapterIdentity.identify(chapter.name, chapter.chapterNumber), chapter.chapterNumber) &&
+                    // KMK -->
+                    RadarChapterPolicy.isNumericChapter(ChapterIdentity.identify(chapter.name, chapter.chapterNumber), chapter.chapterNumber, allowDefaultVolume = true) &&
+                    // KMK <--
                     chapter.chapterNumber > boundary + 0.001 &&
                     (beforeChapterNumber == null || chapter.chapterNumber < beforeChapterNumber - 0.001)
             var chapters = runBridgeCatching { getChapters.awaitStrict(donorManga.id, applyFilter = false) }.getOrNull()
@@ -1524,7 +1526,9 @@ object TakimiV21Coordinator {
         }
         fun inRequestedRange(chapter: tachiyomi.domain.chapter.model.Chapter): Boolean =
             chapter.id > 0L && chapter.url.isNotBlank() &&
-                RadarChapterPolicy.isNumericChapter(ChapterIdentity.identify(chapter.name, chapter.chapterNumber), chapter.chapterNumber) &&
+                // KMK -->
+                RadarChapterPolicy.isNumericChapter(ChapterIdentity.identify(chapter.name, chapter.chapterNumber), chapter.chapterNumber, allowDefaultVolume = true) &&
+                // KMK <--
                 chapter.chapterNumber > afterChapterNumber + 0.001 &&
                 (beforeChapterNumber == null || chapter.chapterNumber < beforeChapterNumber - 0.001)
 
