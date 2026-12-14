@@ -1,5 +1,9 @@
 # TakimiSU — передача контекста между чатами
 
+## Радар и продолжение серии · 14 декабря 2026 года
+
+[Проверка продолжения](audit/radar-continuation.md). Радар показывает, сколько целых глав идёт подряд после последней местной. Если у источника больше максимальный номер, но продолжение не подтверждено, можно посмотреть причину и открыть найденную версию вручную. Условия переноса прогресса сохранены. Правки в `fix/build187-feedback`, в №201 их нет. Предыдущий блок — [перенос по номерам](audit/numbered-transfer.md).
+
 ## Перенос по номерам с предпросмотром · 13 декабря 2026 года
 
 [Перенос по номерам и проверка отметок](audit/numbered-transfer.md). В `fix/build187-feedback` доступен отдельный выбор «Перенести по номерам». Приложение показывает совпавшие отметки и закладки глав, примеры пропусков и наличие следующего номера. Неполный перенос требует согласия для каждого тайтла. Только после проверки записи приложение убирает оригинал из библиотеки. Фоновый режим не получает это разрешение. В №201 этих изменений ещё нет.
@@ -460,7 +464,7 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 ## 4. Актуальный срез (заменять после каждого блока)
 
-[Перенос по номерам и проверка отметок](audit/numbered-transfer.md). [Verify №115](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49087721119) и [Android №47](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49087721121). Прошли 733 теста на JVM, пропущен один дополнительный замер памяти. На Android 16 и 17 прошли 207 проверок на трёх конфигурациях. Полный аудит **74,9%**, основной план **74,8%**, R10 **79,2%**. Физическая приёмка открыта. До выпуска остаются также [исправления по диагностике №201](audit/feedback-201-migration.md) и [изменения ленты](audit/webtoon-joins.md).
+[Проверка продолжения](audit/radar-continuation.md) на [`0d7a60dfc`](https://github.com/ivnavi78-wq/TakimiSU/commit/0d7a60dfc8043c8ed985c92b7d9cec9716f89e51) · [Verify №116](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49332813857) · [Android №48](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49332813852). На JVM прошли 738 тестов, один дополнительный замер памяти бэкапа пропущен. На трёх эмуляторах Android 16 и 17 прошли 207 проверок. Изменения в `fix/build187-feedback` после №201. Публикации нет. Проверка на реальных источниках открыта.
 
 [Тестовая сборка №201](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-201) доступна через обновление приложения. Ветка `fix/build187-feedback`. [Сборка №119](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49023305816) на [`4472c8af7`](https://github.com/ivnavi78-wq/TakimiSU/commit/4472c8af7c8c63f9f1d53cd18b80dc66271c2b48). [Verify №111](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343312) и [Android №43](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/49020343317) проверили [`36996f088`](https://github.com/ivnavi78-wq/TakimiSU/commit/36996f088f6716e581503def60f99299f6a73b5c). После них изменился только файл запуска сборки. [Диагностика и проверка №201](audit/diagnostics-201.md). Полный план 74,9%, основной 74,8%, R10 79,2%. Физическая приёмка открыта.
 

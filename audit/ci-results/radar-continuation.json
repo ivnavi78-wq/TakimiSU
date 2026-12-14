@@ -1,0 +1,47 @@
+{
+  "verifyNumber": 116,
+  "verify": 49332813857,
+  "androidNumber": 48,
+  "android": 49332813852,
+  "commit": "0d7a60dfc8043c8ed985c92b7d9cec9716f89e51",
+  "devices": [
+    {
+      "api": 36,
+      "pageBytes": 4096,
+      "sha256": "412b7d71fa6ab9352b08e713b0464306211f0603fffc9a1e2c3b7f2735b3fdff",
+      "passed": 69,
+      "demandAndInvalidation": "passed"
+    },
+    {
+      "api": 37,
+      "pageBytes": 4096,
+      "sha256": "71cbdfc25e2a022f638ceecbc7b924754361f79d1aa024cec937fe64c0684515",
+      "passed": 69,
+      "demandAndInvalidation": "passed"
+    },
+    {
+      "api": 37,
+      "pageBytes": 16384,
+      "sha256": "c78c8bc438f0af829db3807200f158a57e2f4924dcac9aef888f7d125d99760c",
+      "passed": 69,
+      "demandAndInvalidation": "passed"
+    }
+  ],
+  "lint": {
+    "Warning": 178
+  },
+  "lintSha256": "8058805107e8f9f5212630d8057fa0e0543747581fd588aab5189ba9f71597dc",
+  "jvm": {
+    "tests": 739,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "radar": {
+    "tests": 30,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "jvmSha256": "41a07c22aee887fd54d1fb729636f47185604aaf366cc1b59544ba79f622e218"
+}

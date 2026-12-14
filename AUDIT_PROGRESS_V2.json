@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "as_of": "2026-12-13",
-  "snapshot": "Перенос с предпросмотром · audit/numbered-transfer.md · Verify №115 на bcbe68a0, Android №47 на bcbe68a0. Предыдущая проверка в audit/feedback-201-migration.md. Обновление №201 без этих правок. R10 в audit/feedback-r10.md. Физическая приёмка открыта.",
+  "as_of": "2026-12-14",
+  "snapshot": "Радар и продолжение серии · audit/radar-continuation.md · Verify №116, Android №48 на 0d7a60dfc. На JVM прошли 738 тестов, один дополнительный замер памяти бэкапа пропущен. На трёх эмуляторах Android 16 и 17 прошли 207 проверок. Предыдущий блок в audit/numbered-transfer.md. В №201 этих изменений нет. Проверка на реальных источниках открыта.",
   "phases": [
     "audit",
     "implementation",
@@ -3360,7 +3360,7 @@
           {
             "task": "Existing gap/completed/unread gating and source priority behavior",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-016, v1 I=1; [TODO:180](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L180); source reviewed"
+            "evidence": "AUDIT_PROGRESS.md: P-016, v1 I=1; [TODO:180](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L180); source reviewed · audit/radar-continuation.md · 4b3cffa4a"
           },
           {
             "task": "Remove redundant chapter read by both batch entry points and reject stale repair configuration",
@@ -3377,7 +3377,7 @@
           {
             "task": "Existing boundary and gap numeric policy fixtures",
             "state": "done",
-            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; RadarChapterPolicyTest 6/6"
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; RadarChapterPolicyTest 6/6 · audit/radar-continuation.md · 0d7a60dfc"
           },
           {
             "task": "Actual batch read count, library priority, manual and automatic integration fixtures",
@@ -3389,7 +3389,7 @@
           {
             "task": "Verify existing Radar chapter policy fixtures",
             "state": "done",
-            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; 6/6"
+            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; 6/6 · audit/radar-continuation.md · Verify №116, Android №48 · На JVM прошли 738 тестов, один дополнительный замер памяти бэкапа пропущен. На трёх эмуляторах Android 16 и 17 прошли 207 проверок."
           },
           {
             "task": "Verify new call-site behavior and device scenarios",
@@ -3444,21 +3444,21 @@
           {
             "task": "Отклонять неполные части, дубли ID, подменённую цель и неподтверждённое продолжение",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-017, v1 I=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33"
+            "evidence": "AUDIT_PROGRESS.md: P-017, v1 I=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33 · audit/radar-continuation.md · 4b3cffa4a"
           }
         ],
         "tests": [
           {
             "task": "Проверить главу целиком и частями, CJK, дробные и специальные главы, ложные разрывы",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-017; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33"
+            "evidence": "AUDIT_PROGRESS.md: P-017; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33 · audit/radar-continuation.md · 0d7a60dfc"
           }
         ],
         "ci": [
           {
             "task": "Проверить ChapterMatchingTest, RadarChapterPolicyTest и связанные правила переноса",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-017, historical V=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33"
+            "evidence": "AUDIT_PROGRESS.md: P-017, historical V=1; [TODO:210](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L210); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): ChapterMigrationPlanTest; MissingChaptersTest · audit/audit-70.md#p-017 · c078e2486, Verify #101, Android #33 · audit/radar-continuation.md · Verify №116, Android №48 · На JVM прошли 738 тестов, один дополнительный замер памяти бэкапа пропущен. На трёх эмуляторах Android 16 и 17 прошли 207 проверок."
           }
         ],
         "integration": [
@@ -3513,7 +3513,7 @@
           {
             "task": "Existing bounded cache and atomic file storage",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-018, v1 I=1; [TODO:191](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L191); source reviewed"
+            "evidence": "AUDIT_PROGRESS.md: P-018, v1 I=1; [TODO:191](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L191); source reviewed · audit/radar-continuation.md · 4b3cffa4a"
           },
           {
             "task": "Serialize generation/ignore/cache/donor operations; verify persisted bytes; unify freshness; include installed source/pin stamp and exclude deferred negative results",
@@ -3535,7 +3535,7 @@
           {
             "task": "Author freshness and complete-negative-cache fixtures",
             "state": "done",
-            "evidence": "Radar source commits https://github.com/ivnavi78-wq/TakimiSU/commit/8d80e4cfb576c91a9aad679a94941bf6266d701a and https://github.com/ivnavi78-wq/TakimiSU/commit/bda73f40bf6952f4e739f6dc2f11b0bd35197da9; not included in Verify #3; copied pure Kotlin cache policy 11/11 standalone checks, two JUnit methods authored; Gradle/Android pending"
+            "evidence": "Radar source commits https://github.com/ivnavi78-wq/TakimiSU/commit/8d80e4cfb576c91a9aad679a94941bf6266d701a and https://github.com/ivnavi78-wq/TakimiSU/commit/bda73f40bf6952f4e739f6dc2f11b0bd35197da9; not included in Verify #3; copied pure Kotlin cache policy 11/11 standalone checks, two JUnit methods authored; Gradle/Android pending · audit/radar-continuation.md · 0d7a60dfc"
           },
           {
             "task": "Concurrent clear/save, verified write failures, real preference and UI expiry fixtures",
@@ -3547,7 +3547,7 @@
           {
             "task": "Verify new Radar cache tests and actual storage integration",
             "state": "partial",
-            "evidence": "One-shot verify job 148416717434 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48335271247, checkout c8ddc46fddf460d687185200d8be4b7850d9bf41: all stages succeeded; SQLite 30/30, 460 JVM PASSED, RadarCachePolicyTest 2/2, benchmarks and Spotless. Actual storage/call-site/device scenarios pending."
+            "evidence": "One-shot verify job 148416717434 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48335271247, checkout c8ddc46fddf460d687185200d8be4b7850d9bf41: all stages succeeded; SQLite 30/30, 460 JVM PASSED, RadarCachePolicyTest 2/2, benchmarks and Spotless. Actual storage/call-site/device scenarios pending. · audit/radar-continuation.md · Verify №116, Android №48 · На JVM прошли 738 тестов, один дополнительный замер памяти бэкапа пропущен. На трёх эмуляторах Android 16 и 17 прошли 207 проверок."
           },
           {
             "task": "Verify SIMPLE-04 local Radar cache publication and retained stale result checks",
