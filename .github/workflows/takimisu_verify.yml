@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Check consent, restore and archive changes before the next signed candidate.
+# Verify local history cutoffs, synchronized snapshots and explicit imports.
 
 on:
   push:

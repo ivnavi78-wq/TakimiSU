@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
 import eu.kanade.domain.manga.interactor.UpdateManga
+import eu.kanade.tachiyomi.data.backup.LocalHistoryResetPolicy
+import eu.kanade.tachiyomi.data.backup.historyResetTimes
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
@@ -618,6 +620,13 @@ class MangaRestorer(
             } else {
                 emptyMap()
             }
+            // No chapter ID exists for a missing release. Only wider clears can cover it.
+            val ownerResetAt by lazy(LazyThreadSafetyMode.NONE) {
+                maxOf(
+                    requireNotNull(historyQueries.getGlobalHistoryResetAt().executeAsOne()),
+                    historyQueries.getMangaHistoryResetAt(listOf(manga.id)).executeAsOneOrNull()?.reset_at_millis ?: 0L,
+                )
+            }
             val resolvedHistory = mutableMapOf<Long, MutableList<BackupHistory>>()
             for ((chapterUrl, copies) in historyByUrl) {
                 currentCoroutineContext().ensureActive()
@@ -672,6 +681,7 @@ class MangaRestorer(
                         }
                     }
                     if (target == null) {
+                        if (isSync && LocalHistoryResetPolicy.afterReset(copy, ownerResetAt) == null) continue
                         // The remote snapshot retains history until this device has its chapter.
                         when {
                             isSync -> syncDeferredHistoryRows++
@@ -695,8 +705,14 @@ class MangaRestorer(
                     resolvedHistory.getOrPut(target) { mutableListOf() }.add(copy)
                 }
             }
-            for ((chapterId, copies) in resolvedHistory) {
+            // Read again inside the same transaction as the write. An explicit archive restore
+            // may bring old records back, but it must never remove this device's clear time.
+            val resets = if (isSync) historyResetTimes(resolvedHistory.keys) else emptyMap()
+            for ((chapterId, entries) in resolvedHistory) {
                 currentCoroutineContext().ensureActive()
+                val resetAt = resets[chapterId]
+                val copies = if (resetAt == null) entries else entries.mapNotNull { LocalHistoryResetPolicy.afterReset(it, resetAt) }
+                if (copies.isEmpty()) continue
                 // KMK <--
                 val readAt = copies.maxOf { it.lastRead }.coerceAtLeast(0L)
                 val duration = copies.maxOf { it.readDuration }.coerceAtLeast(0L)
@@ -711,6 +727,9 @@ class MangaRestorer(
                                 existing.duration_millis == session.durationMillis,
                         ) { "Conflicting imported reading session" }
                     } else {
+                        // KMK --> A retained pre-clear duration must not absorb new reading time.
+                        if (resetAt != null) historyQueries.upsert(chapterId, Date(readAt), session.durationMillis)
+                        // KMK <--
                         historyQueries.insertReadingSession(chapterId, session.id, session.endedAtMillis, session.durationMillis)
                     }
                 }

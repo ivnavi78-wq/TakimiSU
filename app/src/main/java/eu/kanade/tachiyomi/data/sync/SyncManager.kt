@@ -6,6 +6,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.BackupPreferencePolicy
+import eu.kanade.tachiyomi.data.backup.LocalHistoryResetPolicy
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -223,7 +224,7 @@ class SyncManager(
 
         logcat(LogPriority.DEBUG) { "Begin create backup" }
         // KMK -->
-        val localEntries = backupCreator.backupMangas(databaseManga, backupOptions)
+        val localEntries = backupCreator.backupMangas(databaseManga, backupOptions, forSync = true)
         SyncSnapshotPolicy.requireUniqueManga(localEntries)
         if (syncOptions.chapters && localEntries.isNotEmpty()) {
             val ids = databaseManga.associate { (it.source to it.url) to it.id }
@@ -567,7 +568,17 @@ class SyncManager(
         val categoryNames: Set<String> = emptySet(),
         val history: List<BackupHistory> = emptyList(),
         val tracks: List<Track> = emptyList(),
-    )
+        val resetAt: Long = 0L,
+        val resetByUniqueUrl: Map<String, Long> = emptyMap(),
+    ) {
+        fun visibleHistory(incoming: List<BackupHistory>): List<BackupHistory> {
+            if (resetAt == 0L && resetByUniqueUrl.isEmpty()) return incoming
+            return incoming.mapNotNull { row ->
+                val chapterReset = if (row.chapterIdentity == null) resetByUniqueUrl[row.url] else null
+                LocalHistoryResetPolicy.afterReset(row, maxOf(resetAt, chapterReset ?: 0L))
+            }
+        }
+    }
 
     /** Only read sections that might affect a no-op decision; each batch is short-lived. */
     private suspend fun readFilterState(
@@ -594,11 +605,22 @@ class SyncManager(
         } else {
             emptyList()
         }
+        val resetByTitle = mutableMapOf<Long, Long>()
+        val resetByUrl = mutableMapOf<Long, MutableMap<String, Long>>()
         val history = if (historyIds.isNotEmpty()) {
+            val global = requireNotNull(historyQueries.getGlobalHistoryResetAt().executeAsOne())
+            val mangaResets = historyQueries.getMangaHistoryResetAt(historyIds).executeAsList().associate { it.manga_id to it.reset_at_millis }
+            for (id in historyIds) resetByTitle[id] = maxOf(global, mangaResets[id] ?: 0L)
+            val chapterResets = historyQueries.getChapterHistoryResetAt(historyIds).executeAsList().associate { it.chapter_id to it.reset_at_millis }
             val sessions = historyQueries.getSyncSessionsByMangaIds(historyIds).executeAsList().groupBy { it.chapter_id }
             historyQueries.getBackupHistoryByMangaIds(historyIds).executeAsList().groupBy { it.manga_id }
                 .mapValues { (_, rows) ->
                     rows.map { row ->
+                        // Shared URLs always keep full restore matching before applying a chapter-specific clear.
+                        val cutoff = chapterResets[row.chapter_id]
+                        if (cutoff != null && row.duplicate_url == 0L) {
+                            resetByUrl.getOrPut(row.manga_id) { mutableMapOf() }[row.url] = cutoff
+                        }
                         BackupHistory(
                             row.url,
                             row.last_read?.time ?: 0L,
@@ -637,7 +659,13 @@ class SyncManager(
             emptyMap()
         }
         ids.associateWith { id ->
-            FilterState(categoryNames[id].orEmpty(), history[id].orEmpty(), tracks[id].orEmpty())
+            FilterState(
+                categoryNames[id].orEmpty(),
+                history[id].orEmpty(),
+                tracks[id].orEmpty(),
+                resetByTitle[id] ?: 0L,
+                resetByUrl[id].orEmpty(),
+            )
         }
     }
     // KMK <--
@@ -677,7 +705,11 @@ class SyncManager(
         // Use fresh batched DB evidence, not the earlier exported history.
         // The global guard rechecks the original snapshot before apply.
         if (syncOptions.history && remoteManga.history.isNotEmpty() &&
-            !SyncNoOpPolicy.historyAlreadyApplied(filterState?.history, remoteManga.history, syncOptions.chapters)
+            !SyncNoOpPolicy.historyAlreadyApplied(
+                filterState?.history,
+                filterState?.visibleHistory(remoteManga.history) ?: remoteManga.history,
+                syncOptions.chapters,
+            )
         ) {
             return true
         }

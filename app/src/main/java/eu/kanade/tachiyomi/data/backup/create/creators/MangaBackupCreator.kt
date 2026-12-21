@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.backup.create.creators
 
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.historyResetTimes
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
@@ -33,13 +34,18 @@ class MangaBackupCreator(
     // SY <--
 ) {
 
-    suspend operator fun invoke(mangas: List<Manga>, options: BackupOptions): List<BackupManga> = buildList {
-        forEachBatch(mangas, options) { addAll(it) }
+    // KMK -->
+    suspend operator fun invoke(mangas: List<Manga>, options: BackupOptions, forSync: Boolean = false): List<BackupManga> = buildList {
+        forEachBatch(mangas, options, forSync) { addAll(it) }
     }
+    // KMK <--
 
     internal suspend fun forEachBatch(
         mangas: List<Manga>,
         options: BackupOptions,
+        // KMK -->
+        forSync: Boolean = false,
+        // KMK <--
         consume: suspend (List<BackupManga>) -> Unit,
     ) {
         for (batch in mangas.asSequence().distinctBy { it.id }.chunked(32)) {
@@ -85,8 +91,18 @@ class MangaBackupCreator(
                 }
                 val history = if (options.history) {
                     val sessions = historyQueries.getSyncSessionsByMangaIds(ids).executeAsList().groupBy { it.chapter_id }
-                    historyQueries.getBackupHistoryByMangaIds(ids).executeAsList()
+                    // KMK --> Never advertise a local clear as an event for another device.
+                    val rows = historyQueries.getBackupHistoryByMangaIds(ids).executeAsList()
+                    val omitted = if (forSync) {
+                        historyResetTimes(
+                            rows.filter { it.last_read?.time == 0L && sessions[it.chapter_id].isNullOrEmpty() }.map { it.chapter_id },
+                        )
+                    } else {
+                        emptyMap()
+                    }
+                    rows.asSequence().filterNot { it.chapter_id in omitted }
                         .groupBy({ it.manga_id }) { row ->
+                            // KMK <--
                             BackupHistory(
                                 url = row.url,
                                 lastRead = row.last_read?.time ?: 0L,

@@ -344,11 +344,13 @@ class BackupCreator(
         return categoriesBackupCreator()
     }
 
-    suspend fun backupMangas(mangas: List<Manga>, options: BackupOptions): List<BackupManga> {
+    // KMK -->
+    suspend fun backupMangas(mangas: List<Manga>, options: BackupOptions, forSync: Boolean = false): List<BackupManga> {
         if (!options.libraryEntries) return emptyList()
 
-        return mangaBackupCreator(mangas, options)
+        return mangaBackupCreator(mangas, options, forSync)
     }
+    // KMK <--
 
     fun backupSources(mangas: List<BackupManga>): List<BackupSource> {
         return sourcesBackupCreator(mangas)
