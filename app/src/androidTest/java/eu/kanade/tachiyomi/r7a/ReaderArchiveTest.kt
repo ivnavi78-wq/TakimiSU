@@ -1,23 +1,47 @@
 package eu.kanade.tachiyomi.r7a
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.provider.DocumentsContract
+import android.system.ErrnoException
+import android.system.OsConstants
+import android.util.Base64
 import androidx.test.platform.app.InstrumentationRegistry
+import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.BannerEdit
+import eu.kanade.tachiyomi.ui.reader.BannerHashEntry
+import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.loader.ArchivePageLoader
 import eu.kanade.tachiyomi.ui.reader.loader.EpubPageLoader
+import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mihon.core.archive.ArchiveReader
+import mihon.core.archive.CbzCrypto
 import mihon.core.archive.EpubReader
+import mihon.core.archive.ZipWriter
+import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -34,8 +58,11 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicIntegerArray
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -69,6 +96,8 @@ class ReaderArchiveTest {
             val first = assets.open("r7a/page.jpg").use { it.readBytes() }
             val second = assets.open("r7a/page.webp").use { it.readBytes() }
             val third = assets.open("r7a/page.avif").use { it.readBytes() }
+            verifyArchiveFailures(file, first)
+            verifyProviderArchives()
             val zip = archive("10.avif" to third, "2.jpg" to first, "X.jpg" to second)
             // ZipOutputStream refuses duplicate paths. Rename the equal-length local and central names.
             val marker = "X.jpg".encodeToByteArray()
@@ -146,6 +175,105 @@ class ReaderArchiveTest {
             file.delete()
         }
         Unit
+    }
+
+    private fun verifyArchiveFailures(file: File, image: ByteArray) {
+        val target = checkNotNull(UniFile.fromFile(file))
+        val interrupted = object : InputStream() {
+            var left = 9_000
+            override fun read(): Int {
+                if (--left < 0) throw IOException("interrupted fixture")
+                return 1
+            }
+        }
+        val partial = runCatching {
+            ZipWriter(context, target).use { it.write(interrupted, "page.jpg") }
+        }.exceptionOrNull()
+        check(partial is IOException && interrupted.left < 0)
+        val password = Injekt.get<SecurityPreferences>().cbzPassword()
+        val old = if (password.isSet()) password.get() else null
+        try {
+            val correct = CbzCrypto.encryptCbz("reader-fixture")
+            password.set(correct)
+            ZipWriter(context, target, true).use { it.write(image.inputStream(), "page.jpg") }
+            val saved = file.readBytes()
+            password.set(CbzCrypto.encryptCbz("other-fixture"))
+            val rejection = runCatching {
+                open(file).use { archive ->
+                    check(archive.encrypted && archive.wrongPassword == true)
+                    ArchivePageLoader(archive)
+                }
+            }.exceptionOrNull()
+            check(rejection?.message == "Incorrect archive password") { "Expected password rejection, got ${rejection?.javaClass}" }
+            password.set(correct)
+            open(file).use { archive ->
+                check(archive.encrypted && archive.wrongPassword == false)
+                assertArrayEquals(image, checkNotNull(archive.getInputStream("page.jpg")).use { it.readBytes() })
+            }
+            assertArrayEquals(saved, file.readBytes())
+        } finally {
+            if (old == null) password.delete() else password.set(old)
+        }
+    }
+
+    private suspend fun verifyProviderArchives() = coroutineScope {
+        val provider = instrumentation.context.packageName
+        val uri = DocumentsContract.buildDocumentUri("$provider.r7a.documents", "verified")
+        fun grants(action: String) {
+            val command = "am start -W -a $action -n $provider/dev.takimisu.fixture.DocumentGrant"
+            ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+        }
+        val resolver = context.contentResolver
+        fun mapped() = checkNotNull(resolver.openFileDescriptor(uri, "r")).use { ArchiveReader(it) }
+        // Original 7z, stored RAR4 and TAR fixtures. Two 1x1 RGB PNGs, red 254 (10.png) and 3 (2.png).
+        val fixtures = listOf(
+            "N3q8ryccAAOoGZA5sQAAAAAAAAAgAAAAAAAAAGHgqdwARJQFxHon9vfuiY5QkIizqtVQIJYzd/L5Gy/Sixp8YD8/O5mGScNRcCZ7f6l8RdBs/GXrmd5gpR4l5OdZM6CJCFn6KlVNKUb3W43EluRxV6dtKbHe/n8HQAAAgTMHrg/TNZE9QMCQ00PE4fnoqvTOEO5T0ez5ieP1AHQYCzQWzaW8uXsGJtJXcEGVUcWILEqQSKmKRvDCTHMHNgkL+rqWv/3JVtzz7oNOIvP//6KbwAAXBlkBCVgABwsBAAEjAwEBBV0AAIAADFkKAdKGb6cAAA==",
+            "UmFyIRoHAM+QcwAADQAAAAAAAAAuCnQAgCYARQAAAEUAAAADbFZQ/QAAIVQUMAYApIEAADEwLnBuZ4lQTkcNChoKAAAADUlIRFIAAAABAAAAAQgCAAAAkHdT3gAAAAxJREFUeJxj+MfAAAAC/gD/KCYEHgAAAABJRU5ErkJggoiTdACAJQBFAAAARQAAAANR7lg4AAAhVBQwBQCkgQAAMi5wbmeJUE5HDQoaCgAAAA1JSERSAAAAAQAAAAEIAgAAAJB3U94AAAAMSURBVHicY2BmYAAAAA0ABE/D/tIAAAAASUVORK5CYIIEsHsAAAcA",
+        ).map { Base64.decode(it, Base64.DEFAULT) }
+        // Compress only the embedded TAR padding. The provider receives the raw archive.
+        val packed = Base64.decode(
+            "H4sIAAAAAAACA+3TPQ4BQRjG8ZcoROwFFKISlczKWjVZYZslOMCKhE7ER6h1OgdwBmeQKPQO4ByqZZZEoZQQ4v9LZp43k5lM9ZgqPxoO5K2UZlvWLbXnVKYqPub7uW3bJcko+YDZZNod6y/lP62aXs1IpBJ6NNy609IZCVc8qvf1vH3SkXSdcmex6Z0PO5FoIJdcNpYOH7tVz9lW/KXgVxXeX/+X+m8q+v9t/ff7fnhNYo19cKT/AAAAAAAAAAAAAAAAX+EKwmOpJAAoAAA=",
+            Base64.DEFAULT,
+        )
+        val tar = java.util.zip.GZIPInputStream(packed.inputStream()).use { it.readBytes() }
+        grants("r7a.export")
+        try {
+            for (data in fixtures + listOf(tar)) {
+                checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(data) }
+                val loader = ArchivePageLoader(mapped())
+                try {
+                    val pages = loader.getPages()
+                    check(pages.size == 2)
+                    val pixels = pages.map { page ->
+                        checkNotNull(page.stream).invoke().use {
+                            val bitmap = checkNotNull(BitmapFactory.decodeStream(it))
+                            try {
+                                Color.red(bitmap.getPixel(0, 0))
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                    }
+                    assertEquals(listOf(3, 254), pixels)
+                } finally {
+                    loader.recycle()
+                }
+                mapped().use { reader ->
+                    val entry = reader.useEntries { it.first() }
+                    checkNotNull(reader.getInputStream(entry)).use { stream ->
+                        assertEquals(137, stream.read())
+                        val closed = async(Dispatchers.IO) { reader.close() }
+                        val tail = stream.readBytes()
+                        closed.await()
+                        assertEquals(68, tail.size)
+                        check(runCatching { reader.getInputStream(entry) }.exceptionOrNull() is IllegalStateException)
+                    }
+                }
+                assertArrayEquals(data, checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
+            }
+        } finally {
+            grants("r7a.end")
+        }
     }
 
     @Test
@@ -237,6 +365,47 @@ class ReaderArchiveTest {
         assertTrue(cache.putImageToCache(url, response(original)))
         assertArrayEquals(original, cache.getImageFile(url).readBytes())
         checkNotNull(BitmapFactory.decodeFile(cache.getImageFile(url).path)).recycle()
+
+        // Abort a truncated replacement before committing over a good entry.
+        val incomplete = runCatching {
+            cache.putImageToCache(url, response(replacement)) {
+                if (dirty.length() == replacement.size.toLong()) {
+                    java.io.RandomAccessFile(dirty, "rw").use { it.setLength(2L) }
+                }
+            }
+        }
+        check(incomplete.exceptionOrNull() is IOException)
+        assertArrayEquals(original, cache.getImageFile(url).readBytes())
+
+        // Inject ENOSPC after a dirty block, while a decoder owns the committed file and Clear advances the generation.
+        val openDirty = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val failing = async(Dispatchers.IO) {
+            runCatching {
+                cache.putImageToCache(url, response(ByteArray(64 * 1024))) {
+                    if (dirty.length() > 0) {
+                        openDirty.complete(Unit)
+                        check(resume.await(10, TimeUnit.SECONDS))
+                        throw IOException(ErrnoException("write", OsConstants.ENOSPC))
+                    }
+                }
+            }.exceptionOrNull()
+        }
+        try {
+            withTimeout(10_000) { openDirty.await() }
+            cache.getImageFile(url).inputStream().use { input ->
+                cache.clear()
+                resume.countDown()
+                val failed = failing.await()
+                assertEquals(OsConstants.ENOSPC, (failed?.cause as ErrnoException).errno)
+                checkNotNull(BitmapFactory.decodeStream(input)).recycle()
+            }
+            check(!dirty.exists() && !cache.isImageInCache(url) && !cache.getImageFile(url).exists())
+            check(cache.putImageToCache(url, response(replacement)))
+            checkNotNull(BitmapFactory.decodeFile(cache.getImageFile(url).path)).recycle()
+        } finally {
+            resume.countDown()
+        }
     }
 
     @Test
@@ -295,10 +464,148 @@ class ReaderArchiveTest {
             file.delete()
         }
         assertTrue(loaders.all { it.isRecycled })
+        visiblePageInterruptsPreload()
+    }
+
+    private suspend fun visiblePageInterruptsPreload() = withTimeout(30_000) {
+        val prefs = Injekt.get<ReaderPreferences>()
+        val threads = prefs.readerThreads()
+        val preload = prefs.preloadSize()
+        val aggressive = prefs.aggressivePageLoading()
+        val oldThreads = if (threads.isSet()) threads.get() else null
+        val oldPreload = if (preload.isSet()) preload.get() else null
+        val oldAggressive = if (aggressive.isSet()) aggressive.get() else null
+        val image = assets.open("r7a/page.jpg").use { it.readBytes() }
+        val attempts = AtomicIntegerArray(9)
+        val entered = List(9) { CompletableDeferred<Unit>() }
+        val exited = List(9) { CompletableDeferred<Unit>() }
+        val session = System.nanoTime()
+        val fixture = OkHttpClient.Builder().eventListenerFactory(LibraryCallCancellation)
+            .addInterceptor { chain ->
+                val index = chain.request().url.pathSegments.last().toInt()
+                val attempt = attempts.incrementAndGet(index)
+                entered[index].complete(Unit)
+                if (index in setOf(1, 5, 7) && attempt == 1) {
+                    val end = SystemClock.elapsedRealtime() + 8_000L
+                    while (!chain.call().isCanceled() && SystemClock.elapsedRealtime() < end) Thread.sleep(10)
+                    if (chain.call().isCanceled()) exited[index].complete(Unit)
+                    throw IOException("blocked fixture")
+                }
+                if (index == 4 && attempt == 1) throw IOException("HTTP 451")
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK").body(image.toResponseBody()).build()
+            }.build()
+        val source = object : HttpSource() {
+            override val name = "Reader priority fixture"
+            override val lang = "en"
+            override val baseUrl = "https://fixture.invalid/$session"
+            override val supportsLatest = false
+            override suspend fun getPageList(chapter: SChapter) = List(9) { Page(it, "$baseUrl/$it", "$baseUrl/$it") }
+            override suspend fun getImage(page: Page): Response {
+                if (page.index == 8) throw CancellationException("source stopped its own child")
+                return fixture.newCall(Request.Builder().url(checkNotNull(page.imageUrl)).build()).execute()
+            }
+        }
+        val chapter = ReaderChapter(Chapter.create().copy(id = 9, mangaId = 8, url = "active-$session"))
+        threads.set(1)
+        preload.set(0)
+        aggressive.set(false)
+        val loader = HttpPageLoader(chapter, source)
+        try {
+            val pages = loader.getPages().onEach { it.chapter = chapter }
+            chapter.state = ReaderChapter.State.Loaded(pages)
+            entered[1].await()
+            val visible = launch { loader.loadPage(pages[4]) }
+            exited[1].await()
+            pages[4].statusFlow.first { it is Page.State.Error }
+            check(loader.tryRetryPage(pages[4]))
+            pages[4].statusFlow.first { it == Page.State.Ready }
+            visible.cancelAndJoin()
+            pages[1].statusFlow.first { it == Page.State.Ready }
+            check(attempts[1] == 2 && attempts[4] == 2)
+            val detached = launch { loader.loadPage(pages[5]) }
+            entered[5].await()
+            detached.cancelAndJoin()
+            exited[5].await()
+            pages[5].statusFlow.first { it == Page.State.Queue }
+            val sourceStopped = launch { loader.loadPage(pages[8]) }
+            pages[8].statusFlow.first { it is Page.State.Error }
+            sourceStopped.cancelAndJoin()
+            val next = launch { loader.loadPage(pages[6]) }
+            pages[6].statusFlow.first { it == Page.State.Ready }
+            assertArrayEquals(image, checkNotNull(pages[6].stream).invoke().use { it.readBytes() })
+            next.cancelAndJoin()
+            val retired = launch { loader.loadPage(pages[7]) }
+            entered[7].await()
+            loader.recycle()
+            exited[7].await()
+            retired.cancelAndJoin()
+            pages[7].statusFlow.first { it == Page.State.Queue }
+            check(attempts[5] == 1 && attempts[6] == 1 && attempts[7] == 1)
+        } finally {
+            loader.recycle()
+            if (oldThreads == null) threads.delete() else threads.set(oldThreads)
+            if (oldPreload == null) preload.delete() else preload.set(oldPreload)
+            if (oldAggressive == null) aggressive.delete() else aggressive.set(oldAggressive)
+        }
+        Unit
+    }
+
+    private fun transformedBanner() {
+        val bmp = Bitmap.createBitmap(1153, 600, Bitmap.Config.ARGB_8888)
+        val data = try {
+            val canvas = android.graphics.Canvas(bmp)
+            val ink = android.graphics.Paint()
+            for (column in 0..18) {
+                ink.color = if (column % 2 == 0) Color.DKGRAY else Color.LTGRAY
+                canvas.drawRect(column * 64f, 0f, (column + 1) * 64f, 600f, ink)
+            }
+            val bytes = Buffer()
+            check(bmp.compress(Bitmap.CompressFormat.PNG, 100, bytes.outputStream()))
+            bytes.readByteArray()
+        } finally {
+            bmp.recycle()
+        }
+        val left = ImageUtil.splitInHalf(Buffer().write(data), ImageUtil.Side.LEFT, 0).use { it.readByteArray() }
+        val right = ImageUtil.splitInHalf(Buffer().write(data), ImageUtil.Side.RIGHT, 0)
+        val rotated = ImageUtil.rotateImage(right, 90f)
+        checkNotNull(BitmapFactory.decodeStream(rotated.inputStream())).apply {
+            check(width == 600 && height == 577)
+            recycle()
+        }
+        rotated.close()
+        val rules = TakimiBannerFilterStore
+        rules.init(context)
+        val stored = rules.exportEntriesStrict()
+        val hash = checkNotNull(rules.pageHash { left.inputStream() })
+        val group = "R6-fixture-transformed"
+        val entry = BannerHashEntry(hash, scanlator = group, edgeOnly = true)
+        try {
+            check(rules.importEntriesChecked(listOf(entry, entry)))
+            check(rules.exportEntriesStrict().count { it == entry } == 1)
+            val page = Buffer().write(left)
+            val filtered = (0 until 512).filter { rules.isBlocked(page, group, it, 512) }
+            assertEquals(listOf(0, 1, 510, 511), filtered)
+            check(!rules.isBlocked(page, "another group", 0, 512))
+            assertArrayEquals(left, page.readByteArray())
+        } finally {
+            check(rules.removeRule(entry) == BannerEdit.SAVED)
+        }
+        assertEquals(stored, rules.exportEntriesStrict())
+        val gif = Base64.decode(
+            "R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAKAAAALAAAAAABAAEAAAICTAEAOw==",
+            Base64.DEFAULT,
+        )
+        val source = Buffer().write(gif)
+        check(ImageUtil.rotateImage(source, 90f) === source)
+        check(ImageUtil.splitInHalf(source, ImageUtil.Side.RIGHT, 0) === source)
+        check(rules.pageHash { gif.inputStream() } == null)
+        assertArrayEquals(gif, source.readByteArray())
     }
 
     @Test
     fun nativeSpread() {
+        transformedBanner()
         val left = checkNotNull(ImageUtil.decodeSpreadPage { assets.open("r7a/page.jpg") })
         try {
             val right = checkNotNull(ImageUtil.decodeSpreadPage { assets.open("r7a/page.webp") })

@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import android.os.Debug
 import android.os.PowerManager
 import android.view.FrameMetrics
@@ -19,11 +20,18 @@ import android.view.View
 import android.view.Window
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
+import eu.kanade.tachiyomi.data.saver.Image
+import eu.kanade.tachiyomi.data.saver.ImageSaver
+import eu.kanade.tachiyomi.data.saver.Location
 import eu.kanade.tachiyomi.ui.reader.ScanBenchmarkActivity
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
+import okio.Buffer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Test
+import tachiyomi.core.common.preference.PreferenceStore
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -274,6 +282,79 @@ class ScanRenderingTest {
         return result
     }
 
+    /** Keep long-page probes out of the timed frame runs. Sample PSS separately from the timed pass. */
+    private fun measureLongPage(): JSONObject {
+        val tall = Bitmap.createBitmap(384, 4097, Bitmap.Config.ARGB_8888)
+        val jpeg = try {
+            tall.eraseColor(Color.LTGRAY)
+            val canvas = Canvas(tall)
+            val ink = Paint().apply { color = Color.DKGRAY }
+            for (y in 32..4096 step 32) canvas.drawRect(0f, y - 1f, 384f, y + 1f, ink)
+            val output = Buffer()
+            check(tall.compress(Bitmap.CompressFormat.JPEG, 96, output.outputStream()))
+            output.readByteArray()
+        } finally {
+            tall.recycle()
+        }
+        val prefs = Injekt.get<PreferenceStore>()
+        val filters = listOf(
+            TakimiScanEnhancer.GAP_TRIM_PREF_KEY,
+            TakimiScanEnhancer.SEAM_TRIM_PREF_KEY,
+            TakimiScanEnhancer.SMART_AMOLED_BW_PREF_KEY,
+            TakimiScanEnhancer.SHARPEN_PREF_KEY,
+        ).map { prefs.getBoolean(it, false) }
+        val before = filters.map { if (it.isSet()) it.get() else null }
+        try {
+            filters.forEachIndexed { index, setting -> setting.set(index == filters.lastIndex) }
+            fun render(probe: () -> Unit): Bitmap = (
+                TakimiScanEnhancer.processImageForDisplay(
+                    context.resources,
+                    Buffer().write(jpeg),
+                    true,
+                    prefs,
+                    checkActive = probe,
+                ) as BitmapDrawable
+                ).bitmap
+            val samples = mutableListOf<Long>()
+            fun sample() {
+                samples.add(Debug.getPss())
+            }
+            sample()
+            var visit = 0
+            val measured = render { if (visit++ % 8 == 0) sample() }
+            try {
+                sample()
+                check(measured.height == 4097 && measured.width == 384 && samples.size > 4)
+            } finally {
+                measured.recycle()
+            }
+            val times = JSONArray()
+            repeat(3) {
+                val start = System.nanoTime()
+                val page = render {}
+                times.put((System.nanoTime() - start) / 1000L)
+                page.recycle()
+            }
+            // The gallery gets the original JPEG; display sharpening must never change the saved page.
+            val uri = ImageSaver(context).save(
+                Image.Page({ jpeg.inputStream() }, "reader-scan-${System.nanoTime()}", Location.Pictures.create()),
+            )
+            try {
+                checkNotNull(context.contentResolver.openInputStream(uri)).use { check(jpeg.contentEquals(it.readBytes())) }
+            } finally {
+                check(context.contentResolver.delete(uri, null, null) == 1)
+            }
+            return JSONObject().put("width", 384).put("height", 4097)
+                .put("pssSamples", samples.size).put("pssStartKiB", samples.first()).put("pssMaxKiB", samples.max())
+                .put("displayUs", times).put("galleryOriginal", true)
+        } finally {
+            filters.forEachIndexed { index, setting ->
+                val value = before[index]
+                if (value == null) setting.delete() else setting.set(value)
+            }
+        }
+    }
+
     @Test
     fun compareScanRendering() {
         val raw = chart()
@@ -311,6 +392,7 @@ class ScanRenderingTest {
             val report = JSONObject().put("width", width).put("height", height)
                 .put("cpuKernelUs", kernel).put("runs", rows)
                 .put("zoom2x", viewport(activity, view, original, cpu))
+                .put("longPage", measureLongPage())
             File(context.filesDir, "scan-rendering.json").writeText(report.toString())
         } finally {
             instrumentation.runOnMainSync { activity.finish() }

@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -197,4 +198,88 @@ class PageRequestQueueTest {
             assertEquals(1, preparations)
         }
     }
+
+    // KMK -->
+    @Test
+    fun `visible jump interrupts just one preload and resumes it once in FIFO order`() = runBlocking {
+        withTimeout(5_000) {
+            val queue = PageRequestQueue<Int, Int>(2) { it }
+            queue.offer(1, 0)
+            queue.offer(2, 0)
+            queue.offer(3, 0)
+            val older = Job()
+            val newer = Job()
+            queue.bind(checkNotNull(queue.take()).key, older)
+            queue.bind(checkNotNull(queue.take()).key, newer)
+            queue.offer(4, 1)
+            queue.offer(5, 1)
+            assertTrue(older.isActive && newer.isCancelled)
+            queue.finish(2, interrupted = true)
+            for (id in 4..5) {
+                assertEquals(id, queue.take()?.key)
+                queue.finish(id)
+            }
+            assertEquals(2, queue.take()?.key)
+            val resumed = Job()
+            queue.bind(2, resumed)
+            queue.offer(6, 1)
+            assertTrue(older.isCancelled && resumed.isActive)
+            queue.finish(1, interrupted = true)
+            queue.finish(2)
+            resumed.complete()
+            for (id in listOf(6, 1, 3)) {
+                assertEquals(id, queue.take()?.key)
+                queue.finish(id)
+            }
+            queue.close()
+        }
+    }
+
+    @Test
+    fun `a visible holder joining speculative work retains it until its own cancellation`() = runBlocking {
+        val queue = PageRequestQueue<Int, Int>(1) { it }
+        val first = checkNotNull(queue.offer(1, 0))
+        val owner = Job()
+        queue.bind(checkNotNull(queue.take()).key, owner)
+        val second = checkNotNull(queue.offer(1, 1, joinActive = true) { error("must not reset the transfer") })
+        queue.cancel(first)
+        queue.offer(2, 1)
+        assertTrue(owner.isActive)
+        queue.cancel(second)
+        assertTrue(owner.isCancelled)
+        // A new holder attaches as the interrupted socket unwinds.
+        val replacement = checkNotNull(queue.offer(1, 2, joinActive = true))
+        queue.finish(1, interrupted = true)
+        queue.cancel(second)
+        assertEquals(1, queue.take()?.key)
+        queue.finish(replacement.key)
+        assertEquals(2, queue.take()?.key)
+        queue.finish(2)
+        queue.close()
+        assertNull(queue.take())
+    }
+
+    @Test
+    fun `visible demand arriving before the transfer binds cancels the child only`() = runBlocking {
+        val queue = PageRequestQueue<Int, Int>(1) { it }
+        queue.offer(1, 0)
+        val work = checkNotNull(queue.take())
+        queue.offer(2, 1)
+        val owner = Job()
+        queue.bind(work.key, owner)
+        assertTrue(owner.isCancelled)
+        queue.finish(1, interrupted = true)
+        assertEquals(2, queue.take()?.key)
+        queue.finish(2) {
+            assertFalse(queue.isActive(2))
+            checkNotNull(queue.offer(2, 2, forceRefresh = true))
+        }
+        val retry = checkNotNull(queue.take())
+        assertTrue(retry.forceRefresh && retry.key == 2)
+        queue.finish(2)
+        assertEquals(1, queue.take()?.key)
+        queue.finish(1)
+        queue.close()
+    }
+    // KMK <--
 }

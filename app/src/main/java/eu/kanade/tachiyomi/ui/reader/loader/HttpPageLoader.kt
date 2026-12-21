@@ -25,10 +25,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import tachiyomi.core.common.preference.PreferenceStore
@@ -60,7 +62,10 @@ internal class HttpPageLoader(
     /**
      * A queue used to manage requests one by one while allowing priorities.
      */
-    private val queue = PageRequestQueue<Int, ReaderPage> { it.index }
+    // KMK -->
+    private val workers = readerPreferences.readerThreads().get().coerceAtLeast(1)
+    private val queue = PageRequestQueue<Int, ReaderPage>(workers) { it.index }
+    // KMK <--
     private val ownershipLock = Any()
     private val cacheChapter = chapter.chapter.toDomainChapter()
     private val cacheSession = cacheChapter?.let(chapterCache::beginPageListSession)
@@ -74,29 +79,34 @@ internal class HttpPageLoader(
 
     init {
         // EXH -->
-        repeat(readerPreferences.readerThreads().get().coerceAtLeast(1)) {
+        // KMK -->
+        repeat(workers) {
+            // KMK <--
             // EXH <--
             scope.launchIO {
                 while (true) {
                     val work = queue.take() ?: break
+                    // KMK --> Cancel only the current transfer, never the worker that serves the queue.
+                    var result: Page.State = Page.State.Queue
                     try {
-                        if (work.value.status == Page.State.Queue) {
-                            val priority = if (work.priority > 0) SourceRequestPriority.READER else SourceRequestPriority.USER_ACTION
-                            // KMK --> Include response-body reads in cancellation when the chapter retires.
+                        val priority = if (work.priority > 0) SourceRequestPriority.READER else SourceRequestPriority.USER_ACTION
+                        result = coroutineScope {
+                            queue.bind(work.key, currentCoroutineContext().job)
+                            currentCoroutineContext().ensureActive()
                             LibraryCallCancellation.duringFetch {
                                 internalLoadPage(work.value, priority, work.forceRefresh)
                             }
-                            // KMK <--
                         }
                     } catch (e: CancellationException) {
-                        // Cancellation during a retry delay or an error handler must also reset loading state.
-                        if (work.value.status == Page.State.LoadPage || work.value.status == Page.State.DownloadImage) {
-                            work.value.status = Page.State.Queue
-                        }
-                        throw e
+                        currentCoroutineContext().ensureActive()
+                    } catch (e: Exception) {
+                        result = Page.State.Error(e)
                     } finally {
-                        queue.finish(work.key)
+                        queue.finish(work.key, interrupted = result == Page.State.Queue) {
+                            work.value.status = result
+                        }
                     }
+                    // KMK <--
                 }
             }
             // EXH -->
@@ -227,17 +237,17 @@ internal class HttpPageLoader(
      */
     override suspend fun loadPage(page: ReaderPage): Unit = withIOContext {
         if (!scope.isActive) return@withIOContext
-        // KMK --> A worker publishes Ready/Error before releasing its queue key. Do not reset
-        // that state unless a replacement demand was actually accepted. Keep disk I/O outside the lock.
+        // KMK --> Register visible demand even if a speculative transfer already started.
         val observed = page.status
         val imageUrl = page.imageUrl
         val evicted = observed == Page.State.Ready && imageUrl != null && !chapterCache.isImageInCache(imageUrl)
         val queuedPages = mutableListOf<PageRequestQueue.Ticket<Int>>()
-        if (observed == Page.State.Queue || observed is Page.State.Error || evicted) {
-            queue.offer(page, 1) {
+        if (observed != Page.State.Ready || evicted) {
+            queue.offer(page, 1, joinActive = true) {
                 when {
                     page.status == Page.State.Queue -> true
                     page.status !== observed || page.imageUrl != imageUrl -> false
+                    observed !is Page.State.Error && !evicted -> false
                     else -> {
                         page.status = Page.State.Queue
                         true
@@ -325,7 +335,8 @@ internal class HttpPageLoader(
      *
      * @param page the page whose source image has to be downloaded.
      */
-    private suspend fun internalLoadPage(page: ReaderPage, priority: SourceRequestPriority, forceRefresh: Boolean) {
+    // KMK -->
+    private suspend fun internalLoadPage(page: ReaderPage, priority: SourceRequestPriority, forceRefresh: Boolean): Page.State {
         val prefStore = Injekt.get<PreferenceStore>()
         val maxRetries = prefStore.getInt(TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY, 2).get().coerceIn(0, 3)
         val useLimiter = prefStore.getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true).get()
@@ -336,6 +347,7 @@ internal class HttpPageLoader(
         var completed = false
         var outcome = "unfinished"
         var refreshedImageUrl = false
+        var failure: Exception? = null
         try {
             for (attempt in 0..maxRetries) {
                 currentCoroutineContext().ensureActive()
@@ -386,14 +398,15 @@ internal class HttpPageLoader(
                     }
                     currentCoroutineContext().ensureActive()
                     page.stream = { cachedFile.inputStream() }
-                    page.status = Page.State.Ready
                     completed = true
                     outcome = "returned"
-                    return
+                    return Page.State.Ready
                 } catch (e: CancellationException) {
-                    outcome = "cancelled"
-                    page.status = Page.State.Queue
-                    throw e
+                    // A source can abandon its own nested operation while this page still has a live holder.
+                    currentCoroutineContext().ensureActive()
+                    outcome = "failed"
+                    failure = e
+                    return Page.State.Error(e)
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
                     // KMK -->
@@ -408,8 +421,8 @@ internal class HttpPageLoader(
                     )
                     if (retry == ChapterRequestPolicy.Retry.STOP || attempt >= maxRetries) {
                         outcome = if (signal.deferred) "deferred" else "failed"
-                        page.status = Page.State.Error(e)
-                        return
+                        failure = e
+                        return Page.State.Error(e)
                     }
                     if (retry == ChapterRequestPolicy.Retry.REFRESH_URL) {
                         refreshedImageUrl = true
@@ -421,6 +434,7 @@ internal class HttpPageLoader(
                     delay(600L * (1L shl attempt))
                 }
             }
+            error("Page request exhausted without a result")
         } catch (e: CancellationException) {
             outcome = "cancelled"
             throw e
@@ -444,7 +458,7 @@ internal class HttpPageLoader(
                 metric = metric,
                 // KMK -->
                 reasonCounts = if (timing != null && !completed && outcome != "cancelled") {
-                    (page.status as? Page.State.Error)?.let { mapOf(ChapterRequestPolicy.reason(it.error) to 1) }
+                    failure?.let { mapOf(ChapterRequestPolicy.reason(it) to 1) }
                 } else {
                     null
                 },
@@ -452,6 +466,8 @@ internal class HttpPageLoader(
             )
         }
     }
+
+    // KMK <--
 
     // EXH -->
     fun boostPage(page: ReaderPage) {

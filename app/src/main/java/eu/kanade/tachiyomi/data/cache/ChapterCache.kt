@@ -270,6 +270,8 @@ class ChapterCache(
             // KMK -->
             synchronized(diskCache) {
                 if (generation != imageGeneration) return false
+                // DiskLruCache masks output errors. Abort a short replacement while the old entry is still intact.
+                if (File(cacheDir, "$key.0.tmp").length() != written) throw IOException("Incomplete cache write")
                 activeEditor.commit()
                 editor = null
                 // The editor may swallow an I/O failure. Do not publish an absent or truncated image.
