@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
-import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
@@ -25,20 +24,17 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.ProgressListener
 import eu.kanade.tachiyomi.util.storage.getUriCompat
-import eu.kanade.tachiyomi.util.system.notificationManager
+import eu.kanade.tachiyomi.util.system.confirmedInstallParams
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
-import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.source.ExhPreferences
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import logcat.LogPriority
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
 import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.release.service.AppUpdatePolicy
@@ -47,7 +43,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
-import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -59,9 +54,11 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
 
     override suspend fun doWork(): Result {
         // KMK -->
-        val idleRun = inputData.getBoolean(SCHEDULED_RUN, false)
-        if (idleRun) {
-            if (!context.packageManager.canRequestPackageInstalls()) {
+        // Old work without an explicit mode may only post a notification.
+        val scheduled = inputData.getBoolean(SCHEDULED_RUN, true)
+        if (scheduled) {
+            val restrictions = Injekt.get<ExhPreferences>().appShouldAutoUpdate().get()
+            if (AppUpdatePolicy.DISABLE_AUTO_DOWNLOAD in restrictions || !context.packageManager.canRequestPackageInstalls()) {
                 return Result.failure()
             }
         }
@@ -77,10 +74,9 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         if (!workerMutex.tryLock()) return Result.retry()
         try {
             setForegroundSafely()
-            instance = WeakReference(this)
-            return withIOContext { downloadApk(title, url) }
+            notifier.cancelInstallNotification()
+            return withIOContext { downloadApk(title, url, scheduled) }
         } finally {
-            instance = null
             workerMutex.unlock()
         }
     }
@@ -98,7 +94,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
      *
      * @param url url location of file
      */
-    private suspend fun downloadApk(title: String, url: String): Result = coroutineScope {
+    private suspend fun downloadApk(title: String, url: String, scheduled: Boolean): Result = coroutineScope {
         // Show notification download starting.
         with(notifier) {
             onDownloadStarted(title)
@@ -140,20 +136,24 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             }
         }
 
+        // KMK -->
+        var requestingInstall = false
         try {
-            // File where the apk will be saved.
-            val apkFile = File(context.externalCacheDir ?: context.cacheDir, "update.apk")
-
-            // KMK -->
-            network.downloadFileWithResumeCancellable(url, apkFile, progressListener)
-            ensureActive()
-            if (isStopped) throw CancellationException("Update worker stopped")
-            check(apkFile.isFile && apkFile.length() > 0L) { "Downloaded APK is empty or missing" }
-            validateUpdateApk(apkFile)
-            // KMK <--
-
-            notifier.cancel()
-            startInstalling(apkFile, title)
+            deliverAppUpdate(
+                cacheDir = context.cacheDir,
+                scheduled = scheduled,
+                download = { network.downloadFileWithResumeCancellable(url, it, progressListener) },
+                verify = { file ->
+                    validateUpdateApk(file)
+                    if (isStopped) throw CancellationException("Update worker stopped")
+                    notifier.cancel()
+                },
+                notifyReady = { file -> notifier.promptInstall(file.getUriCompat(context), title) },
+                requestConfirmation = { file ->
+                    requestingInstall = true
+                    startInstalling(file, title)
+                },
+            )
             Result.success()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR) { "App update stopped: ${e.javaClass.simpleName}" }
@@ -165,16 +165,15 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 if (e is CancellationException) throw e
                 if (isStopped) throw CancellationException("Update worker stopped")
                 Result.failure()
+            } else if (requestingInstall) {
+                notifier.onInstallError(title)
+                Result.failure()
             } else {
-                notifier.onDownloadError(
-                    url,
-                    // KMK -->
-                    e.message,
-                    // KMK <--
-                )
+                notifier.onDownloadError(url, e.message)
                 Result.failure()
             }
         }
+        // KMK <--
     }
 
     // KMK -->
@@ -201,10 +200,10 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         var createdSessionId: Int? = null
         var committed = false
         try {
-            val installParams = PackageInstaller.SessionParams(
-                PackageInstaller.SessionParams.MODE_FULL_INSTALL,
-            )
-            installParams.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            val installParams = confirmedInstallParams().apply {
+                setAppPackageName(context.packageName)
+                setSize(file.length())
+            }
             val sessionId = packageInstaller.createSession(installParams)
             createdSessionId = sessionId
             packageInstaller.openSession(sessionId).use { session ->
@@ -219,7 +218,6 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 if (isStopped) throw CancellationException("Update worker stopped")
                 val newIntent = Intent(context, AppUpdateBroadcast::class.java)
                     .setAction(PACKAGE_INSTALLED_ACTION)
-                    .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
                     .putExtra(EXTRA_DOWNLOAD_TITLE, title)
 
                 val pendingIntent = PendingIntent.getBroadcast(
@@ -230,24 +228,6 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 )
                 session.commit(pendingIntent.intentSender)
                 committed = true
-            }
-            notifier.onInstalling(file.getUriCompat(context))
-            launchUI {
-                delay(1000)
-                val hasNotification = context.notificationManager
-                    .activeNotifications.any { it.id == Notifications.ID_APP_INSTALL }
-                if (packageInstaller.getSessionInfo(sessionId) == null && !hasNotification) {
-                    notifier.cancelInstallNotification()
-                    notifier.promptInstall(file.getUriCompat(context))
-                }
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            context.toast(error.message)
-            if (!committed) {
-                notifier.cancelInstallNotification()
-                notifier.promptInstall(file.getUriCompat(context))
             }
         } finally {
             if (!committed) {
@@ -267,16 +247,11 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         // KMK -->
         const val PACKAGE_INSTALLED_ACTION =
             "${BuildConfig.APPLICATION_ID}.SESSION_SELF_API_PACKAGE_INSTALLED"
-        internal const val EXTRA_FILE_URI = "${BuildConfig.APPLICATION_ID}.AppInstaller.FILE_URI"
         private const val SCHEDULED_RUN = "scheduled_run"
         // KMK <--
 
         const val EXTRA_DOWNLOAD_URL = "DOWNLOAD_URL"
         const val EXTRA_DOWNLOAD_TITLE = "DOWNLOAD_TITLE"
-
-        // KMK -->
-        private var instance: WeakReference<AppUpdateDownloadJob>? = null
-        // KMK <--
 
         fun start(
             context: Context,
@@ -286,7 +261,9 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             scheduled: Boolean = false,
             // KMK <--
         ) {
-            val data = Data.Builder()
+            // KMK -->
+            val data = Data.Builder().putBoolean(SCHEDULED_RUN, scheduled)
+            // KMK <--
             data.putString(EXTRA_DOWNLOAD_URL, url)
             data.putString(EXTRA_DOWNLOAD_TITLE, title)
             val request = OneTimeWorkRequestBuilder<AppUpdateDownloadJob>()
@@ -294,7 +271,6 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 .apply {
                     // KMK -->
                     if (scheduled) {
-                        data.putBoolean(SCHEDULED_RUN, true)
                         val restrictions = Injekt.get<ExhPreferences>().appShouldAutoUpdate().get()
                         val networkType = if (AppUpdatePolicy.DEVICE_NETWORK_NOT_METERED in restrictions) {
                             NetworkType.UNMETERED
@@ -331,7 +307,10 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 }
                 .build()
 
-            context.workManager.enqueueUniqueWork(TAG, ExistingWorkPolicy.REPLACE, request)
+            // KMK -->
+            val policy = if (scheduled) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
+            context.workManager.enqueueUniqueWork(TAG, policy, request)
+            // KMK <--
         }
 
         fun stop(context: Context) {

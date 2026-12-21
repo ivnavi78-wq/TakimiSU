@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.extension.installer
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.Service
-import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,7 +11,7 @@ import android.content.pm.PackageInstaller
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentSanitizer
 import eu.kanade.tachiyomi.extension.model.InstallStep
-import eu.kanade.tachiyomi.util.lang.use
+import eu.kanade.tachiyomi.util.system.confirmedInstallParams
 import eu.kanade.tachiyomi.util.system.getParcelableExtraCompat
 import eu.kanade.tachiyomi.util.system.getUriSize
 import exh.log.xLogE
@@ -27,18 +26,20 @@ class PackageInstallerInstaller(private val service: Service) : Installer(servic
         override fun onReceive(context: Context, intent: Intent) {
             // KMK -->
             // Abandoning a committed session still reports it, after the queue has moved on
+            val sessionId = activeSession?.second ?: return
             val reportedSessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
-            if (reportedSessionId != -1 && reportedSessionId != activeSession?.second) return
+            if (reportedSessionId != -1 && reportedSessionId != sessionId) return
             // KMK <--
             when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    // KMK -->
                     val userAction = intent.getParcelableExtraCompat<Intent>(Intent.EXTRA_INTENT)
                         ?.run {
-                            // Doesn't actually needed as the receiver is actually not exported
-                            // But the warnings can't be suppressed without this
+                            val action = action ?: return@run null
+                            if (getIntExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId) != sessionId) return@run null
                             IntentSanitizer.Builder()
-                                .allowAction(this.action!!)
-                                .allowExtra(PackageInstaller.EXTRA_SESSION_ID) { id -> id == activeSession?.second }
+                                .allowAction(action)
+                                .allowExtra(PackageInstaller.EXTRA_SESSION_ID) { id -> id == sessionId }
                                 .allowAnyComponent()
                                 .allowPackage {
                                     // There is no way to check the actual installer name so allow all.
@@ -48,26 +49,18 @@ class PackageInstallerInstaller(private val service: Service) : Installer(servic
                                 .sanitizeByFiltering(this)
                         }
                     if (userAction == null) {
-                        xLogE("Fatal error for $intent")
-                        // KMK -->
-                        activeSession?.let { (_, sessionId) ->
-                            runCatching { packageInstaller.abandonSession(sessionId) }
-                        }
-                        // KMK <--
+                        runCatching { packageInstaller.abandonSession(sessionId) }
                         continueQueue(InstallStep.Error)
                         return
                     }
-                    userAction.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     try {
-                        service.startActivity(userAction)
-                    } catch (e: ActivityNotFoundException) {
-                        // Some devices have the system installer's confirmation screen disabled or removed
-                        logcat(LogPriority.WARN, e) { "Nothing can confirm the install" }
-                        activeSession?.let { (_, sessionId) ->
-                            runCatching { packageInstaller.abandonSession(sessionId) }
-                        }
+                        service.startActivity(userAction.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e: RuntimeException) {
+                        logcat(LogPriority.WARN, e) { "Cannot open the installer confirmation" }
+                        runCatching { packageInstaller.abandonSession(sessionId) }
                         continueQueue(InstallStep.Error)
                     }
+                    // KMK <--
                 }
                 PackageInstaller.STATUS_FAILURE_ABORTED -> {
                     continueQueue(InstallStep.Idle)
@@ -84,42 +77,38 @@ class PackageInstallerInstaller(private val service: Service) : Installer(servic
     // KMK <--
     private var activeSession: Pair<Entry, Int>? = null
 
-    // Always ready
-    override var ready = true
-
     override fun processEntry(entry: Entry) {
         super.processEntry(entry)
         activeSession = null
         try {
-            val installParams = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            installParams.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-            val fileSize = service.getUriSize(entry.uri) ?: throw IllegalStateException()
-            installParams.setSize(fileSize)
-            activeSession = entry to packageInstaller.createSession(installParams)
-
-            val inputStream = service.contentResolver.openInputStream(entry.uri) ?: throw IllegalStateException()
-            val session = packageInstaller.openSession(activeSession!!.second)
-            val outputStream = session.openWrite(entry.downloadId.toString(), 0, fileSize)
-            session.use {
-                arrayOf(inputStream, outputStream).use {
-                    inputStream.copyTo(outputStream)
-                    session.fsync(outputStream)
+            // KMK -->
+            val fileSize = requireNotNull(service.getUriSize(entry.uri)).also { require(it > 0) }
+            val installParams = confirmedInstallParams().apply { setSize(fileSize) }
+            val sessionId = packageInstaller.createSession(installParams)
+            activeSession = entry to sessionId
+            packageInstaller.openSession(sessionId).use { session ->
+                requireNotNull(service.contentResolver.openInputStream(entry.uri)).use { input ->
+                    session.openWrite(entry.downloadId.toString(), 0, fileSize).use { output ->
+                        check(input.copyTo(output) == fileSize)
+                        session.fsync(output)
+                    }
                 }
                 service.contentResolver.delete(entry.uri, null, null)
 
                 val intentSender = PendingIntent.getBroadcast(
                     service,
-                    activeSession!!.second,
+                    sessionId,
                     Intent(INSTALL_ACTION).setPackage(service.packageName),
                     PendingIntent.FLAG_MUTABLE,
                 ).intentSender
                 @SuppressLint("RequestInstallPackagesPolicy")
                 session.commit(intentSender)
             }
+            // KMK <--
         } catch (e: Exception) {
             xLogE("Failed to install extension ${entry.downloadId} ${entry.uri}", e)
             activeSession?.let { (_, sessionId) ->
-                packageInstaller.abandonSession(sessionId)
+                runCatching { packageInstaller.abandonSession(sessionId) }
             }
             continueQueue(InstallStep.Error)
         }

@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.extension.installer.Installer
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.isPackageInstalled
 import eu.kanade.tachiyomi.util.system.toast
@@ -17,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The installer which installs, updates and uninstalls the extensions.
@@ -59,10 +62,9 @@ internal class ExtensionInstaller(
      * @param url The url of the apk.
      * @param extension The extension to install.
      */
-    fun downloadAndInstall(url: String, extension: Extension): Flow<InstallStep> {
-        val pkgName = extension.pkgName +
-            // KMK -->
-            "_${extension.signatureHash}"
+    // KMK -->
+    fun downloadAndInstall(url: String, extension: Extension.Available): Flow<InstallStep> {
+        val pkgName = "${extension.pkgName}_${extension.signatureHash}"
         val downloadId = pkgName.toDownloadId()
         // KMK <--
         cancelInstall(pkgName)
@@ -70,57 +72,50 @@ internal class ExtensionInstaller(
         val step = MutableStateFlow(InstallStep.Pending)
         activeSteps[downloadId] = step
 
+        // KMK -->
         val job = scope.launch {
-            val tmpFile = File(context.cacheDir, "extension_$pkgName.apk")
+            var pendingFile: File? = null
             try {
                 step.value = InstallStep.Downloading
+                // A retry must never overwrite the APK an earlier installer is about to read.
+                val tmpFile = File.createTempFile("extension_", ".apk", context.cacheDir)
+                pendingFile = tmpFile
                 val request = Request.Builder().url(url).build()
-                httpClient.newCall(request).execute()
-                    // KMK -->
-                    .use { response ->
-                        // KMK <--
-
-                        if (!response.isSuccessful) {
-                            throw Exception("Failed to download extension")
-                        }
-                        // KMK -->
-                        tmpFile.outputStream().use { output ->
-                            response.body.byteStream().use { input ->
-                                // KMK <--
-                                input.copyTo(output)
-                            }
-                        }
-                    }
-
-                // KMK -->
-                if (!ExtensionLoader.isSignedLikeInstalled(context, tmpFile)) {
-                    logcat(LogPriority.ERROR) {
-                        "Downloaded ${extension.pkgName} is signed by another key than the installed extension"
-                    }
+                httpClient.newCall(request).awaitSuccess().use { response ->
+                    tmpFile.outputStream().use { output -> response.body.byteStream().copyTo(output) }
+                }
+                ensureActive()
+                val valid = ExtensionLoader.isValidDownload(
+                    context,
+                    tmpFile,
+                    extension.pkgName,
+                    extension.versionCode,
+                    extension.versionName,
+                    extension.store.signingKey,
+                )
+                if (!valid) {
+                    logcat(LogPriority.ERROR) { "Rejected extension APK for ${extension.pkgName}" }
                     withUIContext {
                         context.toast(
-                            context.stringResource(KMR.strings.ext_update_signature_mismatch, extension.name),
+                            context.stringResource(KMR.strings.takimi_extension_apk_rejected, extension.name),
                             Toast.LENGTH_LONG,
                         )
                     }
                     step.value = InstallStep.Error
-                    tmpFile.delete()
                     return@launch
                 }
-                // KMK <--
 
+                ensureActive()
                 step.value = InstallStep.Installing
                 installApk(downloadId, tmpFile)
+                pendingFile = null // The installer owns the file from here.
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is InterruptedException) {
-                    // Canceled
-                } else {
-                    logcat(LogPriority.ERROR, e)
-                    step.value = InstallStep.Error
-                }
-                // KMK -->
-                tmpFile.delete()
-                // KMK <--
+                logcat(LogPriority.ERROR, e)
+                step.value = InstallStep.Error
+            } finally {
+                pendingFile?.delete()
             }
         }
 
@@ -128,10 +123,11 @@ internal class ExtensionInstaller(
 
         return step.asStateFlow()
             .onCompletion {
-                activeJobs.remove(pkgName)
-                activeSteps.remove(downloadId)
+                activeJobs.remove(pkgName, job)
+                activeSteps.remove(downloadId, step)
                 job.cancel()
             }
+        // KMK <--
     }
 
     /**
@@ -140,7 +136,9 @@ internal class ExtensionInstaller(
      * @param tempFile The file of the extension to install. Delete after use.
      */
     private fun installApk(downloadId: Long, tempFile: File) {
-        when (val installer = extensionInstaller.get()) {
+        // KMK -->
+        when (extensionInstaller.get()) {
+            // KMK <--
             BasePreferences.ExtensionInstaller.LEGACY -> {
                 val intent = Intent(context, ExtensionInstallActivity::class.java)
                     .setDataAndType(tempFile.getUriCompat(context), APK_MIME)
@@ -163,15 +161,16 @@ internal class ExtensionInstaller(
 
                 tempFile.delete()
             }
-            else -> {
+            // KMK -->
+            BasePreferences.ExtensionInstaller.PACKAGEINSTALLER -> {
                 val intent = ExtensionInstallService.getIntent(
                     context,
                     downloadId,
                     tempFile.getUriCompat(context),
-                    installer,
                 )
                 ContextCompat.startForegroundService(context, intent)
             }
+            // KMK <--
         }
     }
 

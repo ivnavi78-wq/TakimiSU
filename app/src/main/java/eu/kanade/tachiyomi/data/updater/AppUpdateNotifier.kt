@@ -120,23 +120,21 @@ internal class AppUpdateNotifier(private val context: Context) {
         notificationBuilder.show()
     }
 
-    /**
-     * Call when apk download is finished.
-     *
-     * @param uri path location of apk.
-     */
-    fun promptInstall(uri: Uri, title: String? = null) {
-        val installIntent = NotificationHandler.installApkPendingActivity(context, uri)
+    // KMK -->
+    fun promptInstall(uri: Uri, title: String) {
+        promptInstall(NotificationHandler.installApkPendingActivity(context, uri), title)
+    }
+
+    fun promptInstall(installIntent: PendingIntent, title: String?) {
         with(notificationBuilder) {
-            // KMK -->
             title?.let { setContentTitle(title) }
-            // KMK <--
             setContentText(context.stringResource(MR.strings.update_check_notification_download_complete))
 
             setOnlyAlertOnce(false)
             setProgress(0, 0, false)
             setContentIntent(installIntent)
-            setOngoing(true)
+            setOngoing(false)
+            setAutoCancel(true)
 
             clearActions()
             addAction(
@@ -152,6 +150,7 @@ internal class AppUpdateNotifier(private val context: Context) {
         }
         notificationBuilder.show(Notifications.ID_APP_UPDATE_PROMPT)
     }
+    // KMK <--
 
     /**
      * Call when apk download throws a error
@@ -186,40 +185,13 @@ internal class AppUpdateNotifier(private val context: Context) {
                 context.stringResource(MR.strings.action_cancel),
                 NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_APP_UPDATE_ERROR),
             )
-            // KMK -->
-            addAction(
-                R.drawable.ic_get_app_24dp,
-                context.stringResource(KMR.strings.manual_download),
-                NotificationHandler.openUrl(
-                    context,
-                    url,
-                ),
-            )
-            // KMK <--
         }
         notificationBuilder.show(Notifications.ID_APP_UPDATE_ERROR)
     }
 
     // KMK -->
-    fun onInstalling(uri: Uri) {
-        val installIntent = NotificationHandler.installApkPendingActivity(context, uri)
-        with(notificationBuilder) {
-            setContentText(context.stringResource(MR.strings.ext_installing))
-
-            setProgress(0, 0, true)
-            setOnlyAlertOnce(true)
-            clearActions()
-            addAction(
-                R.drawable.ic_system_update_alt_white_24dp,
-                context.stringResource(KMR.strings.action_manual_install),
-                installIntent,
-            )
-            show(Notifications.ID_APP_INSTALL)
-        }
-    }
-
-    /** Call when apk download is finished. */
     fun onInstallFinished() {
+        cancelInstallNotification()
         with(notificationBuilder) {
             setContentTitle(context.stringResource(KMR.strings.update_completed))
             setContentText(context.stringResource(MR.strings.updated_version, BuildConfig.VERSION_NAME))
@@ -263,33 +235,22 @@ internal class AppUpdateNotifier(private val context: Context) {
         }
     }
 
-    fun onInstallError(uri: Uri, title: String?) {
+    fun onInstallError(title: String?) {
+        // A blocked or failed session is terminal. Never offer a second installer.
+        cancelInstallNotification()
         with(notificationBuilder) {
             title?.let { setContentTitle(title) }
             setContentText(context.stringResource(KMR.strings.could_not_install_update))
-
             setOnlyAlertOnce(false)
-            setAutoCancel(false)
+            setOngoing(false)
             setProgress(0, 0, false)
             clearActions()
-            // Retry action
-            addAction(
-                R.drawable.ic_refresh_24dp,
-                context.stringResource(MR.strings.action_retry),
-                NotificationHandler.installApkPendingActivity(context, uri),
-            )
-            // Cancel action
-            addAction(
-                R.drawable.ic_close_24dp,
-                context.stringResource(MR.strings.action_cancel),
-                NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_APP_UPDATE_ERROR),
-            )
-            addReleasePageAction()
+            show(Notifications.ID_APP_UPDATE_ERROR)
         }
-        notificationBuilder.show(Notifications.ID_APP_UPDATE_ERROR)
     }
 
     fun cancelInstallNotification() {
+        NotificationReceiver.dismissNotification(context, Notifications.ID_APP_UPDATE_ERROR)
         NotificationReceiver.dismissNotification(context, Notifications.ID_APP_INSTALL)
         NotificationReceiver.dismissNotification(context, Notifications.ID_APP_UPDATE_PROMPT)
     }

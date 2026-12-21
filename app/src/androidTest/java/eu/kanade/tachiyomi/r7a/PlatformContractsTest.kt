@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.r7a
 
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
@@ -62,6 +63,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonBorderCrop
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
+import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.delay
@@ -192,12 +194,33 @@ class PlatformContractsTest {
                 val apk = File.createTempFile("r7a-extension", ".apk", context.cacheDir)
                 try {
                     assets.open("r7a/generated/ext-$version.apk").use { source -> apk.outputStream().use { source.copyTo(it) } }
-                    assertTrue(ExtensionLoader.isSignedLikeInstalled(context, apk))
+                    // KMK --> Verify the selected listing before both first install and key rotation.
+                    val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                    val info = checkNotNull(context.packageManager.getPackageArchiveInfo(apk.absolutePath, flags))
+                    val history = info.signingInfo!!.signingCertificateHistory
+                    val key = Hash.sha256(history.first().toByteArray())
+                    val code = version.replace(".", "").toLong()
+                    val name = "$version.1"
+                    assertTrue(ExtensionLoader.isValidDownload(context, apk, pkg, code, name, key))
+                    assertFalse(ExtensionLoader.isValidDownload(context, apk, "$pkg.other", code, name, key))
+                    assertFalse(ExtensionLoader.isValidDownload(context, apk, pkg, code + 1, name, key))
+                    assertFalse(ExtensionLoader.isValidDownload(context, apk, pkg, code, "$name.2", key))
+                    assertFalse(ExtensionLoader.isValidDownload(context, apk, pkg, code, name, "0".repeat(64)))
+                    assertFalse(ExtensionLoader.isValidDownload(context, apk, pkg, code, name, "NO_SIGNING_KEY"))
+                    // KMK <--
                     assertTrue(ExtensionLoader.installPrivateExtensionFile(context, apk))
                     val loaded = ExtensionLoader.loadExtensionFromPkgName(context, pkg)
                     check(loaded is LoadResult.Success) { "Couldn't load fixture $version: $loaded" }
                     assertEquals(version.toDouble(), loaded.extension.libVersion, 0.0)
                     assertEquals("R7A fixture", loaded.extension.sources.single().name)
+                    // KMK -->
+                    if (step == 1) {
+                        assets.open("r7a/generated/ext-1.4.apk").use { source -> apk.outputStream().use { source.copyTo(it) } }
+                        assertFalse(ExtensionLoader.isValidDownload(context, apk, pkg, 14, "1.4.1", key))
+                    }
+                    apk.writeText("not an APK")
+                    assertFalse(ExtensionLoader.isValidDownload(context, apk, pkg, code, name, key))
+                    // KMK <--
                 } finally {
                     apk.delete()
                 }

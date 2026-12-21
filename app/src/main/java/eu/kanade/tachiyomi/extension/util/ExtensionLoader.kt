@@ -120,20 +120,32 @@ internal object ExtensionLoader {
     }
 
     // KMK -->
-    /**
-     * Returns false if the extension apk in [file] would replace an installed extension that is signed by
-     * another key. Both Android and [installPrivateExtensionFile] refuse such an update, so callers can stop
-     * early and tell the user why.
-     */
-    fun isSignedLikeInstalled(context: Context, file: File): Boolean {
-        val extension = context.packageManager.getPackageArchiveInfo(file.absolutePath, PACKAGE_FLAGS)
-            ?: return true
-        val currentExtension = getExtensionPackageInfoFromPkgName(context, extension.packageName)
-            ?: return true
-        val extensionSignatures = getSignatures(extension)
-        val currentSignatures = getSignatures(currentExtension)
-        return !extensionSignatures.isNullOrEmpty() && !currentSignatures.isNullOrEmpty() &&
-            extensionSignatures.containsAll(currentSignatures)
+    /** Match the selected listing before handing an APK to any installer, including a first install. */
+    fun isValidDownload(
+        context: Context,
+        file: File,
+        packageName: String,
+        versionCode: Long,
+        versionName: String,
+        storeKey: String,
+    ): Boolean {
+        val apk = context.packageManager.getPackageArchiveInfo(file.absolutePath, PACKAGE_FLAGS) ?: return false
+        if (apk.packageName != packageName || apk.longVersionCode != versionCode || apk.versionName != versionName ||
+            versionName.isBlank() || !isPackageAnExtension(apk) ||
+            apk.applicationInfo?.metaData?.getString(METADATA_SOURCE_CLASS).isNullOrBlank()
+        ) {
+            return false
+        }
+
+        // A repository pins one key. Accept its verified signing lineage, never an extra independent signer.
+        if (apk.signingInfo?.hasMultipleSigners() != false) return false
+        val signatures = getSignatures(apk) ?: return false
+        if (signatures.none { it.equals(storeKey, ignoreCase = true) }) return false
+
+        val installed = getExtensionPackageInfoFromPkgName(context, packageName) ?: return true
+        if (apk.longVersionCode < installed.longVersionCode) return false
+        val previous = getSignatures(installed)
+        return !previous.isNullOrEmpty() && signatures.containsAll(previous)
     }
     // KMK <--
 

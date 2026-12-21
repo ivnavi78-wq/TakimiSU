@@ -7,29 +7,25 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.IBinder
 import androidx.core.content.ContextCompat
-import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.extension.installer.Installer
 import eu.kanade.tachiyomi.extension.installer.PackageInstallerInstaller
-import eu.kanade.tachiyomi.extension.installer.ShizukuInstaller
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller.Companion.EXTRA_DOWNLOAD_ID
-import eu.kanade.tachiyomi.util.system.getSerializableExtraCompat
 import eu.kanade.tachiyomi.util.system.notificationBuilder
-import exh.log.xLogE
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 
+// KMK -->
 /**
- * Foreground service that stages and installs extension APKs via [PackageInstallerInstaller] or
- * [ShizukuInstaller]. Uses [ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC] because installs can
- * wait on multiple system confirmation dialogs; `shortService` times out after ~3 minutes.
+ * Keeps the Android installer queue alive while users confirm individual extensions.
+ * A short service could time out during multiple system dialogs.
  */
 class ExtensionInstallService : Service() {
 
-    private var installer: Installer? = null
+    private lateinit var installer: PackageInstallerInstaller
 
     override fun onCreate() {
+        super.onCreate()
         val notification = notificationBuilder(Notifications.CHANNEL_EXTENSIONS_UPDATE) {
             setColor(ContextCompat.getColor(applicationContext, R.color.ic_launcher))
 
@@ -44,52 +40,38 @@ class ExtensionInstallService : Service() {
             notification,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
+        installer = PackageInstallerInstaller(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val uri = intent?.data
         val id = intent?.getLongExtra(EXTRA_DOWNLOAD_ID, -1)?.takeIf { it != -1L }
-        val installerUsed = intent?.getSerializableExtraCompat<BasePreferences.ExtensionInstaller>(EXTRA_INSTALLER)
-        if (uri == null || id == null || installerUsed == null) {
+        if (uri == null || id == null) {
             stopSelf()
             return START_NOT_STICKY
         }
 
-        if (installer == null) {
-            installer = when (installerUsed) {
-                BasePreferences.ExtensionInstaller.PACKAGEINSTALLER -> PackageInstallerInstaller(this)
-                BasePreferences.ExtensionInstaller.SHIZUKU -> ShizukuInstaller(this)
-                else -> {
-                    xLogE("Not implemented for installer $installerUsed")
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
-            }
-        }
-        installer!!.addToQueue(id, uri)
+        installer.addToQueue(id, uri)
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        installer?.onDestroy()
-        installer = null
+        installer.onDestroy()
+        super.onDestroy()
     }
 
     override fun onBind(i: Intent?): IBinder? = null
 
     companion object {
-        private const val EXTRA_INSTALLER = "EXTRA_INSTALLER"
-
         fun getIntent(
             context: Context,
             downloadId: Long,
             uri: Uri,
-            installer: BasePreferences.ExtensionInstaller,
         ): Intent {
             return Intent(context, ExtensionInstallService::class.java)
                 .setDataAndType(uri, ExtensionInstaller.APK_MIME)
                 .putExtra(EXTRA_DOWNLOAD_ID, downloadId)
-                .putExtra(EXTRA_INSTALLER, installer)
         }
     }
 }
+// KMK <--

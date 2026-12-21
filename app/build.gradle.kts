@@ -180,7 +180,6 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
-        aidl = true
         resValues = true
 
         // Disable some unused things
@@ -344,9 +343,6 @@ dependencies {
     // Logging
     implementation(libs.timber)
     implementation(libs.logcat)
-
-    // Shizuku
-    implementation(libs.bundles.shizuku)
 
     // String similarity
     implementation(libs.stringSimilarity)

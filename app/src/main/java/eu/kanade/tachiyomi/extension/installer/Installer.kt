@@ -38,13 +38,6 @@ abstract class Installer(private val service: Service) {
     }
 
     /**
-     * Installer readiness. If false, queue check will not run.
-     *
-     * @see checkQueue
-     */
-    abstract var ready: Boolean
-
-    /**
      * Add an item to install queue.
      *
      * @param downloadId Download ID as known by [ExtensionManager]
@@ -92,28 +85,22 @@ abstract class Installer(private val service: Service) {
         }
     }
 
+    // KMK -->
     /**
      * Checks the queue. The provided service will be stopped if the queue is empty.
-     * Will not be run when not ready.
-     *
-     * @see ready
      */
-    fun checkQueue() {
-        if (!ready) {
-            return
-        }
+    private fun checkQueue() {
         val nextEntry = synchronized(queue) {
             if (queue.isEmpty()) {
                 service.stopSelf()
                 return
             }
             if (!waitingInstall.compareAndSet(null, queue.first())) return
-            // KMK -->
             queue.first().also { queue.remove(it) }
-            // KMK <--
         }
         processEntry(nextEntry)
     }
+    // KMK <--
 
     /**
      * Call this method when the provided service is destroyed.
@@ -125,8 +112,6 @@ abstract class Installer(private val service: Service) {
         remaining.forEach { extensionManager.updateInstallStep(it.downloadId, InstallStep.Error) }
         waitingInstall.store(null)
     }
-
-    protected fun getActiveEntry(): Entry? = waitingInstall.load()
 
     /**
      * Cancels queue for the provided download ID if exists.

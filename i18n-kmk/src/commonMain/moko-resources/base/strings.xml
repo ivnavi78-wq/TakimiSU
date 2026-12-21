@@ -104,6 +104,7 @@
     <!-- Extension section -->
     <string name="extensions_page_need_refresh">Refresh extension page to update list.</string>
     <string name="extensions_page_more">More extensions...</string>
+    <string name="takimi_extension_apk_rejected">Не удалось проверить APK расширения «%1$s». Установка отменена.</string>
     <string name="ext_update_signature_mismatch">%1$s was not updated: the update is signed by a different key than the installed extension</string>
     <string name="ext_store_signing_key_changed">Extension repo %1$s now points to %2$s, which is signed by a different key, so it was not updated. If you trust the new repo, remove %1$s and add it again.</string>
     <!-- Extension repos -->

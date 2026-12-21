@@ -3,7 +3,6 @@ package eu.kanade.domain.base
 import android.content.Context
 import eu.kanade.domain.base.BasePreferences.ExtensionInstaller
 import eu.kanade.tachiyomi.util.system.hasMiuiPackageInstaller
-import eu.kanade.tachiyomi.util.system.isShizukuInstalled
 import kotlinx.coroutines.CoroutineScope
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -14,7 +13,10 @@ class ExtensionInstallerPreference(
     preferenceStore: PreferenceStore,
 ) : Preference<ExtensionInstaller> {
 
+    // KMK -->
+    // Removed installer names in old preferences and backups resolve to the system default.
     private val basePref = preferenceStore.getEnum(key(), defaultValue())
+    // KMK <--
 
     override fun key() = "extension_installer"
 
@@ -32,18 +34,10 @@ class ExtensionInstallerPreference(
         ExtensionInstaller.PACKAGEINSTALLER
     }
 
-    private fun check(value: ExtensionInstaller): ExtensionInstaller {
-        when (value) {
-            ExtensionInstaller.PACKAGEINSTALLER -> {
-                if (context.hasMiuiPackageInstaller) return ExtensionInstaller.LEGACY
-            }
-            ExtensionInstaller.SHIZUKU -> {
-                if (!context.isShizukuInstalled) return defaultValue()
-            }
-            else -> {}
-        }
-        return value
-    }
+    // KMK -->
+    private fun check(value: ExtensionInstaller): ExtensionInstaller =
+        if (value == ExtensionInstaller.PACKAGEINSTALLER) defaultValue() else value
+    // KMK <--
 
     override fun get(): ExtensionInstaller {
         val value = basePref.get()
