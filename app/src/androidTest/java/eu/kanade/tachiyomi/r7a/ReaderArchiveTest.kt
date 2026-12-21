@@ -465,6 +465,7 @@ class ReaderArchiveTest {
         }
         assertTrue(loaders.all { it.isRecycled })
         visiblePageInterruptsPreload()
+        DelayedReaderNavigation().exercise()
     }
 
     private suspend fun visiblePageInterruptsPreload() = withTimeout(30_000) {
