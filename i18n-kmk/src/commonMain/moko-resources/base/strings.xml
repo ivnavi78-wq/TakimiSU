@@ -356,6 +356,10 @@
     <string name="error_log_radar">Открыть Радар</string>
     <string name="error_log_by_message">Группировать по ошибке</string>
     <string name="error_log_by_source">Группировать по источнику</string>
+    <!-- KMK: Local history reset -->
+    <string name="history_remove_local_description">Выбранные записи исчезнут только на этом устройстве. Синхронизация не вернёт их. Отметки о прочтении сохранятся.</string>
+    <string name="history_remove_whole_series">Удалить историю всех глав выбранных тайтлов</string>
+    <string name="history_clear_local_confirmation">Удалить всю историю чтения на этом устройстве? На других устройствах она останется. Синхронизация не вернёт старые записи. Новое чтение появится в истории.</string>
     <string name="history_resume_title">Продолжить «%1$s»</string>
     <string name="source_visibility">Видимость источников</string>
     <string name="hide_source">Скрыть источник</string>

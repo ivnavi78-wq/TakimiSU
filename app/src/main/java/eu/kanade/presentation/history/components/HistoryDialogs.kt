@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -33,13 +34,15 @@ fun HistoryDeleteDialog(
             Column(
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
             ) {
-                Text(text = stringResource(MR.strings.dialog_with_checkbox_remove_description))
+                // KMK -->
+                Text(text = stringResource(KMR.strings.history_remove_local_description))
 
                 LabeledCheckbox(
-                    label = stringResource(MR.strings.dialog_with_checkbox_reset),
+                    label = stringResource(KMR.strings.history_remove_whole_series),
                     checked = removeEverything,
                     onCheckedChange = { removeEverything = it },
                 )
+                // KMK <--
             }
         },
         onDismissRequest = onDismissRequest,
@@ -69,7 +72,9 @@ fun HistoryDeleteAllDialog(
             Text(text = stringResource(MR.strings.action_remove_everything))
         },
         text = {
-            Text(text = stringResource(MR.strings.clear_history_confirmation))
+            // KMK -->
+            Text(text = stringResource(KMR.strings.history_clear_local_confirmation))
+            // KMK <--
         },
         onDismissRequest = onDismissRequest,
         confirmButton = {
@@ -77,7 +82,9 @@ fun HistoryDeleteAllDialog(
                 onDelete()
                 onDismissRequest()
             }) {
-                Text(text = stringResource(MR.strings.action_ok))
+                // KMK -->
+                Text(text = stringResource(MR.strings.action_remove_everything))
+                // KMK <--
             }
         },
         dismissButton = {

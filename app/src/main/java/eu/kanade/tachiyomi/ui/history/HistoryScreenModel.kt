@@ -168,14 +168,14 @@ class HistoryScreenModel(
     // KMK -->
     fun removeFromHistory(toDelete: List<HistoryWithRelations>) {
         screenModelScope.launchIO {
-            removeHistory.await(toDelete.map { it.id })
+            if (!removeHistory.await(toDelete.map { it.id })) _events.send(Event.InternalError)
         }
         toggleSelectionMode(false)
     }
 
     fun removeAllFromHistory(toDelete: List<HistoryWithRelations>) {
         screenModelScope.launchIO {
-            removeHistory.awaitManga(toDelete.map { it.mangaId })
+            if (!removeHistory.awaitManga(toDelete.map { it.mangaId })) _events.send(Event.InternalError)
         }
         toggleSelectionMode(false)
     }
@@ -183,9 +183,9 @@ class HistoryScreenModel(
 
     fun removeAllHistory() {
         screenModelScope.launchIO {
-            val result = removeHistory.awaitAll()
-            if (!result) return@launchIO
-            _events.send(Event.HistoryCleared)
+            // KMK -->
+            _events.send(if (removeHistory.awaitAll()) Event.HistoryCleared else Event.InternalError)
+            // KMK <--
         }
         toggleSelectionMode(false)
     }
