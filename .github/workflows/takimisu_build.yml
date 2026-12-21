@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Verify the signed candidate together with the untagged reader fixture.
+# Signed candidate checks include rapid chapter navigation without a separate loading window.
 
 on:
   push:

@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -303,12 +305,6 @@ class ReaderActivity : BaseActivity() {
             .launchIn(lifecycleScope)
 
         viewModel.state
-            .map { it.isLoadingAdjacentChapter }
-            .distinctUntilChanged()
-            .onEach(::setProgressDialog)
-            .launchIn(lifecycleScope)
-
-        viewModel.state
             .map { it.manga }
             .distinctUntilChanged()
             .filterNotNull()
@@ -408,7 +404,9 @@ class ReaderActivity : BaseActivity() {
                     mangaId = viewModel.manga?.id ?: -1L,
                     window = window,
                     viewer = state.viewer,
-                    menuVisible = state.menuVisible || state.dialog != null,
+                    // KMK -->
+                    menuVisible = state.menuVisible || state.dialog != null || state.isLoadingAdjacentChapter,
+                    // KMK <--
                     showPageNumber = showPageNumber,
                     // KMK -->
                     currentPageText = state.currentPageText,
@@ -432,6 +430,27 @@ class ReaderActivity : BaseActivity() {
                 // TakimiSU <--
 
                 AppBars(state = state)
+                // KMK --> A separate dialog window can take the next chapter key after loading has ended.
+                if (state.isLoadingAdjacentChapter) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                Row(
+                                    modifier = Modifier.padding(24.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CircularProgressIndicator()
+                                    Text(stringResource(MR.strings.loading))
+                                }
+                            }
+                        }
+                    }
+                }
+                // KMK <--
             }
 
             // TakimiSU v2.6a --> Broken chapter intercept right inside Reader
@@ -549,26 +568,6 @@ class ReaderActivity : BaseActivity() {
 
             val onDismissRequest = viewModel::closeDialog
             when (state.dialog) {
-                is ReaderViewModel.Dialog.Loading -> {
-                    AlertDialog(
-                        onDismissRequest = {},
-                        confirmButton = {},
-                        text = {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CircularProgressIndicator(
-                                    // KMK -->
-                                    color = MaterialTheme.colorScheme.primary,
-                                    // KMK <--
-                                )
-                                Text(stringResource(MR.strings.loading))
-                            }
-                        },
-                    )
-                }
-
                 is ReaderViewModel.Dialog.Settings -> {
                     // KMK --> Keep settings on the app palette while the reading overlay follows the cover.
                     TachiyomiTheme {
@@ -811,6 +810,9 @@ class ReaderActivity : BaseActivity() {
     // KMK <--
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // KMK --> Keep the reader window focused while the previous touch and navigation controls are suspended.
+        if (viewModel.state.value.isLoadingAdjacentChapter) return super.dispatchKeyEvent(event)
+        // KMK <--
         if (viewModel.state.value.viewer != null && !viewModel.state.value.menuVisible &&
             viewModel.state.value.dialog == null && TakimiReaderSession.handleVolumeKeyForAutoScroll(event)
         ) {
@@ -1011,7 +1013,9 @@ class ReaderActivity : BaseActivity() {
                 combine(
                     readerPreferences.autoscrollInterval().changes(),
                     viewModel.state.map { state ->
-                        state.viewer.takeIf { state.autoScroll && !state.menuVisible && state.dialog == null }
+                        // KMK -->
+                        state.viewer.takeIf { state.autoScroll && !state.menuVisible && state.dialog == null && !state.isLoadingAdjacentChapter }
+                        // KMK <--
                     }.distinctUntilChanged(),
                     TakimiReaderSession.autoScrollActive,
                 ) { seconds, viewer, continuous ->
@@ -1394,20 +1398,6 @@ class ReaderActivity : BaseActivity() {
     }
 
     /**
-     * Called from the presenter whenever it's loading the next or previous chapter. It shows or
-     * dismisses a non-cancellable dialog to prevent user interaction according to the value of
-     * [show]. This is only used when the next/previous buttons on the toolbar are clicked; the
-     * other cases are handled with chapter transitions on the viewers and chapter preloading.
-     */
-    private fun setProgressDialog(show: Boolean) {
-        if (show) {
-            viewModel.showLoadingDialog()
-        } else {
-            viewModel.closeDialog()
-        }
-    }
-
-    /**
      * Moves the viewer to the given page [index]. It does nothing if the viewer is null or the
      * page is not found.
      */
@@ -1419,8 +1409,7 @@ class ReaderActivity : BaseActivity() {
     }
 
     /**
-     * Tells the presenter to load the next chapter and mark it as active. The progress dialog
-     * should be automatically shown.
+     * Tells the presenter to load the next chapter and mark it as active. The loading indicator is part of the reader overlay.
      */
     private fun loadNextChapter() {
         lifecycleScope.launch {
@@ -1431,8 +1420,7 @@ class ReaderActivity : BaseActivity() {
     }
 
     /**
-     * Tells the presenter to load the previous chapter and mark it as active. The progress dialog
-     * should be automatically shown.
+     * Tells the presenter to load the previous chapter and mark it as active. The loading indicator is part of the reader overlay.
      */
     private fun loadPreviousChapter() {
         lifecycleScope.launch {

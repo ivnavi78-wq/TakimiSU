@@ -1334,10 +1334,6 @@ class ReaderViewModel @JvmOverloads constructor(
     }
     // SY <--
 
-    fun showLoadingDialog() {
-        mutableState.update { it.copy(dialog = Dialog.Loading) }
-    }
-
     fun openReadingModeSelectDialog() {
         mutableState.update { it.copy(dialog = Dialog.ReadingModeSelect) }
     }
@@ -1702,7 +1698,6 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     sealed interface Dialog {
-        data object Loading : Dialog
         data object Settings : Dialog
         data object ReadingModeSelect : Dialog
         data object OrientationModeSelect : Dialog

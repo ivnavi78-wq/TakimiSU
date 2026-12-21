@@ -7,9 +7,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -22,6 +24,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -156,6 +159,41 @@ internal class DelayedReaderNavigation {
     }
 
     private var observed = ""
+    private var trace = NavigationTrace()
+
+    /** Keep focus edges even when the system changes input windows between UI polls. */
+    private class NavigationTrace {
+        private val started = SystemClock.uptimeMillis()
+        private val events = ArrayDeque<String>()
+        private var lastState = ""
+        private val requestField = runCatching {
+            ReaderViewModel::class.java.getDeclaredField("chapterRequest").apply { isAccessible = true }
+        }.getOrNull()
+
+        // Polls and focus callbacks run on Main. Key injection runs on the instrumentation thread.
+        fun observe(activity: ReaderActivity, event: String? = null) {
+            val model = activity.viewModel
+            val state = model.state.value
+            val chapters = state.viewerChapters
+            val prev = chapters?.prevChapter
+            val sequence = runCatching { requestField?.getLong(model) }.getOrNull()
+            val snapshot = "req=${sequence ?: "?"} curr=${chapters?.currChapter?.chapter?.id} " +
+                "prev=${prev?.chapter?.id}:${prev?.state?.javaClass?.simpleName} " +
+                "focus=${activity.hasWindowFocus()} loading=${state.isLoadingAdjacentChapter} dialog=${state.dialog?.javaClass?.simpleName}"
+            if (event == null && lastState == snapshot) return
+            lastState = snapshot
+            record(if (event == null) snapshot else "$event $snapshot")
+        }
+
+        @Synchronized
+        fun record(message: String) {
+            if (events.size == 18) events.removeFirst()
+            events.addLast("+${SystemClock.uptimeMillis() - started}ms $message")
+        }
+
+        @Synchronized
+        override fun toString() = events.joinToString(" | ")
+    }
 
     private suspend fun awaitUi(label: String, condition: () -> Boolean) {
         val ready = withTimeoutOrNull(12_000) {
@@ -166,7 +204,7 @@ internal class DelayedReaderNavigation {
             }
             true
         }
-        check(ready == true) { "Reader did not reach $label ($observed)" }
+        check(ready == true) { "Reader did not reach $label ($observed) history=[$trace]" }
     }
 
     private fun visibleImage(view: View): Boolean = when (view) {
@@ -176,6 +214,7 @@ internal class DelayedReaderNavigation {
     }
 
     private fun showing(activity: ReaderActivity, mode: ReadingMode, id: Long): Boolean {
+        trace.observe(activity)
         val state = activity.viewModel.state.value
         val chapter = state.viewerChapters?.currChapter
         val pager = state.viewer as? L2RPagerViewer
@@ -226,7 +265,16 @@ internal class DelayedReaderNavigation {
         val intent = ReaderActivity.newIntent(context, manga.id, chapters.first().id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val reader = instrumentation.startActivitySync(intent) as ReaderActivity
         val lifecycle = ActivityLifecycleMonitorRegistry.getInstance()
+        observed = "$mode blocked page index ${source.blockedIndex}"
+        trace = NavigationTrace()
+        val focus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            trace.observe(reader, if (focused) "focus+" else "focus-")
+        }
         try {
+            instrumentation.runOnMainSync {
+                reader.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+                trace.observe(reader, observed)
+            }
             // For one worker, page four must already be blocked when the first visible frame is checked.
             val startup = source.blockedIndex == 3
             if (startup) {
@@ -247,10 +295,17 @@ internal class DelayedReaderNavigation {
                 reader in lifecycle.getActivitiesInStage(Stage.RESUMED) && showing(reader, mode, chapters.first().id)
             }
             check(original.pageLoader === oldLoader && !oldLoader.isRecycled)
-            for (chapter in chapters.drop(1)) {
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_N)
-                awaitUi("$mode chapter ${chapter.chapterNumber}") { showing(reader, mode, chapter.id) }
+            suspend fun travel(forward: Boolean) {
+                val route = if (forward) chapters.drop(1) else chapters.dropLast(1).asReversed()
+                val key = if (forward) KeyEvent.KEYCODE_N else KeyEvent.KEYCODE_P
+                val direction = if (forward) "chapter" else "return to"
+                for (chapter in route) {
+                    trace.record("send ${KeyEvent.keyCodeToString(key)} -> ${chapter.id}")
+                    instrumentation.sendKeyDownUpSync(key)
+                    awaitUi("$mode $direction ${chapter.chapterNumber}") { showing(reader, mode, chapter.id) }
+                }
             }
+            travel(forward = true)
             awaitUi("$mode old loader retired") { oldLoader.isRecycled && original.pageLoader == null }
             source.release.complete(Unit)
             transfer.join()
@@ -258,10 +313,7 @@ internal class DelayedReaderNavigation {
             check(transfer.isCancelled && original.state == ReaderChapter.State.Wait && held.stream == null)
             check(!Injekt.get<ChapterCache>().isImageInCache(source.blockedUrl))
             awaitUi("$mode after late return") { showing(reader, mode, chapters.last().id) }
-            for (chapter in chapters.dropLast(1).asReversed()) {
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_P)
-                awaitUi("$mode return to ${chapter.chapterNumber}") { showing(reader, mode, chapter.id) }
-            }
+            travel(forward = false)
             val reopened = checkNotNull(reader.viewModel.state.value.viewerChapters).currChapter
             val fresh = checkNotNull(reopened.pages)[source.blockedIndex]
             val freshLoader = reopened.pageLoader as HttpPageLoader
@@ -269,9 +321,20 @@ internal class DelayedReaderNavigation {
             if (!startup && fresh.status == Page.State.Queue) freshLoader.tryRetryPage(fresh)
             awaitUi("$mode new loader completed") { fresh.status == Page.State.Ready }
             check(fresh.stream != null && held.stream == null && oldLoader.isRecycled)
+            // Each command must deliver a visible frame. Also cover warm transitions with no artificial delay.
+            if (mode == ReadingMode.WEBTOON) {
+                repeat(2) {
+                    travel(forward = true)
+                    travel(forward = false)
+                }
+            }
         } finally {
             source.release.complete(Unit)
-            instrumentation.runOnMainSync { reader.finish() }
+            instrumentation.runOnMainSync {
+                val observer = reader.window.decorView.viewTreeObserver
+                if (observer.isAlive) observer.removeOnWindowFocusChangeListener(focus)
+                reader.finish()
+            }
             withContext(NonCancellable) {
                 awaitUi("$mode finished") { reader.isDestroyed }
             }
