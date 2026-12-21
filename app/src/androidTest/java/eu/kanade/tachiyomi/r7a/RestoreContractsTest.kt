@@ -41,6 +41,7 @@ import tachiyomi.data.manga.CustomMangaRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.model.HistoryUpdate
+import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.model.CustomMangaInfo
@@ -343,6 +344,8 @@ class RestoreContractsTest {
     @Test
     fun seedDurableEdits() = runBlocking {
         check(editsRoot.mkdirs())
+        seedBeforeCommit(existing = true)
+        seedBeforeCommit(existing = false)
         val repo = edits()
         repo.set(CustomMangaInfo(1, "first"))
         val edit = checkNotNull(repo.getRevisionStrict(1))
@@ -363,6 +366,8 @@ class RestoreContractsTest {
 
     @Test
     fun recoverDurableEdits() = runBlocking {
+        replayBeforeCommit(existing = false)
+        replayBeforeCommit(existing = true)
         val repo = edits()
         val winner = checkNotNull(repo.getStrict(1))
         check(winner.title?.startsWith("edit-") == true)
@@ -400,6 +405,85 @@ class RestoreContractsTest {
         checkUnreadableOwners(corrupt)
         checkRecoveryCandidates()
         checkFailedFileRestore()
+    }
+
+    private fun interruptedTitle(existing: Boolean) = BackupManga(
+        source,
+        "/precommit-$existing",
+        "restored",
+        chapters = listOf(BackupChapter("/precommit-chapter-$existing", "chapter", bookmark = true)),
+        customTitle = "incoming-$existing",
+        customModifiedAt = 200,
+        version = 10,
+    )
+
+    // Snapshot the actual published bytes before the outer SQL transaction commits.
+    // Let normal rollback run on the live file. The copy models a lost rollback callback.
+    private suspend fun seedBeforeCommit(existing: Boolean) {
+        val live = File(editsRoot, "live-$existing").apply { check(mkdirs()) }
+        val snapshot = File(editsRoot, "precommit-$existing").apply { check(mkdirs()) }
+        val row = interruptedTitle(existing)
+        val restorer = MangaRestorer(setCustomMangaInfo = SetCustomMangaInfo(edits(live)))
+        if (existing) {
+            val original = BackupManga(source, row.url, "original", customTitle = "local", customModifiedAt = 100)
+            restorer.restore(original, emptyList())
+        }
+        val failure = runCatching {
+            db.await(true) {
+                restorer.restore(row, emptyList())
+                val owner = title(row.url)
+                check(owner.ogTitle == row.title && chapters(owner).single().bookmark)
+                File(live, "edits.json").copyTo(File(snapshot, "edits.json"))
+                check(edits(snapshot).getRevisionStrict(owner.id) == CustomMangaInfo(owner.id, row.customTitle, modifiedAtMillis = 200))
+                error("interrupt before commit")
+            }
+        }.exceptionOrNull()
+        check(failure?.message == "interrupt before commit")
+        val id = checkNotNull(edits(snapshot).highestReservedId())
+        val before = if (existing) CustomMangaInfo(id, "local", modifiedAtMillis = 100) else null
+        check(edits(live).getRevisionStrict(id) == before)
+        check(scalar("SELECT count(*) FROM chapters WHERE url='${row.chapters.single().url}'") == 0L)
+    }
+
+    // Runs in the next instrumentation process. A replay is explicit, not automatic recovery.
+    private suspend fun replayBeforeCommit(existing: Boolean) {
+        val snapshot = File(editsRoot, "precommit-$existing")
+        val repo = edits(snapshot)
+        val row = interruptedTitle(existing)
+        val id = checkNotNull(repo.highestReservedId())
+        val incoming = CustomMangaInfo(id, row.customTitle, modifiedAtMillis = 200)
+        check(repo.getRevisionStrict(id) == incoming)
+        if (existing) {
+            val owner = title(row.url)
+            check(owner.id == id && owner.ogTitle == "original" && chapters(owner).isEmpty())
+            repo.set(CustomMangaInfo(id, "edited after restart"))
+        } else {
+            // Both allocators must skip the orphan, even when SQLite would reuse its ID.
+            val owners = MangaRepositoryImpl(db, repo)
+            check(scalar("SELECT MAX(_id) FROM mangas") == id - 1)
+            val other = Manga.create().copy(source = source, url = "/precommit-network", ogTitle = "network")
+            val network = owners.insertNetworkManga(listOf(other)).single()
+            check(network.id > id && repo.getRevisionStrict(network.id) == null)
+            val exporter = MangaBackupCreator(getCustomMangaInfo = GetCustomMangaInfo(repo))
+            val exported = exporter(listOf(network), BackupOptions()).single()
+            check(exported.customTitle == null && !exported.customCleared && exported.customModifiedAt == 0L)
+            owners.deleteManga(network.id)
+            check(scalar("SELECT MAX(_id) FROM mangas") == id - 1)
+        }
+        val expected = checkNotNull(repo.getRevisionStrict(id))
+        val restorer = MangaRestorer(setCustomMangaInfo = SetCustomMangaInfo(repo))
+        repeat(2) { restorer.restore(row, emptyList()) }
+        val restored = title(row.url)
+        check(restored.ogTitle == row.title && chapters(restored).single().bookmark)
+        val reopened = edits(snapshot)
+        check(reopened.getRevisionStrict(id) == expected)
+        if (existing) {
+            check(restored.id == id && expected.title == "edited after restart" && expected.modifiedAtMillis > 200)
+        } else {
+            check(restored.id > id && expected == incoming)
+            check(reopened.getRevisionStrict(restored.id) == incoming.copy(id = restored.id))
+            check(scalar("SELECT count(*) FROM mangas WHERE _id=$id") == 0L)
+        }
     }
 
     private suspend fun checkUnreadableOwners(corrupt: CustomMangaRepositoryImpl) {
