@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.data.backup
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
@@ -9,6 +11,7 @@ import eu.kanade.tachiyomi.data.BackupRestoreStatus
 import eu.kanade.tachiyomi.data.SyncStatus
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.notificationBuilder
@@ -86,15 +89,26 @@ class BackupNotifier(private val context: Context) {
         context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
         // KMK -->
         val message = context.stringResource(KMR.strings.takimi_backup_partial_freeze, unconfirmedFrozenCount)
-        // KMK <--
+        val review = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).apply {
+                action = MainActivity.INTENT_REVIEW_FROZEN_BACKUP
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         with(completeNotificationBuilder) {
-            setContentTitle("Резервная копия создана частично")
+            setContentTitle(context.stringResource(KMR.strings.takimi_backup_partial_status))
             setContentText(message)
             setStyle(NotificationCompat.BigTextStyle().bigText(message))
             clearActions()
-            setContentIntent(null)
+            setContentIntent(review)
+            setAutoCancel(true)
+            addAction(0, context.stringResource(KMR.strings.takimi_freeze_check_action), review)
             show(Notifications.ID_BACKUP_COMPLETE)
         }
+        // KMK <--
     }
 
     fun showBackupComplete(file: UniFile) {

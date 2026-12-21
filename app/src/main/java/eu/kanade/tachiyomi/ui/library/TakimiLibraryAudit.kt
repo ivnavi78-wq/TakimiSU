@@ -70,6 +70,18 @@ internal data class FrozenReviewEntry(
             FrozenIdentityPolicy.matchesKnownFields(record.sourceId, record.mangaUrl, source, url)
 }
 
+/** Count only marks that the portable writer cannot resolve. A linkable mark exports without a local write. */
+internal class FrozenReview(pendingCount: Int, owners: List<FrozenReviewEntry>) {
+    val entries = owners.filter { it.canDiscard || it.repair != null }
+    val unavailable = pendingCount - entries.size
+    val omitted = unavailable + entries.count { it.canDiscard }
+    // A missing or ambiguous owner also blocks the portable snapshot outside the freeze section.
+    val missingOwner = pendingCount != owners.size || owners.any { it.url.isBlank() }
+
+    fun coversOmissions(selectedIds: Set<Long>): Boolean =
+        unavailable == 0 && entries.all { !it.canDiscard || it.record.mangaId in selectedIds }
+}
+
 internal fun reviewedFrozenState(
     current: Map<Long, FrozenMangaRecord>,
     selected: List<FrozenReviewEntry>,

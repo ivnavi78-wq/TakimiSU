@@ -361,10 +361,10 @@ object TakimiV21Coordinator {
         }
     }
 
-    internal suspend fun frozenCandidates(): List<FrozenReviewEntry> = withIOContext {
+    internal suspend fun frozenCandidates(): FrozenReview = withIOContext {
         val pending = TakimiLibraryAudit.exportFrozenRecordsStrict().filter { it.needsIdentityRepair }
-        Injekt.get<DatabaseHandler>().await(inTransaction = true) { reviewEntries(pending) }
-            .filter { it.canDiscard || it.repair != null }
+        val owners = Injekt.get<DatabaseHandler>().await(inTransaction = true) { reviewEntries(pending) }
+        FrozenReview(pending.size, owners)
     }
 
     internal suspend fun frozenReviewCounts(): Map<String, Int> {

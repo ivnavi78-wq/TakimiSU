@@ -60,6 +60,7 @@ import eu.kanade.presentation.more.settings.screen.ConfigureExhDialog
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen.Companion.getReleaseNotes
 import eu.kanade.presentation.more.settings.screen.about.WhatsNewDialog
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
+import eu.kanade.presentation.more.settings.screen.data.CreateBackupScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.DefaultNavigatorScreenTransition
@@ -624,6 +625,11 @@ class MainActivity : BaseActivity() {
                 HomeScreen.Tab.More(toDownloads = true)
             }
             // KMK -->
+            INTENT_REVIEW_FROZEN_BACKUP -> {
+                navigator.popUntilRoot()
+                navigator.push(CreateBackupScreen(reviewOnOpen = true))
+                null
+            }
             Constants.SHORTCUT_LIBRARY_UPDATE_ERRORS -> {
                 navigator.popUntilRoot()
                 HomeScreen.Tab.More(toDownloads = false, toLibraryUpdateErrors = true)
@@ -686,6 +692,9 @@ class MainActivity : BaseActivity() {
     }
 
     companion object {
+        // KMK -->
+        internal const val INTENT_REVIEW_FROZEN_BACKUP = "eu.kanade.tachiyomi.REVIEW_FROZEN_BACKUP"
+        // KMK <--
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"

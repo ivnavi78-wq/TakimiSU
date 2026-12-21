@@ -68,7 +68,9 @@ import tachiyomi.presentation.core.components.LazyColumnWithAction
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 
-class CreateBackupScreen : Screen() {
+// KMK -->
+class CreateBackupScreen(private val reviewOnOpen: Boolean = false) : Screen() {
+    // KMK <--
 
     @Composable
     override fun Content() {
@@ -81,8 +83,8 @@ class CreateBackupScreen : Screen() {
         // KMK -->
         val frozen by TakimiLibraryAudit.frozenByMangaId.collectAsState()
         val pending = remember(frozen) { frozen.values.count { it.needsIdentityRepair } }
-        var reviewFrozen by remember { mutableStateOf(false) }
-        if (reviewFrozen) FrozenReviewDialog { reviewFrozen = false }
+        var reviewFrozen by rememberSaveable { mutableStateOf(reviewOnOpen) }
+        var reviewBeforeExport by rememberSaveable { mutableStateOf(false) }
         // KMK <--
         val scope = rememberCoroutineScope()
         var submitting by remember { mutableStateOf(false) }
@@ -109,6 +111,32 @@ class CreateBackupScreen : Screen() {
             }
         }
 
+        // KMK --> A notification opens the review only. Choosing a file still requires a manual backup request.
+        fun chooseFile() {
+            reviewFrozen = false
+            reviewBeforeExport = false
+            if (picking || submitting || active != false || !state.options.canCreate()) return
+            picking = true
+            try {
+                chooseBackupDir.launch(BackupCreator.getFilename())
+            } catch (_: ActivityNotFoundException) {
+                picking = false
+                context.toast(MR.strings.file_picker_error)
+            }
+        }
+
+        if (reviewFrozen || reviewBeforeExport) {
+            FrozenReviewDialog(
+                onChooseFile = if (reviewBeforeExport) ::chooseFile else null,
+                allowPartialBackup = state.options.libraryEntries,
+                onClose = {
+                    reviewFrozen = false
+                    reviewBeforeExport = false
+                },
+            )
+        }
+        // KMK <--
+
         Scaffold(
             topBar = {
                 AppBar(
@@ -123,16 +151,15 @@ class CreateBackupScreen : Screen() {
                 contentPadding = contentPadding,
                 actionLabel = if (active == true) stringResource(MR.strings.backup_in_progress) else stringResource(KMR.strings.backup_choose_destination),
                 actionEnabled = active == false && !picking && !submitting && state.options.canCreate(),
+                // KMK -->
                 onClickAction = {
-                    if (picking || submitting) return@LazyColumnWithAction
-                    picking = true
-                    try {
-                        chooseBackupDir.launch(BackupCreator.getFilename())
-                    } catch (_: ActivityNotFoundException) {
-                        picking = false
-                        context.toast(MR.strings.file_picker_error)
+                    if (state.options.appSettings && pending > 0) {
+                        reviewBeforeExport = true
+                    } else {
+                        chooseFile()
                     }
                 },
+                // KMK <--
             ) {
                 if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
                     item {
@@ -140,7 +167,7 @@ class CreateBackupScreen : Screen() {
                     }
                 }
 
-                // KMK --> Review is optional. The writer still independently validates all records.
+                // KMK --> The writer independently validates the records again after the picker.
                 if (state.options.appSettings && pending > 0) {
                     item(key = "review_freeze") {
                         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {

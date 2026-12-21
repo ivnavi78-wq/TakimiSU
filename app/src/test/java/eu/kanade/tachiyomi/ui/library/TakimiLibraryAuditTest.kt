@@ -51,6 +51,43 @@ class TakimiLibraryAuditTest {
 
     // KMK -->
     @Test
+    fun `backup review counts only omitted marks and needs approval for every moved title`() {
+        val marks = (1L..14L).map { id ->
+            val record = FrozenMangaRecord(id, listOf(3), shelf, 12.0, now, now)
+            FrozenReviewEntry(record, "Fixture $id", 2, "/$id", true, if (id == 14L) setOf(shelf) else setOf(3))
+        }
+        val review = FrozenReview(marks.size, marks)
+        val moved = (1L..13L).toSet()
+        assertEquals(13, review.omitted)
+        assertEquals(0, review.unavailable)
+        assertTrue(!review.missingOwner)
+        assertTrue(!review.coversOmissions(emptySet()))
+        assertTrue(!review.coversOmissions(moved - 13L + 14L))
+        assertTrue(review.coversOmissions(moved))
+        val current = marks.associate { it.record.mangaId to it.record }
+        val approved = review.entries.filter { it.record.mangaId in moved }
+        val remaining = checkNotNull(reviewedFrozenState(current, approved))
+        assertEquals(mapOf(14L to marks.last().record), remaining)
+        assertEquals(14, current.size)
+        assertEquals(0, FrozenReview(1, listOf(marks.last())).omitted)
+    }
+
+    @Test
+    fun `missing owners and conflicting identities never authorize complete export`() {
+        val record = FrozenMangaRecord(101, listOf(3), shelf, 12.0, now, now, sourceId = 5)
+        val moved = FrozenReviewEntry(record, "Fixture", 5, "/fixture", true, setOf(3))
+        val missing = FrozenReview(2, listOf(moved))
+        assertTrue(missing.missingOwner)
+        assertEquals(1, missing.unavailable)
+        assertTrue(!missing.coversOmissions(setOf(101L)))
+        val conflict = FrozenReview(1, listOf(moved.copy(source = 6)))
+        assertTrue(!conflict.missingOwner)
+        assertEquals(1, conflict.omitted)
+        assertTrue(conflict.entries.isEmpty())
+        assertTrue(!conflict.coversOmissions(setOf(101L)))
+    }
+
+    @Test
     fun `review only removes selected obsolete marks and preserves the other records`() {
         val original = FrozenMangaRecord(101, listOf(3, 9), shelf, 12.0, now, now)
         val current = (101L..115L).associateWith { original.copy(mangaId = it) }

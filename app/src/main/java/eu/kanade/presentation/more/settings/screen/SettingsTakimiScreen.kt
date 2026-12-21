@@ -81,7 +81,7 @@ import eu.kanade.tachiyomi.data.backup.writeNewDocument
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
-import eu.kanade.tachiyomi.ui.library.FrozenReviewEntry
+import eu.kanade.tachiyomi.ui.library.FrozenReview
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryDuplicatesDialog
@@ -827,25 +827,30 @@ object SettingsTakimiRadarScreen : Screen() {
 
 // KMK -->
 @Composable
-internal fun FrozenReviewDialog(onClose: () -> Unit) {
-    var entries by remember { mutableStateOf<List<FrozenReviewEntry>?>(null) }
+internal fun FrozenReviewDialog(
+    onChooseFile: (() -> Unit)? = null,
+    allowPartialBackup: Boolean = false,
+    onClose: () -> Unit,
+) {
+    var review by remember { mutableStateOf<FrozenReview?>(null) }
     var chosen by remember { mutableStateOf(emptySet<Long>()) }
     var confirming by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val records by TakimiLibraryAudit.frozenByMangaId.collectAsState()
     LaunchedEffect(Unit) {
         try {
-            entries = TakimiV21Coordinator.frozenCandidates()
+            review = TakimiV21Coordinator.frozenCandidates()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
             failed = true
         }
     }
+    val snapshot = review
+    val entries = snapshot?.entries.orEmpty()
     val groups = remember(entries) {
-        entries.orEmpty().groupBy { it.canDiscard }
+        entries.groupBy { it.canDiscard }
             .mapValues { (_, rows) -> rows.map { it.record.mangaId }.toSet() }
     }
     val reviewList = rememberLazyListState()
@@ -853,9 +858,10 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
     LaunchedEffect(confirming) {
         if (confirming) confirmationList.scrollToItem(0)
     }
-    val selected = entries.orEmpty().filter { it.record.mangaId in chosen }
+    val selected = entries.filter { it.record.mangaId in chosen }
     val discarded = selected.count { it.canDiscard }
-    val unavailable = records.values.count { it.needsIdentityRepair } - entries.orEmpty().size
+    val unavailable = snapshot?.unavailable ?: 0
+    val continueAfterReview = onChooseFile != null && snapshot?.coversOmissions(chosen) == true
     fun dismiss() {
         if (saving) return
         if (confirming && !failed) confirming = false else onClose()
@@ -866,7 +872,7 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
         text = {
             when {
                 failed -> Text(stringResource(KMR.strings.takimi_freeze_review_failed))
-                entries == null -> androidx.compose.material3.CircularProgressIndicator()
+                snapshot == null -> androidx.compose.material3.CircularProgressIndicator()
                 else -> LazyColumn(
                     modifier = Modifier.heightIn(max = 400.dp),
                     state = if (confirming) confirmationList else reviewList,
@@ -875,10 +881,23 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
                         item {
                             Text(stringResource(KMR.strings.takimi_freeze_review_summary, selected.size - discarded, discarded))
                         }
-                    } else if (unavailable > 0) {
-                        item { Text(stringResource(KMR.strings.takimi_freeze_review_unavailable, unavailable)) }
-                    } else if (entries.orEmpty().isEmpty()) {
-                        item { Text(stringResource(KMR.strings.takimi_freeze_no_candidates)) }
+                    } else {
+                        if (snapshot.omitted > 0) {
+                            item {
+                                Text(
+                                    when {
+                                        snapshot.missingOwner -> stringResource(KMR.strings.takimi_freeze_owner_missing)
+                                        onChooseFile != null && !allowPartialBackup -> stringResource(KMR.strings.takimi_freeze_settings_only)
+                                        else -> stringResource(KMR.strings.takimi_freeze_before_backup, snapshot.omitted)
+                                    },
+                                )
+                            }
+                        }
+                        if (unavailable > 0) {
+                            item { Text(stringResource(KMR.strings.takimi_freeze_review_unavailable, unavailable)) }
+                        } else if (entries.isEmpty()) {
+                            item { Text(stringResource(KMR.strings.takimi_freeze_no_candidates)) }
+                        }
                     }
                     if (!confirming) {
                         for (discard in listOf(false, true)) {
@@ -904,7 +923,7 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
                             }
                         }
                     }
-                    val rows = if (confirming) selected else entries.orEmpty()
+                    val rows = if (confirming) selected else entries
                     items(rows.size, key = { rows[it].record.mangaId }) { index ->
                         val entry = rows[index]
                         val id = entry.record.mangaId
@@ -927,6 +946,7 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
                                     stringResource(
                                         when {
                                             !entry.favorite -> KMR.strings.takimi_freeze_review_removed
+                                            entry.canDiscard && entry.record.frozenCategoryId in entry.shelves -> KMR.strings.takimi_freeze_review_extra
                                             entry.canDiscard -> KMR.strings.takimi_freeze_review_moved
                                             else -> KMR.strings.takimi_freeze_link
                                         },
@@ -952,10 +972,15 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
                     scope.launch {
                         try {
                             if (TakimiV21Coordinator.confirmFrozenReview(selected)) {
-                                entries = entries.orEmpty() - selected.toSet()
-                                chosen = emptySet()
-                                confirming = false
-                                if (entries.orEmpty().isEmpty() && unavailable <= 0) onClose()
+                                if (continueAfterReview) {
+                                    onChooseFile?.invoke()
+                                } else {
+                                    val remaining = TakimiV21Coordinator.frozenCandidates()
+                                    review = remaining
+                                    chosen = emptySet()
+                                    confirming = false
+                                    if (remaining.entries.isEmpty() && remaining.unavailable == 0) onClose()
+                                }
                             } else {
                                 failed = true
                             }
@@ -969,11 +994,21 @@ internal fun FrozenReviewDialog(onClose: () -> Unit) {
                     }
                 }) {
                     Text(
-                        if (confirming) {
-                            stringResource(KMR.strings.takimi_freeze_review_apply)
-                        } else {
-                            stringResource(KMR.strings.takimi_freeze_review_selected, selected.size)
+                        when {
+                            confirming && continueAfterReview -> stringResource(KMR.strings.takimi_freeze_apply_backup)
+                            confirming -> stringResource(KMR.strings.takimi_freeze_review_apply)
+                            else -> stringResource(KMR.strings.takimi_freeze_review_selected, selected.size)
                         },
+                    )
+                }
+            } else if (onChooseFile != null && !failed && snapshot != null && !snapshot.missingOwner &&
+                (snapshot.omitted == 0 || allowPartialBackup)
+            ) {
+                TextButton(enabled = !saving, onClick = onChooseFile) {
+                    Text(
+                        stringResource(
+                            if (snapshot.omitted == 0) KMR.strings.backup_choose_destination else KMR.strings.takimi_freeze_skip_backup,
+                        ),
                     )
                 }
             }

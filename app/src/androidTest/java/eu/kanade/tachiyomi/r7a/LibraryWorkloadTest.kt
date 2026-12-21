@@ -38,8 +38,11 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.library.FrozenMangaRecord
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.manga.PortableSnapshotPolicy
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.storage.getUriCompat
@@ -213,6 +216,7 @@ class LibraryWorkloadTest {
             }
             checkRecovery(ids.take(6))
             checkPartialRestore(ids.first())
+            checkLegacyFrozenBackup(ids.takeLast(13))
         } finally {
             LibraryUpdateSummary.setEnabled(store, false)
             registry.value = original
@@ -643,6 +647,66 @@ class LibraryWorkloadTest {
         assertEquals(1, restorer.diagnosticCounts()["portable_decode"])
         assertEquals(1805, Injekt.get<GetLibraryManga>().await().distinctBy { it.manga.id }.size)
         android.util.Log.i("R3-queue", "partial, write failure, retry and malformed metadata passed")
+    }
+
+    private suspend fun checkLegacyFrozenBackup(ids: List<Long>) {
+        val shelf = Injekt.get<GetCategories>().await().single { it.name == "Scheduled fixture" }
+        val owners = ids.map { checkNotNull(Injekt.get<GetManga>().awaitStrict(it)) }
+        val audit = TakimiLibraryAudit
+        val storage = audit.javaClass.getDeclaredField("storageFile").apply { isAccessible = true }
+        val original = storage.get(audit)
+
+        @Suppress("UNCHECKED_CAST")
+        val state = audit.javaClass.getDeclaredField("_frozenByMangaId").apply { isAccessible = true }
+            .get(audit) as MutableStateFlow<Map<Long, FrozenMangaRecord>>
+        val previous = state.value
+        val legacy = ids.associateWith { FrozenMangaRecord(it, emptyList(), shelf.id, 1.0, 100L, 100L) }
+        val file = File(context.cacheDir, "legacy-review.json")
+        try {
+            storage.set(audit, file)
+            state.value = previous + legacy
+            val review = TakimiV21Coordinator.frozenCandidates()
+            assertEquals(13, review.omitted)
+            assertEquals(13, review.entries.count { it.reviewReason == "moved" })
+            try {
+                TakimiBackupManager.encodeNativeSnapshotWithWarnings(owners, allowUnconfirmedFrozen = false)
+                error("Settings-only export silently omitted legacy marks")
+            } catch (e: PortableSnapshotPolicy.IncompleteExport) {
+                assertEquals(mapOf("frozen_legacy_unconfirmed" to 13), e.reasons)
+            }
+            val (raw, omitted) = TakimiBackupManager.encodeNativeSnapshotWithWarnings(owners, allowUnconfirmedFrozen = true)
+            val partial = TakimiBackupManager.decodePortableSnapshot(raw)
+            assertEquals(13, omitted)
+            assertEquals(13, TakimiBackupManager.previewOmittedFrozen(raw))
+            assertEquals(13, partial.unconfirmedFrozenCount)
+            assertEquals(1, partial.frozenRecords.size)
+            assertEquals(previous + legacy, state.value)
+
+            // A shelf edit between the preview and confirmation must reject the whole batch.
+            val edit = Injekt.get<SetMangaCategories>()
+            edit.awaitStrict(ids.first(), listOf(shelf.id))
+            try {
+                assertTrue(!TakimiV21Coordinator.confirmFrozenReview(review.entries))
+                assertEquals(previous + legacy, state.value)
+            } finally {
+                edit.awaitStrict(ids.first(), emptyList())
+            }
+            val current = ids.map { checkNotNull(Injekt.get<GetManga>().awaitStrict(it)) }
+            assertTrue(TakimiV21Coordinator.confirmFrozenReview(review.entries))
+            assertTrue(file.isFile)
+            assertEquals(previous, state.value)
+            val (verified, count) = TakimiBackupManager.encodeNativeSnapshotWithWarnings(current, allowUnconfirmedFrozen = false)
+            val complete = TakimiBackupManager.decodePortableSnapshot(verified)
+            assertEquals(0, count)
+            assertEquals(0, TakimiBackupManager.previewOmittedFrozen(verified))
+            assertEquals(0, complete.unconfirmedFrozenCount)
+            assertEquals(partial.frozenRecords, complete.frozenRecords)
+            assertEquals(current, ids.map { checkNotNull(Injekt.get<GetManga>().awaitStrict(it)) })
+        } finally {
+            storage.set(audit, original)
+            state.value = previous
+            file.delete()
+        }
     }
 
     private suspend fun restoreLibrary(): List<Long> {
