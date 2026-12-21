@@ -69,10 +69,9 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -91,12 +90,12 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.withContext
 import mihon.core.common.utils.mutate
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.TriState
-import tachiyomi.core.common.util.TakimiTitleEngine
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
@@ -125,7 +124,6 @@ import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.applyFilter
-import tachiyomi.domain.manga.model.declaredAliases
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
@@ -189,98 +187,60 @@ class LibraryScreenModel(
             state.copy(activeCategoryIndex = libraryPreferences.lastUsedCategory().get())
         }
         screenModelScope.launchIO {
-            combine(
-                combine(
-                    state.map { it.searchQuery }.distinctUntilChanged().debounce(SEARCH_DEBOUNCE_MILLIS),
-                    getCategories.subscribe(),
-                    getFavoritesFlow(),
-                    ::Triple,
-                ),
+            // KMK -->
+            val index = LibrarySearchIndex()
+            val filtered = combine(
+                getCategories.subscribe(),
+                getFavoritesFlow(),
                 combine(getTracksPerManga.subscribe(), getTrackingFiltersFlow(), ::Pair),
-                // KMK -->
                 combine(
                     state.map { it.includedCategories }.distinctUntilChanged(),
                     state.map { it.excludedCategories }.distinctUntilChanged(),
                     ::Pair,
                 ),
-                // KMK <--
                 getLibraryItemPreferencesFlow(),
-            ) { (searchQuery, categories, favorites), (tracksMap, trackingFilters), (includedCategories, excludedCategories), itemPreferences ->
-                val metric = if (searchQuery.isNullOrBlank()) {
-                    TakimiTimings.Metric.LIBRARY_FILTER
-                } else {
-                    TakimiTimings.Metric.LIBRARY_SEARCH
-                }
-                TakimiTimings.measure(metric, favorites.size) {
-                    val filteredFavorites = favorites
-                        .applyFilters(
-                            tracksMap,
-                            trackingFilters,
-                            itemPreferences,
-                            // KMK -->
-                            includedCategories,
-                            excludedCategories,
-                            // KMK <--
-                        )
-                        .let {
-                            if (searchQuery == null) {
-                                // Don't do anything
-                                it
-                            } else {
-                                // Filter query
-                                // SY -->
-                                // it.filter { m -> m.matches(searchQuery) }
-                                // Filter query
-                                // TakimiSU v2.6.3 --> Smart relevance-ranked search (ё->е, word boundaries, alt titles, notes)
-                                val trimmedQ = searchQuery.trim()
-                                val isSpecialQuery = trimmedQ.startsWith("id:", true) ||
-                                    trimmedQ.startsWith("src:", true) ||
-                                    trimmedQ.equals("mangadex-dmca", true) ||
-                                    trimmedQ.contains(':') ||
-                                    trimmedQ.contains('"') ||
-                                    trimmedQ.split(' ').any { tok -> tok.startsWith("-") && tok.length > 1 }
-                                if (isSpecialQuery) {
-                                    val baseFiltered = filterLibrary(it, trimmedQ, trackingFilters)
-                                    val exactFilter = trimmedQ.startsWith("id:", true) ||
-                                        trimmedQ.startsWith("src:", true) ||
-                                        trimmedQ.equals("mangadex-dmca", true)
-                                    val noteMatches = if (exactFilter) {
-                                        emptySet()
-                                    } else {
-                                        eu.kanade.tachiyomi.ui.manga.MangaNotesStore.findMangaIdsMatching(trimmedQ)
-                                    }
-                                    if (noteMatches.isEmpty()) {
-                                        baseFiltered
-                                    } else {
-                                        val existingIds = baseFiltered.mapTo(HashSet()) { item -> item.id }
-                                        val extraByNote = it.filter { item ->
-                                            item.id !in existingIds && item.libraryManga.manga.id in noteMatches
-                                        }
-                                        if (extraByNote.isEmpty()) baseFiltered else baseFiltered + extraByNote
-                                    }
-                                } else {
-                                    takimiSmartSearchLibrary(it, trimmedQ)
-                                }
-                                // TakimiSU v2.6.3 <--
-                                // SY <--
-                            }
-                        }
-
+            ) { categories, favorites, (tracksMap, trackingFilters), (includedCategories, excludedCategories), itemPreferences ->
+                TakimiTimings.measure(TakimiTimings.Metric.LIBRARY_FILTER, favorites.size) {
+                    val filteredFavorites = favorites.applyFilters(
+                        tracksMap,
+                        trackingFilters,
+                        itemPreferences,
+                        includedCategories,
+                        excludedCategories,
+                    )
                     LibraryData(
                         isInitialized = true,
                         categories = categories,
                         favorites = filteredFavorites,
                         tracksMap = tracksMap,
                         loggedInTrackerIds = trackingFilters.keys,
-                    )
+                    ) to trackingFilters
                 }
             }
+            val queries = state.map { it.searchQuery?.trim() }
                 .distinctUntilChanged()
-                .collectLatest { libraryData ->
-                    mutableState.update { state ->
-                        state.copy(libraryData = libraryData)
+                .debounce { if (it.isNullOrEmpty()) 0L else SEARCH_DEBOUNCE_MILLIS }
+            combine(filtered, queries, ::Pair).collectLatest { (snapshot, query) ->
+                val (data, trackingFilters) = snapshot
+                val result = if (query.isNullOrEmpty()) {
+                    if (query == null) index.clear()
+                    data
+                } else {
+                    // Dispatch before scanning so collectLatest can cancel work when the next query arrives.
+                    withContext(Dispatchers.Default) {
+                        TakimiTimings.measure(TakimiTimings.Metric.LIBRARY_SEARCH, data.favorites.size) {
+                            data.copy(
+                                favorites = searchLibrary(index, data.favorites, query, trackingFilters),
+                                isSearchResult = true,
+                            )
+                        }
                     }
                 }
+                mutableState.update { state ->
+                    if (state.searchQuery?.trim() == query) state.copy(libraryData = result) else state
+                }
+            }
+            // KMK <--
         }
 
         screenModelScope.launchIO {
@@ -295,10 +255,12 @@ class LibraryScreenModel(
                                 it.groupType,
                                 // SY <--
                                 // KMK -->
-                                it.searchQuery.isNullOrBlank() && !it.hasActiveFilters,
+                                !it.libraryData.isSearchResult && !it.hasActiveFilters,
                                 // KMK <--
                             ),
-                            !it.searchQuery.isNullOrBlank(),
+                            // KMK --> Keep the grouping mode paired with the actual query result.
+                            it.libraryData.isSearchResult,
+                            // KMK <--
                         )
                     }
                     // KMK --> Content/badges still receive the complete new LibraryData.
@@ -1409,11 +1371,15 @@ class LibraryScreenModel(
             // AZ <--
             // Exact ID/source filters do not need tracker, tag or source metadata queries.
             if (query.startsWith("id:", true)) {
-                val id = query.substringAfter("id:").toLongOrNull()
+                // KMK -->
+                val id = query.substringAfter(':').trim().toLongOrNull()
+                // KMK <--
                 return unfiltered.asFlow().cancellable().filter { it.id == id }.toList()
             }
             if (query.startsWith("src:", true)) {
-                val value = query.substringAfter("src:")
+                // KMK -->
+                val value = query.substringAfter(':').trim()
+                // KMK <--
                 val sourceId = if (value.equals(LOCAL_SOURCE_ID_ALIAS, ignoreCase = true)) {
                     LocalSource.ID
                 } else {
@@ -1469,109 +1435,32 @@ class LibraryScreenModel(
         }
     }
 
-    private suspend fun takimiSmartSearchLibrary(
-        unfiltered: List<LibraryItem>,
-        rawQuery: String,
+    // KMK -->
+    private suspend fun searchLibrary(
+        index: LibrarySearchIndex,
+        items: List<LibraryItem>,
+        query: String,
+        trackingFilters: Map<Long, TriState>,
     ): List<LibraryItem> {
-        fun norm(s: String): String = TakimiTitleEngine.normalize(s)
-        fun matchesWordPrefix(haystack: String, token: String): Boolean {
-            var idx = haystack.indexOf(token)
-            while (idx >= 0) {
-                if (idx == 0 || !haystack[idx - 1].isLetterOrDigit()) return true
-                idx = haystack.indexOf(token, idx + 1)
-            }
-            return false
+        // SY -->
+        // KMK -->
+        val exact = query.startsWith("id:", true) || query.startsWith("src:", true) || query.equals("mangadex-dmca", true)
+        if (exact) return filterLibrary(items, query, trackingFilters)
+        val notes = MangaNotesStore.findMangaIdsMatching(query)
+        if (':' in query || '"' in query || query.split(' ').any { it.startsWith("-") && it.length > 1 }) {
+            val filtered = filterLibrary(items, query, trackingFilters)
+            if (notes.isEmpty()) return filtered
+            val existing = filtered.mapTo(HashSet()) { it.id }
+            return filtered + items.filter { it.id !in existing && it.libraryManga.manga.id in notes }
         }
-
-        val qNorm = norm(rawQuery)
-        if (qNorm.isEmpty()) return if (rawQuery.isBlank()) unfiltered else emptyList()
-        val qCompact = qNorm.replace(" ", "")
-        val tokens = qNorm.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (tokens.isEmpty()) return unfiltered
-
-        val noteMatches = eu.kanade.tachiyomi.ui.manga.MangaNotesStore.findMangaIdsMatching(rawQuery)
-        val sourcesById = unfiltered
-            .distinctBy { it.libraryManga.manga.source }
-            .associate { it.libraryManga.manga.source to norm(sourceManager.getOrStub(it.libraryManga.manga.source).name) }
-
-        val scored = ArrayList<Pair<LibraryItem, Int>>(unfiltered.size)
-        val caller = currentCoroutineContext()
-        for (item in unfiltered) {
-            caller.ensureActive()
-            val manga = item.libraryManga.manga
-            val titleNorm = norm(manga.title)
-            val ogTitleNorm = norm(manga.ogTitle)
-            val customQ = norm(eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore.getRadarQuery(manga.id))
-            val altNorms = manga.declaredAliases()
-                .map { norm(it) }
-            val genresNorm = manga.genre.orEmpty().map { norm(it) }
-            val authorNorm = norm(manga.author.orEmpty())
-            val artistNorm = norm(manga.artist.orEmpty())
-            val srcNorm = sourcesById[manga.source].orEmpty()
-            val descNorm = if (qNorm.length >= 4) norm(manga.description.orEmpty()) else ""
-            val inNotes = manga.id in noteMatches
-
-            // Every token must match at least one relevant field (word-boundary on author/artist/desc)
-            var totalScore = 0
-            var allMatched = true
-            for (tok in tokens) {
-                val tokScore = when {
-                    titleNorm.startsWith(tok) || ogTitleNorm.startsWith(tok) -> 120
-                    matchesWordPrefix(titleNorm, tok) || matchesWordPrefix(ogTitleNorm, tok) -> 100
-                    titleNorm.contains(tok) || ogTitleNorm.contains(tok) -> 80
-                    customQ.isNotEmpty() && customQ.contains(tok) -> 75
-                    altNorms.any { matchesWordPrefix(it, tok) } -> 70
-                    altNorms.any { it.contains(tok) } -> 58
-                    inNotes -> 52
-                    genresNorm.any { matchesWordPrefix(it, tok) } -> 46
-                    srcNorm.isNotEmpty() && matchesWordPrefix(srcNorm, tok) -> 42
-                    authorNorm.isNotEmpty() && matchesWordPrefix(authorNorm, tok) -> 32
-                    artistNorm.isNotEmpty() && matchesWordPrefix(artistNorm, tok) -> 28
-                    tok.length >= 4 && descNorm.isNotEmpty() && matchesWordPrefix(descNorm, tok) -> 15
-                    else -> 0
-                }
-                if (tokScore == 0) {
-                    allMatched = false
-                    break
-                }
-                totalScore += tokScore
-            }
-            if (allMatched) {
-                if (titleNorm == qNorm || ogTitleNorm == qNorm) {
-                    totalScore += 100
-                } else if (titleNorm.startsWith(qNorm) || ogTitleNorm.startsWith(qNorm)) {
-                    totalScore += 50
-                } else if (titleNorm.contains(qNorm) || ogTitleNorm.contains(qNorm)) {
-                    totalScore += 25
-                }
-                scored.add(item to totalScore)
-            } else {
-                // Whole-title fallback only: never apply fuzzy matching to notes or metadata.
-                val titleVariants = (listOf(titleNorm, ogTitleNorm) + altNorms)
-                    .filter { it.isNotBlank() }.distinct()
-                val compactMatch = qCompact.length >= 4 && titleVariants.any {
-                    it.replace(" ", "").contains(qCompact)
-                }
-                val fuzzyScore = if (qNorm.length >= 5 && !compactMatch) {
-                    titleVariants.maxOfOrNull {
-                        TakimiTitleEngine.similarity(qNorm, it).score
-                    } ?: 0.0
-                } else {
-                    0.0
-                }
-                when {
-                    compactMatch -> scored.add(item to 45)
-                    fuzzyScore >= 0.72 -> scored.add(item to (fuzzyScore * 40).toInt())
-                }
-            }
+        // KMK <--
+        // SY <--
+        TakimiMetadataStore.ensureLoaded()
+        return index.search(items, query, notes, TakimiMetadataStore.radarQueriesMap.value) { sourceId ->
+            sourceManager.getOrStub(sourceId).name
         }
-        return scored
-            .sortedWith(
-                compareByDescending<Pair<LibraryItem, Int>> { it.second }
-                    .thenBy { it.first.libraryManga.manga.title.lowercase() },
-            )
-            .map { it.first }
     }
+    // KMK <--
 
     private fun filterManga(
         queries: List<QueryComponent>,
@@ -2027,6 +1916,9 @@ class LibraryScreenModel(
         val favorites: List<LibraryItem> = emptyList(),
         val tracksMap: Map</* Manga */ Long, List<Track>> = emptyMap(),
         val loggedInTrackerIds: Set<Long> = emptySet(),
+        // KMK -->
+        val isSearchResult: Boolean = false,
+        // KMK <--
     ) {
         val favoritesById by lazy { favorites.associateBy { it.id } }
 
@@ -2082,7 +1974,9 @@ class LibraryScreenModel(
 
         val activeCategory: Category? = displayedCategories.getOrNull(coercedActiveCategoryIndex)
 
-        val isLibraryEmpty = libraryData.favorites.isEmpty()
+        // KMK --> Clearing a no-hit query must not show the empty-library welcome screen.
+        val isLibraryEmpty = !libraryData.isSearchResult && libraryData.favorites.isEmpty()
+        // KMK <--
 
         val selectionMode = selection.isNotEmpty()
 
