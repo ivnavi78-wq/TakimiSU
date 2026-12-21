@@ -46,7 +46,9 @@ class MangaBackupCreator(
             currentCoroutineContext().ensureActive()
             // Custom edits live outside SQLite; do not claim atomicity across the two stores.
             val customInfo = if (options.customInfo) {
-                batch.associate { it.id to getCustomMangaInfo.getStrict(it.id) }
+                // KMK -->
+                batch.associate { it.id to getCustomMangaInfo.getRevisionStrict(it.id) }
+                // KMK <--
             } else {
                 emptyMap()
             }
@@ -193,6 +195,11 @@ private fun Manga.toBackupManga(/* SY --> */customMangaInfo: CustomMangaInfo?/* 
             backupManga.customDescription = it.description
             backupManga.customGenre = it.genre
             backupManga.customStatus = it.status?.toInt() ?: 0
+            // KMK -->
+            backupManga.customModifiedAt = it.modifiedAtMillis
+            backupManga.customCleared = !it.hasEdits && it.modifiedAtMillis > 0L
+            backupManga.customEmptyGenre = it.genre?.isEmpty() == true
+            // KMK <--
         }
     }
 // SY <--

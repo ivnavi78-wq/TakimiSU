@@ -25,7 +25,7 @@ class SyncEntrySelectionTest {
                 12, "/outside", favorite = false,
                 categories = listOf(1), chapters = listOf(BackupChapter("/c", "one")),
                 history = listOf(BackupHistory("/c", 1000)), tracking = listOf(BackupTracking(1, 1)),
-                customTitle = "edited", customDescription = "custom", customStatus = 3,
+                customTitle = "edited", customDescription = "custom", customStatus = 3, customModifiedAt = 42L,
             )
             check(acceptsSyncEntry(null, row, settings.readEntries) == settings.readEntries)
             val local = Manga.create().copy(id = 1, source = 12, url = "/outside")
@@ -43,6 +43,11 @@ class SyncEntrySelectionTest {
             check((row.customTitle != null) == settings.customInfo)
             check((row.customDescription != null) == settings.customInfo)
             check((row.customStatus != 0) == settings.customInfo)
+            check((row.customModifiedAt != 0L) == settings.customInfo)
+            val tombstone = BackupManga(12, "/clear", customModifiedAt = 43L, customCleared = true)
+            tombstone.dropPartsNotSynced(settings)
+            check(tombstone.customCleared == settings.customInfo)
+            check((tombstone.customModifiedAt != 0L) == settings.customInfo)
         }
     }
 }

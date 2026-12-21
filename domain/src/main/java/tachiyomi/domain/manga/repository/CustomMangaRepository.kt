@@ -8,6 +8,14 @@ interface CustomMangaRepository {
 
     fun getStrict(mangaId: Long): CustomMangaInfo?
 
+    // KMK --> The reader sees no override after a clear, while sync must still retain the event.
+    fun getRevisionStrict(mangaId: Long): CustomMangaInfo? = getStrict(mangaId)
+
+    /** Restore a snapshot only if no other local writer has superseded it. */
+    fun restoreRevision(expected: CustomMangaInfo?, replacement: CustomMangaInfo): Boolean =
+        compareAndSet(expected, replacement)
+    // KMK <--
+
     /** Compare against the expected edit and persist under the same repository lock. */
     fun compareAndSet(expected: CustomMangaInfo?, replacement: CustomMangaInfo): Boolean
 

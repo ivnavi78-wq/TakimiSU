@@ -9,6 +9,13 @@ class SetCustomMangaInfo(
 
     fun set(mangaInfo: CustomMangaInfo) = customMangaRepository.set(mangaInfo)
 
+    // KMK -->
+    fun getRevisionStrict(mangaId: Long) = customMangaRepository.getRevisionStrict(mangaId)
+
+    fun restoreRevision(expected: CustomMangaInfo?, replacement: CustomMangaInfo) =
+        customMangaRepository.restoreRevision(expected, replacement)
+    // KMK <--
+
     fun compareAndSet(expected: CustomMangaInfo?, replacement: CustomMangaInfo) =
         customMangaRepository.compareAndSet(expected, replacement)
 }

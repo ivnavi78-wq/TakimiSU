@@ -17,17 +17,30 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
     private var storageReadable = true
     private var customMangaMap = fetchCustomData()
 
-    override fun get(mangaId: Long) = synchronized(lock) { customMangaMap[mangaId] }
+    // KMK -->
+    override fun get(mangaId: Long) = synchronized(lock) { customMangaMap[mangaId]?.takeIf { it.hasEdits } }
 
-    override fun getStrict(mangaId: Long): CustomMangaInfo? = synchronized(lock) {
+    override fun getStrict(mangaId: Long) = getRevisionStrict(mangaId)?.takeIf { it.hasEdits }
+
+    override fun getRevisionStrict(mangaId: Long): CustomMangaInfo? = synchronized(lock) {
         check(storageReadable) { "Custom manga metadata could not be read" }
         customMangaMap[mangaId]
     }
 
+    override fun restoreRevision(expected: CustomMangaInfo?, replacement: CustomMangaInfo): Boolean =
+        synchronized(lock) {
+            if (getRevisionStrict(replacement.id) != expected) return@synchronized false
+            if (expected != replacement) persist(replacement)
+            true
+        }
+    // KMK <--
+
     override fun compareAndSet(expected: CustomMangaInfo?, replacement: CustomMangaInfo): Boolean =
         synchronized(lock) {
             check(storageReadable) { "Custom manga metadata could not be read" }
-            if (customMangaMap[replacement.id] != expected) return@synchronized false
+            // KMK -->
+            if (get(replacement.id) != expected) return@synchronized false
+            // KMK <--
             set(replacement)
             true
         }
@@ -38,10 +51,29 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
             val json = editJson.openRead().bufferedReader().use {
                 Json.decodeFromString<MangaList>(it.readText())
             }
-            json.mangas.orEmpty().mapNotNull { mangaJson ->
-                val id = mangaJson.id ?: return@mapNotNull null
-                id to mangaJson.toManga()
-            }.toMap()
+            // KMK --> Preserve the exact old edits.json schema. Older readers skip rows without an id.
+            val stored = json.mangas.orEmpty()
+            val result = mutableMapOf<Long, CustomMangaInfo>()
+            var revisions: List<Revision>? = null
+            for (entry in stored) {
+                val id = entry.id
+                if (id == null) {
+                    val payload = checkNotNull(entry.description)
+                    check(revisions == null && entry == MangaJson(title = REVISION_TAG, description = payload))
+                    revisions = Json.decodeFromString<List<Revision>>(payload)
+                } else {
+                    check(result.put(id, entry.toManga()) == null)
+                }
+            }
+            for (revision in revisions.orEmpty()) {
+                val edit = result[revision.id]
+                require(revision.modifiedAtMillis in 1..253402300799999L)
+                check((edit == null) == revision.cleared)
+                check(edit == null || (edit.hasEdits && edit.modifiedAtMillis == 0L))
+                result[revision.id] = (edit ?: CustomMangaInfo(revision.id, null)).copy(modifiedAtMillis = revision.modifiedAtMillis)
+            }
+            result
+            // KMK <--
         } catch (_: FileNotFoundException) {
             val base = editJson.baseFile
             val parent = base.parentFile
@@ -58,56 +90,73 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
         }
     }
 
+    // KMK -->
     override fun set(mangaInfo: CustomMangaInfo) {
         synchronized(lock) {
-            check(storageReadable) { "Custom manga metadata could not be read" }
-            val updated = customMangaMap.toMutableMap()
-            if (
-                mangaInfo.title == null &&
-                mangaInfo.author == null &&
-                mangaInfo.artist == null &&
-                mangaInfo.thumbnailUrl == null &&
-                mangaInfo.description == null &&
-                mangaInfo.genre == null &&
-                mangaInfo.status == null
-            ) {
-                updated.remove(mangaInfo.id)
-            } else {
-                updated[mangaInfo.id] = mangaInfo
-            }
-            if (updated == customMangaMap) return
-            // Persist even an empty map; deleting the last edit must survive restart.
-            val payload = Json.encodeToString(MangaList(updated.values.map { it.toJson() }))
-            // KMK -->
-            val bytes = payload.toByteArray(Charsets.UTF_8)
-            val stream = editJson.startWrite()
-            try {
-                stream.write(bytes)
-                stream.fd.sync()
-            } catch (e: Exception) {
-                editJson.failWrite(stream)
-                throw e
-            }
-            // AtomicFile can log a failed rename and return normally. Never publish an unverified edit.
-            storageReadable = false
-            editJson.finishWrite(stream)
-            editJson.openRead().buffered().use { input ->
-                val buffer = ByteArray(8192)
-                var offset = 0
-                while (offset < bytes.size) {
-                    val count = input.read(buffer, 0, minOf(buffer.size, bytes.size - offset))
-                    check(count > 0 && java.util.Arrays.equals(buffer, 0, count, bytes, offset, offset + count)) {
-                        "Custom metadata write could not be verified"
-                    }
-                    offset += count
-                }
-                check(input.read() == -1) { "Unexpected custom metadata length" }
-            }
-            storageReadable = true
-            // KMK <--
-            customMangaMap = updated
+            val current = getRevisionStrict(mangaInfo.id)
+            val value = mangaInfo.copy(
+                title = mangaInfo.title?.takeUnless { it.isBlank() },
+                status = mangaInfo.status?.takeUnless { it == 0L },
+                modifiedAtMillis = current?.modifiedAtMillis ?: 0L,
+            )
+            if (value == current || (current == null && !value.hasEdits)) return
+            // A local edit after a clock adjustment must still supersede the last observed event.
+            persist(value.copy(modifiedAtMillis = maxOf(System.currentTimeMillis(), value.modifiedAtMillis + 1L)))
         }
     }
+
+    @Serializable
+    private data class Revision(val id: Long, val modifiedAtMillis: Long, val cleared: Boolean)
+
+    private companion object {
+        const val REVISION_TAG = "takimisu.custom-revisions.v1"
+    }
+
+    private fun persist(value: CustomMangaInfo) {
+        require(value.modifiedAtMillis in 0..253402300799999L)
+        val updated = customMangaMap.toMutableMap()
+        if (!value.hasEdits && value.modifiedAtMillis == 0L) {
+            updated.remove(value.id)
+        } else {
+            updated[value.id] = value
+        }
+        // A cleared entry must retain its clock even when no visible edits remain.
+        val rows = ArrayList<MangaJson>(updated.size + 1)
+        val revisions = mutableListOf<Revision>()
+        for (entry in updated.values) {
+            if (entry.hasEdits) rows.add(entry.toJson())
+            if (entry.modifiedAtMillis > 0L) revisions.add(Revision(entry.id, entry.modifiedAtMillis, !entry.hasEdits))
+        }
+        if (revisions.isNotEmpty()) rows.add(MangaJson(title = REVISION_TAG, description = Json.encodeToString(revisions)))
+        val payload = Json.encodeToString(MangaList(rows))
+        val bytes = payload.toByteArray(Charsets.UTF_8)
+        val stream = editJson.startWrite()
+        try {
+            stream.write(bytes)
+            stream.fd.sync()
+        } catch (e: Exception) {
+            editJson.failWrite(stream)
+            throw e
+        }
+        // AtomicFile can log a failed rename and return normally. Never publish an unverified edit.
+        storageReadable = false
+        editJson.finishWrite(stream)
+        editJson.openRead().buffered().use { input ->
+            val buffer = ByteArray(8192)
+            var offset = 0
+            while (offset < bytes.size) {
+                val count = input.read(buffer, 0, minOf(buffer.size, bytes.size - offset))
+                check(count > 0 && java.util.Arrays.equals(buffer, 0, count, bytes, offset, offset + count)) {
+                    "Custom metadata write could not be verified"
+                }
+                offset += count
+            }
+            check(input.read() == -1) { "Unexpected custom metadata length" }
+        }
+        storageReadable = true
+        customMangaMap = updated
+    }
+    // KMK <--
 
     @Serializable
     data class MangaList(

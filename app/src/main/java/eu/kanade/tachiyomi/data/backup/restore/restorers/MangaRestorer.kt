@@ -140,6 +140,14 @@ class MangaRestorer(
                     ),
                 ) { "Incoming favorite conflicts with local removal" }
             }
+            // KMK --> Capture the local revision before applying any section. A changed edit aborts the title.
+            val hasCustom = backupManga.customCleared || CustomMetadataPolicy.fromBackup(backupManga, 0L) != null
+            val previous = when {
+                !hasCustom || dbManga == null -> null
+                isSync -> checkNotNull(expectedCustomInfo) { "Missing sync custom metadata guard" }(dbManga.id)
+                else -> setCustomMangaInfo.getRevisionStrict(dbManga.id)
+            }
+            // KMK <--
             restoreStage = "manga_row"
             val restoredManga = if (dbManga == null) {
                 restoreNewManga(manga)
@@ -167,7 +175,6 @@ class MangaRestorer(
                 // SY -->
                 mergedMangaReferences = backupManga.mergedMangaReferences,
                 flatMetadata = backupManga.flatMetadata,
-                customManga = CustomMetadataPolicy.fromBackup(backupManga, restoredManga.id),
                 // SY <--
             )
 
@@ -177,6 +184,23 @@ class MangaRestorer(
             restoreStage = "commit"
             mangasQueries.resetIsSyncingForManga(restoredManga.id)
             chaptersQueries.resetIsSyncingForManga(restoredManga.id)
+            // KMK --> Keep the file write last and undo it if the outer SQL transaction rolls back.
+            if (hasCustom) {
+                restoreStage = "custom_metadata"
+                val incoming = checkNotNull(CustomMetadataPolicy.fromBackup(backupManga, restoredManga.id))
+                val chosen = checkNotNull(CustomMetadataPolicy.preferred(previous, incoming, manual = !isSync))
+                if (previous != chosen) {
+                    transaction {
+                        check(setCustomMangaInfo.restoreRevision(previous, chosen)) { "Custom metadata changed during restore" }
+                        afterRollback {
+                            // A later user edit owns the file and must survive the rollback.
+                            setCustomMangaInfo.restoreRevision(chosen, previous ?: CustomMangaInfo(chosen.id, null))
+                        }
+                    }
+                }
+                restoreStage = "commit"
+            }
+            // KMK <--
         }
     }
 
@@ -510,7 +534,6 @@ class MangaRestorer(
         // SY -->
         mergedMangaReferences: List<BackupMergedMangaReference>,
         flatMetadata: BackupFlatMetadata?,
-        customManga: CustomMangaInfo?,
         // SY <--
     ): Manga {
         restoreStage = "categories"
@@ -530,8 +553,6 @@ class MangaRestorer(
         restoreMergedMangaReferencesForManga(manga.id, mergedMangaReferences)
         restoreStage = "flat_metadata"
         flatMetadata?.let { restoreFlatMetadata(manga.id, it) }
-        restoreStage = "custom_metadata"
-        restoreEditedInfo(customManga)
         // SY <--
 
         return manga
@@ -815,17 +836,6 @@ class MangaRestorer(
         insertFlatMetadata.restoreIfMissing(backupFlatMetadata.getFlatMetadata(mangaId))
     }
 
-    private fun restoreEditedInfo(mangaJson: CustomMangaInfo?) {
-        mangaJson ?: return
-        if (isSync) {
-            val expected = checkNotNull(expectedCustomInfo) { "Missing sync custom metadata guard" }(mangaJson.id)
-            check(setCustomMangaInfo.compareAndSet(expected, expected ?: mangaJson)) {
-                "Custom metadata changed during sync apply; retry required"
-            }
-        } else {
-            setCustomMangaInfo.set(mangaJson)
-        }
-    }
     // SY <--
 
     /**

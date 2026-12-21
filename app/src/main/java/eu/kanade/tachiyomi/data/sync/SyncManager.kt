@@ -95,7 +95,7 @@ class SyncManager(
     }
 
     // KMK -->
-    internal data class SyncResult(val deferredHistory: Int, val conflictTitles: Int, val duplicateRows: Int)
+    internal data class SyncResult(val deferredHistory: Int, val conflictTitles: Int, val duplicateRows: Int, val favoriteConflicts: Int)
     internal suspend fun syncData(onStage: (SyncStage) -> Unit): SyncResult {
         // KMK <--
         onStage(SyncStage.LOCAL_SNAPSHOT)
@@ -185,7 +185,7 @@ class SyncManager(
         val localState = readLocalState()
         val databaseManga = if (syncOptions.libraryEntries) getAllMangaThatNeedsSync(includeRead) else emptyList()
         fun readCustomState(ids: List<Long>): Map<Long, CustomMangaInfo?> =
-            ids.associateWith { getCustomMangaInfo.getStrict(it) }
+            ids.associateWith { getCustomMangaInfo.getRevisionStrict(it) }
         val customIds = if (syncOptions.libraryEntries && syncOptions.customInfo) databaseManga.map { it.id } else emptyList()
         val localCustomState = readCustomState(customIds)
         suspend fun requireUnchangedLocalState() {
@@ -223,15 +223,16 @@ class SyncManager(
             val duplicates = SyncSnapshotPolicy.duplicateChapterRows(entry)
             if (duplicates > 0) (entry.source to entry.url) to duplicates else null
         }.toMap().toMutableMap()
+        var favoriteConflicts = 0
         fun finish(deferredHistory: Int): SyncResult {
             if (deferredHistory == 0 && conflicts.isEmpty()) {
                 syncPreferences.lastSyncTimestamp().set(Date().time)
                 notifier.showSyncSuccess()
             } else {
                 val titles = localEntries.asSequence().filter { (it.source to it.url) in conflicts }.take(7).map { it.title.take(80) }.toList()
-                notifier.showSyncPartial(deferredHistory, conflicts.size, titles)
+                notifier.showSyncPartial(deferredHistory, conflicts.size - favoriteConflicts, favoriteConflicts, titles)
             }
-            return SyncResult(deferredHistory, conflicts.size, conflicts.values.sum())
+            return SyncResult(deferredHistory, conflicts.size, conflicts.values.sum(), favoriteConflicts)
         }
         // KMK <--
         // KMK -->
@@ -268,11 +269,9 @@ class SyncManager(
         currentCoroutineContext().ensureActive()
         logcat(LogPriority.DEBUG) { "End create backup" }
 
-        // Create the SyncData object
-        val syncData = SyncData(
-            deviceId = syncPreferences.uniqueDeviceID(),
-            backup = backup,
-        )
+        // KMK --> No device identifier is needed for conditional writes.
+        val syncData = SyncData(backup = backup)
+        // KMK <--
 
         // Handle sync based on the selected service
         val syncService = when (val syncService = SyncService.fromInt(selectedService)) {
@@ -313,7 +312,11 @@ class SyncManager(
         })
 
         checkNotNull(remoteBackup) { "Sync exchange did not complete" }
+        // KMK -->
         conflicts.putAll(checkNotNull(syncService).chapterConflicts)
+        favoriteConflicts = syncService.favoriteConflicts.size
+        for (key in syncService.favoriteConflicts) conflicts[key] = 0
+        // KMK <--
         // A successful upload is not permission to overwrite changes made during it.
         onStage(SyncStage.POST_UPLOAD_CHECK)
         requireUnchangedLocalState()
@@ -437,7 +440,7 @@ class SyncManager(
             }
             // KMK <--
             if (actual != null && syncOptions.customInfo) {
-                check(getCustomMangaInfo.getStrict(actual.id) == expectedCustomInfo[actual.id]) {
+                check(getCustomMangaInfo.getRevisionStrict(actual.id) == expectedCustomInfo[actual.id]) {
                     "Local custom metadata changed during sync apply; retry required"
                 }
             }
@@ -620,7 +623,7 @@ class SyncManager(
         }
 
         if (syncOptions.customInfo &&
-            getCustomMangaInfo.getStrict(localManga.id) != CustomMetadataPolicy.fromBackup(remoteManga, localManga.id)
+            getCustomMangaInfo.getRevisionStrict(localManga.id) != CustomMetadataPolicy.fromBackup(remoteManga, localManga.id)
         ) {
             return true
         }
@@ -840,6 +843,9 @@ internal fun BackupManga.dropPartsNotSynced(syncOptions: SyncSettings) {
         customGenre = null
         customStatus = 0
         customThumbnailUrl = null
+        customModifiedAt = 0
+        customCleared = false
+        customEmptyGenre = false
     }
 }
 // KMK <--

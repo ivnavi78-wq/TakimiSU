@@ -18,11 +18,10 @@ import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import logcat.logcat
 
+// KMK -->
 @Serializable
-data class SyncData(
-    val deviceId: String = "",
-    val backup: Backup? = null,
-)
+data class SyncData(val backup: Backup? = null)
+// KMK <--
 
 abstract class SyncService(
     val context: Context,
@@ -31,6 +30,7 @@ abstract class SyncService(
 ) {
     // KMK --> Per-exchange conflicts also exclude remote tombstones from local apply.
     internal val chapterConflicts = mutableMapOf<Pair<Long, String>, Int>()
+    internal val favoriteConflicts = mutableSetOf<Pair<Long, String>>()
     // KMK <--
     private val exchangeGeneration = SyncConnectionGeneration.current()
     private val exchangeSettings = syncPreferences.getSyncSettings()
@@ -72,6 +72,10 @@ abstract class SyncService(
      * @return The JSON string containing the merged sync data.
      */
     protected fun mergeSyncData(localSyncData: SyncData, remoteSyncData: SyncData): SyncData {
+        // KMK --> A retry may fetch a newer event which resolves the previous tie.
+        favoriteConflicts.clear()
+        chapterConflicts.clear()
+        // KMK <--
         SyncSnapshotPolicy.validate(requireNotNull(localSyncData.backup))
         SyncSnapshotPolicy.validate(requireNotNull(remoteSyncData.backup))
         val mergedCategoriesList =
@@ -132,11 +136,9 @@ abstract class SyncService(
         )
 
         SyncSnapshotPolicy.validate(mergedBackup)
-        // Create the merged SData object
-        return SyncData(
-            deviceId = syncPreferences.uniqueDeviceID(),
-            backup = mergedBackup,
-        )
+        // KMK -->
+        return SyncData(backup = mergedBackup)
+        // KMK <--
     }
 
     /**
@@ -201,6 +203,13 @@ abstract class SyncService(
                     val winner = if (local.version >= remote.version) local else remote
                     val localTime = local.favoriteModifiedAt ?: 0L
                     val remoteTime = remote.favoriteModifiedAt ?: 0L
+                    // KMK --> Neither side may undo an equally recent library action.
+                    // Keep the entire cloud row intact and withhold it from local restore.
+                    if (localTime > 0L && localTime == remoteTime && local.favorite != remote.favorite) {
+                        favoriteConflicts.add(remote.source to remote.url)
+                        return@map remote.copyForMerge().apply { categories = remapCategories(remote, remoteCategoriesMapByOrder) }
+                    }
+                    // KMK <--
                     val favoriteWinner = when {
                         localTime > remoteTime -> local
                         remoteTime > localTime -> remote
@@ -341,4 +350,9 @@ private fun BackupManga.copyForMerge() = BackupManga(
     customAuthor = customAuthor,
     customDescription = customDescription,
     customGenre = customGenre,
+    // KMK -->
+    customModifiedAt = customModifiedAt,
+    customCleared = customCleared,
+    customEmptyGenre = customEmptyGenre,
+    // KMK <--
 )

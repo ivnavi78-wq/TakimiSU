@@ -61,6 +61,13 @@ class BackupManga(
     @ProtoNumber(804) var customDescription: String? = null,
     @ProtoNumber(805) var customGenre: List<String>? = null,
 
+    // KMK --> Absence of edits in old or filtered snapshots must never signal a deletion.
+    @ProtoNumber(9001) var customModifiedAt: Long = 0L,
+    @ProtoNumber(9002) var customCleared: Boolean = false,
+    // An empty repeated protobuf field is indistinguishable from an omitted genre list.
+    @ProtoNumber(9003) var customEmptyGenre: Boolean = false,
+    // KMK <--
+
 ) {
     fun getMangaImpl(): Manga {
         return Manga.create().copy(

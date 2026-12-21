@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.sync.service
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 
@@ -42,6 +43,7 @@ internal object SyncSnapshotPolicy {
         var affectedManga = 0
         var duplicateRows = 0
         for (manga in backup.backupManga) {
+            validateCondition(CustomMetadataPolicy.valid(manga), "custom_revision")
             TrackerRestorePolicy.validate(manga.tracking)
             val duplicateCount = duplicateChapterRows(manga)
             if (duplicateCount > 0) {

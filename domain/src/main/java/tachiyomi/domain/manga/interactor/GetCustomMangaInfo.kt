@@ -8,5 +8,9 @@ class GetCustomMangaInfo(
 
     fun get(mangaId: Long) = customMangaRepository.get(mangaId)
 
+    // KMK -->
+    fun getRevisionStrict(mangaId: Long) = customMangaRepository.getRevisionStrict(mangaId)
+    // KMK <--
+
     fun getStrict(mangaId: Long) = customMangaRepository.getStrict(mangaId)
 }
