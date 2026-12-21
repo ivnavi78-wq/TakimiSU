@@ -141,12 +141,12 @@ SELECT source, url
 FROM mangas;
 
 -- KMK -->
--- Library membership events must travel even when reading outside the library is disabled.
+-- A removal needs a positive event time, as in acceptsSyncEntry. Absent times do not opt in nonmembers.
 -- Keep the same owner set for the export and every optimistic check.
 getMangasForSync:
 SELECT *
 FROM mangas
-WHERE favorite = 1 OR favorite_modified_at IS NOT NULL
+WHERE favorite = 1 OR favorite_modified_at > 0
     OR (:includeRead = 1 AND EXISTS (
         SELECT 1 FROM chapters R
         WHERE R.manga_id = mangas._id AND (R.read = 1 OR R.last_page_read != 0)
@@ -158,7 +158,7 @@ SELECT _id, source, url, favorite, favorite_modified_at, version, date_added,
     title, artist, author, description, genre, status, thumbnail_url,
     viewer, chapter_flags, initialized, update_strategy, notes, memo
 FROM mangas
-WHERE favorite = 1 OR favorite_modified_at IS NOT NULL
+WHERE favorite = 1 OR favorite_modified_at > 0
     OR (:includeRead = 1 AND EXISTS (
         SELECT 1 FROM chapters R
         WHERE R.manga_id = mangas._id AND (R.read = 1 OR R.last_page_read != 0)
@@ -171,7 +171,7 @@ getSyncChapterStructure:
 SELECT M._id AS manga_id, count(C._id) AS chapter_count, max(C._id) AS newest_id
 FROM mangas M
 LEFT JOIN chapters C ON C.manga_id = M._id
-WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+WHERE M.favorite = 1 OR M.favorite_modified_at > 0
     OR (:includeRead = 1 AND EXISTS (
         SELECT 1 FROM chapters R
         WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
@@ -184,7 +184,7 @@ getSyncCategoryLinks:
 SELECT MC.manga_id, MC.category_id
 FROM mangas_categories MC
 JOIN mangas M ON M._id = MC.manga_id
-WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+WHERE M.favorite = 1 OR M.favorite_modified_at > 0
     OR (:includeRead = 1 AND EXISTS (
         SELECT 1 FROM chapters R
         WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
@@ -197,7 +197,7 @@ SELECT H.chapter_id, C.manga_id, C.url, H.last_read, H.time_read
 FROM history H
 JOIN chapters C ON H.chapter_id = C._id
 JOIN mangas M ON C.manga_id = M._id
-WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+WHERE M.favorite = 1 OR M.favorite_modified_at > 0
     OR (:includeRead = 1 AND EXISTS (
         SELECT 1 FROM chapters R
         WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
@@ -209,7 +209,7 @@ SELECT S.chapter_id, C.manga_id, S.session_id, S.ended_at_millis, S.duration_mil
 FROM reading_sessions S
 JOIN chapters C ON C._id = S.chapter_id
 JOIN mangas M ON C.manga_id = M._id
-WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+WHERE M.favorite = 1 OR M.favorite_modified_at > 0
     OR (:includeRead = 1 AND EXISTS (
         SELECT 1 FROM chapters R
         WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
@@ -220,7 +220,7 @@ getSyncTrackerState:
 SELECT T.*
 FROM manga_sync T
 JOIN mangas M ON T.manga_id = M._id
-WHERE M.favorite = 1 OR M.favorite_modified_at IS NOT NULL
+WHERE M.favorite = 1 OR M.favorite_modified_at > 0
     OR (:includeRead = 1 AND EXISTS (
         SELECT 1 FROM chapters R
         WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)

@@ -88,6 +88,17 @@ class RestoreSqlTest(unittest.TestCase):
             self.assertEqual(previous[1], current[1])
             previous = current
 
+    def test_nonpositive_membership_times_do_not_export_nonmembers(self):
+        self.db.execute("UPDATE mangas SET favorite=0")
+        self.db.execute("UPDATE chapters SET last_page_read=7 WHERE manga_id=1")
+        for stamp in (None, 0, -1):
+            self.db.execute("UPDATE mangas SET favorite_modified_at=?", (stamp,))
+            for name in ("getMangasForSync", "getSyncMangaState", "getSyncChapterStructure"):
+                with self.subTest(stamp=stamp, query=name):
+                    sql = query("mangas", name)
+                    self.assertEqual([], self.db.execute(sql, {"includeRead": 0}).fetchall())
+                    self.assertEqual({1}, {row[0] for row in self.db.execute(sql, {"includeRead": 1})})
+
     def test_read_entries_use_one_owner_set_for_export_and_guards(self):
         self.db.execute("UPDATE mangas SET favorite=0")
         self.db.execute("UPDATE mangas SET favorite_modified_at=NULL WHERE _id=1")
