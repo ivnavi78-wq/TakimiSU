@@ -29,6 +29,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -37,9 +38,11 @@ import org.junit.Test
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.CustomMangaRepositoryImpl
+import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
+import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
@@ -319,9 +322,9 @@ class RestoreContractsTest {
     }
 
     private val editsRoot get() = File(context.cacheDir, "atomic-edit")
-    private fun edits() = CustomMangaRepositoryImpl(
+    private fun edits(root: File = editsRoot) = CustomMangaRepositoryImpl(
         object : ContextWrapper(context) {
-            override fun getExternalFilesDir(type: String?): File = editsRoot
+            override fun getExternalFilesDir(type: String?): File = root
         },
     )
 
@@ -394,6 +397,82 @@ class RestoreContractsTest {
         file.writeText("broken")
         val corrupt = edits()
         check(runCatching { corrupt.set(winner) }.isFailure && file.readText() == "broken")
+        checkUnreadableOwners(corrupt)
+        checkRecoveryCandidates()
+        checkFailedFileRestore()
+    }
+
+    private suspend fun checkUnreadableOwners(corrupt: CustomMangaRepositoryImpl) {
+        check(corrupt.highestReservedId() == null)
+        val disconnected = CustomMangaRepositoryImpl(object : ContextWrapper(context) {
+            override fun getExternalFilesDir(type: String?): File? = null
+        })
+        check(disconnected.highestReservedId() == null)
+        val existing = title("/new-owner")
+        val next = existing.copy(url = "/unreadable-next")
+        val owners = MangaRepositoryImpl(db, corrupt)
+        check(owners.insertNetworkManga(listOf(existing)).single().id == existing.id)
+        check(runCatching { owners.insertNetworkManga(listOf(existing, next)) }.isFailure)
+        val restorer = MangaRestorer(setCustomMangaInfo = SetCustomMangaInfo(corrupt))
+        check(runCatching { restorer.restore(BackupManga(source, next.url, "new"), emptyList()) }.isFailure)
+        check(scalar("SELECT count(*) FROM mangas WHERE url='/unreadable-next'") == 0L)
+        check(File(editsRoot, "edits.json").readText() == "broken")
+    }
+
+    private fun checkRecoveryCandidates() {
+        val root = File(editsRoot, "recovery").apply { check(mkdirs()) }
+        val only = File(root, "edits.json.new")
+        val valid = """{"mangas":[{"id":777,"title":"keep"}]}"""
+        only.writeText(valid)
+        check(edits(root).highestReservedId() == null && only.readText() == valid)
+        val base = File(root, "edits.json")
+        check(only.renameTo(base))
+        val legacy = File(root, "edits.json.bak")
+        for (candidate in listOf("broken", valid.replace("keep", "other"))) {
+            legacy.writeText(candidate)
+            val blocked = edits(root)
+            check(blocked.highestReservedId() == null)
+            check(runCatching { blocked.set(CustomMangaInfo(1, "write")) }.isFailure)
+            check(base.readText() == valid && legacy.readText() == candidate)
+        }
+        check(legacy.delete())
+        check(edits(root).highestReservedId() == 777L)
+    }
+
+    private suspend fun checkFailedFileRestore() {
+        val root = File(editsRoot, "rollback").apply { check(mkdirs()) }
+        val file = File(root, "edits.json")
+        edits(root).set(CustomMangaInfo(1, "first"))
+        val results = coroutineScope {
+            listOf(edits(root), edits(root)).mapIndexed { index, writer ->
+                async(Dispatchers.IO) { runCatching { writer.set(CustomMangaInfo(1, "writer-$index")) }.isSuccess }
+            }.awaitAll()
+        }
+        check(results.count { it } == 1)
+        check(edits(root).getStrict(1)?.title == "writer-${results.indexOf(true)}")
+        val stale = edits(root)
+        edits(root).set(CustomMangaInfo(1, "newer"))
+        val before = file.readBytes()
+        val row = BackupManga(
+            source,
+            "/failed-edit-restore",
+            "new",
+            customTitle = "remote",
+            customModifiedAt = 100,
+            chapters = listOf(BackupChapter("/edit-chapter", "first")),
+        )
+        val restorer = MangaRestorer(setCustomMangaInfo = SetCustomMangaInfo(stale))
+        check(runCatching { restorer.restore(row, emptyList()) }.isFailure)
+        check(restorer.restoreStage == "custom_metadata")
+        check(stale.highestReservedId() == null)
+        check(before.contentEquals(file.readBytes()) && !File(root, "edits.json.new").exists())
+        check(scalar("SELECT count(*) FROM mangas WHERE url='/failed-edit-restore'") == 0L)
+        check(scalar("SELECT count(*) FROM chapters WHERE url='/edit-chapter'") == 0L)
+        MangaRestorer(setCustomMangaInfo = SetCustomMangaInfo(edits(root))).restore(row, emptyList())
+        val owner = title(row.url)
+        val reopened = edits(root)
+        check(reopened.getStrict(1)?.title == "newer" && reopened.getStrict(owner.id)?.title == "remote")
+        check(chapters(owner).single().url == "/edit-chapter")
     }
 
     private suspend fun checkOwnerReservation() {

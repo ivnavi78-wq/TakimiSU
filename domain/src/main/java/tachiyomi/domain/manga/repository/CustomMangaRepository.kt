@@ -9,8 +9,8 @@ interface CustomMangaRepository {
     fun getStrict(mangaId: Long): CustomMangaInfo?
 
     // KMK --> The reader sees no override after a clear, while sync must still retain the event.
-    /** Reserve file-backed owners even when SQLite no longer has the highest row. */
-    fun highestReservedId(): Long = 0L
+    /** Null means the edit file cannot establish a safe upper bound for a new owner. */
+    fun highestReservedId(): Long? = 0L
 
     fun getRevisionStrict(mangaId: Long): CustomMangaInfo? = getStrict(mangaId)
 
