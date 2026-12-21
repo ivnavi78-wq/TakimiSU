@@ -14,6 +14,7 @@ import java.io.IOException
 internal class PreparedBackupArchive {
     private val compressed = Buffer()
     private var decodedSize = 0
+    private val fragmentSizes = mutableListOf<Int>()
 
     suspend fun <T> encode(checkCancelled: () -> Unit, block: suspend ((ByteArray) -> Unit) -> T): T =
         (compressed as Sink).gzip().buffer().use { sink ->
@@ -29,6 +30,7 @@ internal class PreparedBackupArchive {
                     offset += count
                 }
                 decodedSize += fragment.size
+                if (fragment.isNotEmpty()) fragmentSizes.add(fragment.size)
             }.also {
                 checkCancelled()
                 if (decodedSize == 0) throw IOException("Empty backup payload")
@@ -44,8 +46,11 @@ internal class PreparedBackupArchive {
         checkCancelled()
     }
 
-    /** Consume the prepared segments while inflating the exact bytes returned by the provider. */
-    fun readVerified(source: Source, checkCancelled: () -> Unit): ByteArray {
+    /**
+     * Every emitted fragment is a complete native protobuf envelope. Keep only its length.
+     * The callback must not publish data before the final gzip trailer and EOF checks succeed.
+     */
+    fun verifyFragments(source: Source, checkCancelled: () -> Unit, inspect: (ByteArray) -> Unit) {
         val verifying = object : ForwardingSource(source) {
             override fun read(sink: Buffer, byteCount: Long): Long {
                 checkCancelled()
@@ -60,19 +65,22 @@ internal class PreparedBackupArchive {
                 return count
             }
         }
-        return verifying.gzip().buffer().use { input ->
-            checkCancelled()
-            val bytes = ByteArray(decodedSize)
-            var offset = 0
-            while (offset < bytes.size) {
+        verifying.gzip().buffer().use { input ->
+            for (size in fragmentSizes) {
                 checkCancelled()
-                val count = input.read(bytes, offset, minOf(8192, bytes.size - offset))
-                if (count <= 0) throw IOException("Incomplete backup payload")
-                offset += count
+                val bytes = ByteArray(size)
+                var offset = 0
+                while (offset < size) {
+                    checkCancelled()
+                    val count = input.read(bytes, offset, minOf(8192, size - offset))
+                    if (count <= 0) throw IOException("Incomplete backup payload")
+                    offset += count
+                }
+                checkCancelled()
+                inspect(bytes)
             }
             if (!input.exhausted() || compressed.size != 0L) throw IOException("Unexpected backup trailing data")
             checkCancelled()
-            bytes
         }
     }
 }

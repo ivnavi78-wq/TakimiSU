@@ -4,6 +4,7 @@ import android.content.Context
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncSecretStore
+import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
 import eu.kanade.tachiyomi.data.backup.create.BackupCreateJob
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
@@ -74,9 +75,10 @@ class PreferenceRestorer(
         restoreAppSecrets: Boolean = false,
     ): Int {
         val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
-        val categoriesByName = allCategories.associateBy { it.name }
-        val backupCategoriesById = backupCategories?.associateBy { it.id.toString() }.orEmpty()
         // KMK -->
+        val categoriesByName = allCategories.filterNot(Category::isSystemCategory).groupBy { it.name }
+            .mapNotNull { (name, rows) -> rows.singleOrNull()?.let { name to it } }.toMap()
+        val backupCategoriesById = BackupCategorySnapshotPolicy.preferenceOwners(backupCategories.orEmpty())
         if (restoreAppSecrets && toRestore.any {
                 it.key == "sync_service" || it.key.startsWith("connection_webdav_") || it.key.startsWith("connection_sync_")
             }

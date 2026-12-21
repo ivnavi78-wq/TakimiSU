@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup
 import kotlinx.coroutines.runBlocking
 import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.io.IOException
@@ -27,7 +28,10 @@ class PreparedBackupArchiveTest {
     @Test
     fun `verify closed gzip and recover original fragments exactly`() {
         val (archive, data) = prepare()
-        assertArrayEquals(payload, archive.readVerified(Buffer().write(data)) {})
+        val fragments = mutableListOf<ByteArray>()
+        archive.verifyFragments(Buffer().write(data), {}) { fragments.add(it) }
+        assertEquals(listOf(12345, payload.size - 12345), fragments.map { it.size })
+        assertArrayEquals(payload, fragments[0] + fragments[1])
     }
 
     @Test
@@ -38,7 +42,7 @@ class PreparedBackupArchiveTest {
             { it.apply { this[4] = (this[4] + 1).toByte() } },
         )) {
             val (archive, data) = prepare()
-            assertThrows(IOException::class.java) { archive.readVerified(Buffer().write(change(data))) {} }
+            assertThrows(IOException::class.java) { archive.verifyFragments(Buffer().write(change(data)), {}) {} }
         }
     }
 
@@ -51,7 +55,7 @@ class PreparedBackupArchiveTest {
         }
         calls = 0
         assertThrows(CancellationException::class.java) {
-            archive.readVerified(Buffer().write(data)) { if (++calls == 3) throw CancellationException() }
+            archive.verifyFragments(Buffer().write(data), { if (++calls == 3) throw CancellationException() }) {}
         }
     }
 }

@@ -9,6 +9,25 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 class BackupCategorySnapshotPolicyTest {
+    // KMK -->
+    @Test
+    fun `category preferences reject conflicting or absent legacy ids in either order`() {
+        val rows = listOf(
+            category(id = 0),
+            category("first", id = 10),
+            category("second", id = 10),
+            category("safe", id = 20),
+            category("safe", id = 20),
+            category(" ", id = 21),
+        )
+        for (input in listOf(rows, rows.reversed())) {
+            val owners = BackupCategorySnapshotPolicy.preferenceOwners(input)
+            assertEquals(mapOf("20" to "safe"), owners.mapValues { it.value.name })
+        }
+        assertEquals(0, BackupCategorySnapshotPolicy.preferenceOwners(emptyList()).size)
+    }
+    // KMK <--
+
     private fun category(name: String = "fixture", order: Long = 1L, id: Long = 7L) =
         BackupCategory(name = name, order = order, id = id)
 

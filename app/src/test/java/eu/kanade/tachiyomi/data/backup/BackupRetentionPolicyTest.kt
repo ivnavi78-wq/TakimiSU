@@ -7,6 +7,53 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 class BackupRetentionPolicyTest {
+    // KMK -->
+    @Test
+    fun `ignore missing publication aliases and duplicate names when a provider relists the directory`() {
+        val current = BackupRetentionPolicy.Document("current", "new", 200, 20)
+        val old = BackupRetentionPolicy.Document("old", "prior", 100, 10)
+        fun list(vararg rows: BackupRetentionPolicy.Document) = BackupRetentionPolicy.candidates(rows.asList(), current.id)
+        assertEquals(listOf(old), list(current, old))
+        assertEquals(emptyList<BackupRetentionPolicy.Document>(), list(old))
+        assertEquals(emptyList<BackupRetentionPolicy.Document>(), list(current, old, old.copy(id = current.id, name = "alias")))
+        assertEquals(emptyList<BackupRetentionPolicy.Document>(), list(current, old, old.copy(id = "duplicate")))
+        assertEquals(emptyList<BackupRetentionPolicy.Document>(), list(current.copy(bytes = 0), old))
+    }
+
+    @Test
+    fun `unknown and newer timestamps cannot displace older verified archives`() {
+        val current = BackupRetentionPolicy.Document("0", "f", 100, 12)
+        val others = listOf(1L, 0L, 500L, 100L, 100L).mapIndexed { i, age ->
+            current.copy(id = "id$i", name = "f$i", modified = age)
+        }
+        val result = BackupRetentionPolicy.candidates(others + current, current.id)
+        assertEquals(listOf("f4", "f3", "f0"), result.map { it.name })
+    }
+
+    @Test
+    fun `external writer replacing a survivor or a removal invalidates the entire plan`() {
+        val files = (1..5).map { BackupRetentionPolicy.Document("id$it", "file$it", it.toLong(), 100) }
+        fun run(changed: String?): List<String> {
+            var pass = 0
+            return BackupRetentionPolicy.verifiedRemovals(
+                current = "id5",
+                keepExisting = 3,
+                inventory = {
+                    ++pass
+                    files.associate { row ->
+                        val observed = if (pass > 1 && row.id == changed) row.copy(bytes = 101) else row
+                        observed to "${observed.id}-$pass"
+                    }
+                },
+                checkCancelled = {},
+                isValid = { true },
+            )
+        }
+        for (file in files) assertEquals(emptyList<String>(), run(file.id))
+        assertEquals(listOf("id1-2"), run(null))
+    }
+    // KMK <--
+
     @Test
     fun `ordinary rotation retains three verified previous copies`() {
         assertEquals(listOf(2, 1), BackupRetentionPolicy.removable(listOf(5, 4, 3, 2, 1), 3) { true })

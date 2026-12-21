@@ -84,6 +84,42 @@ class BackupPreferencePolicyTest {
 
     // KMK -->
     @Test
+    fun legacyConnectionsAndAccountListsRequirePrivateManualBackup() {
+        for (key in listOf(
+            "discord_accounts", "pref_connections_password_1", "pref_connections_username_1",
+            "connection_token_1", Preference.privateKey("connection_token_1"),
+            "webdav_url", "webdav_username", "webdav_password", "webdav_folder",
+            "connection_webdav_folder", "sync_client_host", "sync_client_api_key",
+        )) {
+            assertFalse(BackupPreferencePolicy.allowApp(key, false), key)
+            assertTrue(BackupPreferencePolicy.allowApp(key, true), key)
+            assertFalse(BackupPreferencePolicy.allowApp(key, true, forSync = true), key)
+        }
+        for (key in listOf("pref_mangasync_username_2", "pref_mangasync_password_2", "track_token_2")) {
+            assertFalse(BackupPreferencePolicy.allowApp(key, false), key)
+            assertTrue(BackupPreferencePolicy.allowApp(key, true), key)
+        }
+        for (key in listOf("google_drive_access_token", "google_drive_refresh_token", "track_pkce_code_verifier_2")) {
+            assertFalse(BackupPreferencePolicy.allowApp(key, true), key)
+        }
+    }
+
+    @Test
+    fun unmarkedSourceCredentialsRequireExplicitConsent() {
+        for (key in listOf(
+            "APIKEY", "APIURL", "api_key", "api-token", "username", "password", "Authorization",
+            "token", "accessToken", "refresh_token", "client secret", "cookie", "cookies", "session_id",
+            "auth", "auth_token", "bearer_token", "login", "email", "passwd", "api_key_header", "session", "secret",
+        )) {
+            assertFalse(BackupPreferencePolicy.allowSource(key, false), key)
+            assertTrue(BackupPreferencePolicy.allowSource(key, true), key)
+        }
+        for (key in listOf("preferred_language", "show_username", "token_color", "cookie_notice_seen")) {
+            assertTrue(BackupPreferencePolicy.allowSource(key, false), key)
+        }
+    }
+
+    @Test
     fun retiredConsentAndUnprefixedOauthNeverTravel() {
         for (key in listOf("analytics", "crashlytics", "connection_google_drive_access_token", "connection_google_drive_refresh_token")) {
             for (includePrivate in listOf(false, true)) {

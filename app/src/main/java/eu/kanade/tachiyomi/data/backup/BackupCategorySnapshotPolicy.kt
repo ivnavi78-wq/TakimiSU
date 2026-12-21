@@ -23,6 +23,15 @@ internal object BackupCategorySnapshotPolicy {
         return byName.values.toList()
     }
 
+    // KMK -->
+    /** Legacy archives may repeat the same local ID for several shelves. An option must never pick the last. */
+    fun preferenceOwners(categories: List<BackupCategory>): Map<String, BackupCategory> =
+        categories.groupBy { it.id }.mapNotNull { (id, rows) ->
+            val owner = rows.distinctBy(::definition).singleOrNull() ?: return@mapNotNull null
+            if (id <= 0 || owner.name.isBlank()) null else id.toString() to owner
+        }.toMap()
+    // KMK <--
+
     fun validateLinks(
         categories: List<BackupCategory>,
         mangas: List<BackupManga>,

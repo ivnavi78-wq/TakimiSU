@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup.create
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
@@ -24,6 +25,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.openBackupInput
 import eu.kanade.tachiyomi.data.backup.restore.portablePayload
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
@@ -98,17 +100,21 @@ class BackupCreator(
                 // KMK <--
                 currentCoroutineContext().ensureActive()
                 try {
-                    val candidates = autoDirectory.listFiles { _, filename -> filenamePattern.matches(filename) }
-                        .orEmpty()
-                        .filter { it.isFile && it.uri != fileUri }
-                        .distinctBy { it.uri }
-                        .map { Triple(it, it.lastModified(), it.name) }
-                        .sortedWith(compareByDescending<Triple<UniFile, Long, String?>> { it.second }.thenByDescending { it.third })
-                        .map { it.first }
+                    // KMK --> Re-list only if rotation would actually remove a previous archive. Never trust a cached
+                    // provider row across validation, or let a second URI for the same document count twice.
+                    fun inventory(): Map<BackupRetentionPolicy.Document, UniFile> {
+                        val files = autoDirectory.listFiles { _, filename -> filenamePattern.matches(filename) }.orEmpty()
+                        return files.filter { it.isFile }.associateBy { file ->
+                            val name = checkNotNull(file.name)
+                            check(filenamePattern.matches(name))
+                            BackupRetentionPolicy.Document(documentKey(file.uri), name, file.lastModified(), file.length())
+                        }
+                    }
                     val decoder = BackupDecoder(context, parser)
-                    val removable = BackupRetentionPolicy.removable(
-                        candidates,
-                        if (partial) 1 else MAX_AUTO_BACKUPS - 1,
+                    val removable = BackupRetentionPolicy.verifiedRemovals(
+                        current = documentKey(fileUri),
+                        keepExisting = if (partial) 1 else MAX_AUTO_BACKUPS - 1,
+                        inventory = ::inventory,
                         checkCancelled = { caller.ensureActive() },
                         isValid = { previous ->
                             try {
@@ -128,6 +134,7 @@ class BackupCreator(
                         caller.ensureActive()
                         if (!previous.delete()) logcat(LogPriority.WARN) { "Unable to prune old backup" }
                     }
+                    // KMK <--
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -142,18 +149,29 @@ class BackupCreator(
         }
     }
 
+    // KMK -->
+    private fun documentKey(uri: Uri) = if (DocumentsContract.isDocumentUri(context, uri)) {
+        "${uri.authority}/${DocumentsContract.getDocumentId(uri)}"
+    } else {
+        uri.toString()
+    }
+    // KMK <--
+
     // Keep the prepared payload and decoded readback out of the rotation call frame.
     private suspend fun createVerifiedBackup(uri: Uri, autoDirectory: UniFile?, options: BackupOptions): Uri {
         var file: UniFile? = null
         var freshEmptyDestination = false
         var outputStarted = false
+        // KMK -->
+        val caller = currentCoroutineContext()
+        // KMK <--
         try {
             if (autoDirectory == null) {
                 file = UniFile.fromUri(context, uri)
                 if (file == null || !file.isFile) {
                     throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
                 }
-                val input = context.contentResolver.openInputStream(file.uri) ?: throw IOException("Backup destination cannot be inspected")
+                val input = context.contentResolver.openBackupInput(file.uri, caller::ensureActive)
                 input.use {
                     if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
                 }
@@ -161,7 +179,6 @@ class BackupCreator(
             }
 
             val archive = PreparedBackupArchive()
-            val caller = currentCoroutineContext()
             val prepared = eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_PAYLOAD,
             ) { archive.encode(caller::ensureActive) { emit -> preparePayload(options, emit) } }
@@ -174,8 +191,7 @@ class BackupCreator(
             // SAF cannot promise atomic replacement across all providers. Never
             // deliberately truncate an existing backup; require a fresh empty file.
             freshEmptyDestination = false
-            val existing = context.contentResolver.openInputStream(destination.uri)
-                ?: throw IOException("Backup destination cannot be inspected")
+            val existing = context.contentResolver.openBackupInput(destination.uri, caller::ensureActive)
             existing.use {
                 if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
             }
@@ -198,12 +214,20 @@ class BackupCreator(
             eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_VERIFY,
             ) {
-                val input = context.contentResolver.openInputStream(fileUri) ?: throw IOException("Backup input unavailable")
-                val bytes = input.use { archive.readVerified(it.source()) { caller.ensureActive() } }
-                val decoded = parser.decodeFromByteArray(Backup.serializer(), bytes)
-                caller.ensureActive()
-                check(decoded.backupManga.size == prepared.entryCount) { "Backup entry count mismatch" }
-                check(decoded.backupManga.count { it.favorite } == prepared.favoriteCount) { "Backup favorite count mismatch" }
+                val input = context.contentResolver.openBackupInput(fileUri, caller::ensureActive)
+                // KMK --> Bound the verification graph to the producer's current batch, including metadata.
+                var entries = 0
+                var favorites = 0
+                input.use {
+                    archive.verifyFragments(it.source(), caller::ensureActive) { bytes ->
+                        val decoded = parser.decodeFromByteArray(Backup.serializer(), bytes)
+                        entries += decoded.backupManga.size
+                        favorites += decoded.backupManga.count { it.favorite }
+                    }
+                }
+                check(entries == prepared.entryCount) { "Backup entry count mismatch" }
+                check(favorites == prepared.favoriteCount) { "Backup favorite count mismatch" }
+                // KMK <--
             }
             unconfirmedFrozenCount = prepared.unconfirmedFrozenCount
             return fileUri
@@ -213,7 +237,7 @@ class BackupCreator(
                     val candidate = file ?: return@runCatching
                     // Before writing, remove only a still-empty document. Never remove a
                     // nonempty file that appeared while gathering the backup snapshot.
-                    if (outputStarted || context.contentResolver.openInputStream(candidate.uri)?.use { it.read() == -1 } == true) {
+                    if (outputStarted || context.contentResolver.openBackupInput(candidate.uri, caller::ensureActive).use { it.read() == -1 }) {
                         candidate.delete()
                     }
                 }

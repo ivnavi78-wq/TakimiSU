@@ -171,6 +171,42 @@ class RestoreContractsTest {
         val row = BackupManga(source, "/child", "child", history = listOf(BackupHistory("/absent", 1000)))
         val failures = restorer.restore(Backup(listOf(row)), RestoreOptions(true, false, false, false, false, false), notifyCompletion = false)
         check(failures > 0 && restorer.diagnosticCounts()["library_history_chapter_missing"] == 1)
+        checkLegacyMerge()
+    }
+
+    private suspend fun checkLegacyMerge() {
+        val mergedUrl = "/legacy-merge"
+        val url = "/same-path"
+        val first = BackupMergedMangaReference(true, true, 0, 1, false, mergedUrl, url, TSUMINO_OLD_ID)
+        val second = first.copy(isInfoManga = false, mangaSourceId = source, chapterPriority = 2, downloadChapters = true)
+        val parent = BackupManga(MERGED_SOURCE_ID, mergedUrl, "old merge", mergedMangaReferences = listOf(first, second))
+        val rows = listOf(parent, BackupManga(source, url, "other"), BackupManga(TSUMINO_OLD_ID, url, "old"))
+        val codec = Injekt.get<kotlinx.serialization.protobuf.ProtoBuf>()
+        suspend fun roundTrip(entries: List<BackupManga>) {
+            val bytes = codec.encodeToByteArray(Backup.serializer(), Backup(entries))
+            val archive = codec.decodeFromByteArray(Backup.serializer(), bytes)
+            val restorer = BackupRestorer(context, BackupNotifier(context), false)
+            check(restorer.restore(archive, RestoreOptions(true, false, false, false, false, false), notifyCompletion = false) == 0)
+        }
+        roundTrip(rows)
+        val owner = title(mergedUrl, MERGED_SOURCE_ID)
+        val left = title(url, TSUMINO_SOURCE_ID)
+        val right = title(url)
+        val saved = MangaBackupCreator()(listOf(owner, left, right), BackupOptions())
+        val links = saved.single { it.source == MERGED_SOURCE_ID }.mergedMangaReferences
+        check(links.toSet() == setOf(first.copy(mangaSourceId = TSUMINO_SOURCE_ID), second))
+        roundTrip(saved.reversed())
+        val query = "FROM merged WHERE merge_id = ${owner.id}"
+        check(scalar("SELECT count(*) $query") == 2L)
+        val items = Injekt.get<tachiyomi.domain.manga.interactor.GetMergedMangaById>().await(owner.id)
+        val screenLinks = Injekt.get<tachiyomi.domain.manga.interactor.GetMergedReferencesById>().awaitStrict(owner.id)
+        val downloads = Injekt.get<tachiyomi.domain.manga.interactor.GetMergedMangaForDownloading>().await(owner.id)
+        check(items.map { it.id }.toSet() == setOf(left.id, right.id))
+        check(screenLinks.associate { it.mangaSourceId to it.mangaId } == mapOf(left.source to left.id, right.source to right.id))
+        check(downloads.single().id == right.id)
+        for (item in listOf(left, right)) {
+            check(scalar("SELECT manga_id $query AND manga_source = ${item.source}") == item.id)
+        }
     }
 
     @Test
@@ -247,25 +283,41 @@ class RestoreContractsTest {
         },
     )
 
+    // The exact decoder and row selection used by the build 202 repository.
+    private fun legacyEdits(): Map<Long, CustomMangaInfo> {
+        val rows = kotlinx.serialization.json.Json.decodeFromString(
+            CustomMangaRepositoryImpl.MangaList.serializer(),
+            File(editsRoot, "edits.json").readText(),
+        )
+        return rows.mangas.orEmpty().mapNotNull { row ->
+            val owner = row.id ?: return@mapNotNull null
+            owner to row.toManga()
+        }.toMap()
+    }
+
     @Test
     fun seedDurableEdits() = runBlocking {
         check(editsRoot.mkdirs())
         val repo = edits()
-        val edit = CustomMangaInfo(1, "first")
-        repo.set(edit)
+        repo.set(CustomMangaInfo(1, "first"))
+        val edit = checkNotNull(repo.getRevisionStrict(1))
+        check(edit.modifiedAtMillis > 0L)
         val outcomes = List(12) { index ->
             async(Dispatchers.IO) { repo.compareAndSet(edit, edit.copy(title = "edit-$index")) }
         }.awaitAll()
         check(outcomes.count { it } == 1)
         val winner = repo.getStrict(1)
         check(winner != null && winner == edits().getStrict(1))
+        check(winner.modifiedAtMillis > edit.modifiedAtMillis)
+        check(legacyEdits() == mapOf(1L to winner.copy(modifiedAtMillis = 0)))
+        check(!repo.restoreRevision(edit, edit.copy(title = "stale")))
         File(editsRoot, "edits.json").copyTo(File(editsRoot, "edits.json.bak"))
         File(editsRoot, "edits.json").writeText("incomplete")
         File(editsRoot, "edits.json.new").writeText("interrupted")
     }
 
     @Test
-    fun recoverDurableEdits() {
+    fun recoverDurableEdits() = runBlocking {
         val repo = edits()
         val winner = checkNotNull(repo.getStrict(1))
         check(winner.title?.startsWith("edit-") == true)
@@ -277,10 +329,65 @@ class RestoreContractsTest {
         check(edits().getStrict(1) == winner)
         repo.set(CustomMangaInfo(1, null))
         check(edits().getStrict(1) == null)
+        val removed = checkNotNull(edits().getRevisionStrict(1))
+        check(!removed.hasEdits && removed.modifiedAtMillis > winner.modifiedAtMillis)
+        check(legacyEdits().isEmpty())
+        repo.set(CustomMangaInfo(1, null))
+        check(edits().getRevisionStrict(1) == removed)
+        repo.set(CustomMangaInfo(1, "recreated"))
+        check(checkNotNull(edits().getStrict(1)).modifiedAtMillis > removed.modifiedAtMillis)
+
         val file = File(editsRoot, "edits.json")
+        file.writeText("""{"mangas":[{"id":1,"title":"old"}]}""")
+        check(edits().getRevisionStrict(1) == CustomMangaInfo(1, "old"))
+        file.writeText("""{"mangas":[{"id":1,"title":"a"},{"id":1,"title":"b"}]}""")
+        check(runCatching { edits().getStrict(1) }.isFailure)
+        val unknown = """{"mangas":[{"title":"takimisu.custom-revisions.v2","description":"[]"}]}"""
+        file.writeText(unknown)
+        check(runCatching { edits().set(winner) }.isFailure && file.readText() == unknown)
+        checkMetadataRollback()
         file.writeText("broken")
         val corrupt = edits()
         check(runCatching { corrupt.set(winner) }.isFailure && file.readText() == "broken")
+    }
+
+    private suspend fun checkMetadataRollback() {
+        val url = "/durable-edits"
+        val row = BackupManga(source, url, "base", customTitle = "local", customModifiedAt = 100)
+        import(row)
+        val owner = title(url)
+        val read = Injekt.get<tachiyomi.domain.manga.interactor.GetCustomMangaInfo>()
+        val write = Injekt.get<tachiyomi.domain.manga.interactor.SetCustomMangaInfo>()
+        val local = checkNotNull(read.getRevisionStrict(owner.id))
+        check(local.title == "local" && local.modifiedAtMillis == 100L)
+        val next = BackupManga(source, url, "next", customTitle = "imported", customModifiedAt = 200)
+        for (intervening in listOf(false, true)) {
+            val failure = runCatching {
+                db.await(true) {
+                    import(next)
+                    check(read.getStrict(owner.id)?.title == "imported")
+                    if (intervening) write.set(CustomMangaInfo(owner.id, "newer user edit"))
+                    error("rollback fixture")
+                }
+            }.exceptionOrNull()
+            check(failure?.message == "rollback fixture")
+            val after = checkNotNull(read.getRevisionStrict(owner.id))
+            if (intervening) {
+                check(after.title == "newer user edit" && after.modifiedAtMillis > 200L)
+            } else {
+                check(after == local)
+            }
+        }
+        val current = checkNotNull(read.getRevisionStrict(owner.id))
+        val deleted = BackupManga(source, url, "base", customCleared = true, customModifiedAt = current.modifiedAtMillis + 1)
+        MangaRestorer(true, expectedCustomInfo = { current }).restore(deleted, emptyList())
+        check(read.getStrict(owner.id) == null)
+        val backup = MangaBackupCreator()(listOf(owner), BackupOptions()).single()
+        check(backup.customCleared && backup.customModifiedAt == deleted.customModifiedAt)
+        val omitted = MangaBackupCreator()(listOf(owner), BackupOptions(customInfo = false)).single()
+        check(!omitted.customCleared && omitted.customModifiedAt == 0L)
+        import(next)
+        check(read.getStrict(owner.id) == null)
     }
 
     @Test
@@ -329,7 +436,18 @@ class RestoreContractsTest {
         val previous = File(dir, "manual.tachibk")
         val old = previous.readBytes()
         val creator = BackupCreator(context, true)
+        // KMK --> Files copied by another writer may carry an unavailable or future timestamp.
+        val untouched = listOf(0L, System.currentTimeMillis() + 86_400_000L).mapIndexed { i, time ->
+            previous.copyTo(File(dir, "${context.packageName}_2020-04-0${i + 1}_00-00.tachibk")).also {
+                check(it.setLastModified(time))
+            }
+        }
         val paths = List(6) { creator.backup(Uri.fromFile(dir), BackupOptions()) }
+        untouched.forEach {
+            check(it.readBytes().contentEquals(old))
+            check(it.delete())
+        }
+        // KMK <--
         check(paths.distinct().size == paths.size)
         check(previous.readBytes().contentEquals(old))
         val copies = dir.listFiles().orEmpty().filter { it != previous && runCatching { decoder.decode(Uri.fromFile(it)) }.isSuccess }

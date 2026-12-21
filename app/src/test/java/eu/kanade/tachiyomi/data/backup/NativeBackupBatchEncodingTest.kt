@@ -43,7 +43,9 @@ class NativeBackupBatchEncodingTest {
         archive.encode({}) { emit -> emit(encode(Backup(listOf(book)))) }
         val file = Buffer()
         archive.writeTo(file) {}
-        val restored = ProtoBuf.decodeFromByteArray(Backup.serializer(), archive.readVerified(file) {})
+        val verified = mutableListOf<Backup>()
+        archive.verifyFragments(file, {}) { verified.add(ProtoBuf.decodeFromByteArray(Backup.serializer(), it)) }
+        val restored = verified.single()
         SyncSnapshotPolicy.validate(restored)
         val copy = restored.backupManga.single()
         val merged = SyncMergePolicy.mergeChapters(chapters, copy.chapters.reversed())
@@ -105,6 +107,39 @@ class NativeBackupBatchEncodingTest {
             assertArrayEquals(actual, encode(decoded))
         }
     }
+
+    // KMK -->
+    @Test
+    fun `readback validates batches and the metadata-only fragment without a whole-library object`() = kotlinx.coroutines.runBlocking {
+        val archive = PreparedBackupArchive()
+        val metadata = Backup(emptyList(), backupCategories = listOf(BackupCategory("fixture", order = 7, id = 3)))
+        val saved = Buffer()
+        val expected = Buffer()
+        val sizes = mutableListOf<Int>()
+        archive.encode({}) { emit ->
+            for (batch in (1..1813).chunked(32)) {
+                val rows = batch.map { i -> BackupManga(1, "/$i", "Title $i", chapters = listOf(BackupChapter("/$i", "Chapter"))) }
+                val bytes = encode(Backup(rows))
+                expected.write(bytes)
+                emit(bytes)
+            }
+            emit(byteArrayOf())
+            val end = encode(metadata)
+            expected.write(end)
+            emit(end)
+        }
+        archive.writeTo(saved) {}
+        val actual = Buffer()
+        archive.verifyFragments(saved, {}) { bytes ->
+            val decoded = ProtoBuf.decodeFromByteArray(Backup.serializer(), bytes)
+            if (decoded.backupManga.isEmpty()) assertEquals("fixture", decoded.backupCategories.single().name)
+            sizes += decoded.backupManga.size
+            actual.write(encode(decoded))
+        }
+        assertEquals(List(56) { 32 } + listOf(21, 0), sizes)
+        assertArrayEquals(expected.readByteArray(), actual.readByteArray())
+    }
+    // KMK <--
 
     @Test
     fun `session validator rejects conflicting ownership across separate batches`() {

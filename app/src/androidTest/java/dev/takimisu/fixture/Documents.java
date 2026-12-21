@@ -16,7 +16,7 @@ public final class Documents extends DocumentsProvider {
     static final String DOCUMENT = "document-0001";
     // KMK -->
     static final java.util.List<String> OUTPUTS = java.util.List.of(
-        "verified", "short", "corrupt", "extra", "unavailable", "open-failed", "native", "native-short"
+        "verified", "short", "corrupt", "extra", "unavailable", "open-failed", "native", "native-short", "stalled", "failed-pipe"
     );
     // KMK <--
 
@@ -67,6 +67,21 @@ public final class Documents extends DocumentsProvider {
             if (signal != null) signal.throwIfCanceled();
             File file = new File(getContext().getCacheDir(), id);
             if ("r".equals(mode)) {
+                if ("stalled".equals(id) || "failed-pipe".equals(id)) {
+                    try {
+                        ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
+                        if ("failed-pipe".equals(id)) {
+                            pipe[1].closeWithError("Test provider interrupted");
+                        } else {
+                            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                                try { pipe[1].close(); } catch (IOException ignored) {}
+                            }, 5000);
+                        }
+                        return pipe[0];
+                    } catch (IOException e) {
+                        throw new FileNotFoundException("Fixture pipe failed");
+                    }
+                }
                 if (file.length() > 0) {
                     if ("unavailable".equals(id)) throw new FileNotFoundException("Provider offline");
                     try (java.io.RandomAccessFile bytes = new java.io.RandomAccessFile(file, "rw")) {

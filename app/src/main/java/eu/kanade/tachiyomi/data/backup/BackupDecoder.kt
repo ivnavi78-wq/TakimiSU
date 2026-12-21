@@ -54,7 +54,7 @@ class BackupDecoder(
     // KMK --> Share format detection with the temporary document handoff to WorkManager.
     internal fun <T> withPayload(uri: Uri, checkCancelled: () -> Unit, block: (BufferedSource) -> T): T {
         checkCancelled()
-        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Backup input unavailable")
+        val input = context.contentResolver.openBackupInput(uri, checkCancelled)
         return input.source().buffer().use { source ->
             val prefix = source.peek()
             if (!prefix.request(2)) throw InvalidBackupPayload("Truncated backup header")

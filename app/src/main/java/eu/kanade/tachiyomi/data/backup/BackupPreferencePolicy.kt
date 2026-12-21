@@ -10,7 +10,23 @@ internal object BackupPreferencePolicy {
         "connection_webdav_password",
         "connection_webdav_url",
         "connection_sync_client_host",
+        // KMK --> Before SyncPrefKeyMigration, these could be restored as ordinary preferences.
+        "connection_webdav_folder",
+        "sync_client_host",
+        "sync_client_api_key",
+        "webdav_url",
+        "webdav_username",
+        "webdav_password",
+        "webdav_folder",
+        // KMK <--
     )
+
+    // KMK -->
+    // Each serialized Discord account also contains its token. Require an explicit private manual export.
+    private fun isConnectionCredential(key: String): Boolean =
+        key == "discord_accounts" || key.startsWith("pref_connections_") ||
+            key.startsWith("connection_token_") || key.startsWith(Preference.privateKey("connection_token_"))
+    // KMK <--
 
     // These keys contain database-local manga/category IDs. The native portable payload
     // already carries their transferable forms. Never apply the raw copies on another database.
@@ -43,6 +59,9 @@ internal object BackupPreferencePolicy {
         // KMK -->
         // Retired telemetry toggles and OAuth grants must never be revived by old backups.
         if (key == "analytics" || key == "crashlytics" || key.startsWith("connection_google_drive_")) return false
+        if (key.startsWith("google_drive_") || key.startsWith("track_pkce_code_verifier_")) return false
+        if (isConnectionCredential(key) || key in legacyPrivateAppKeys) return includePrivate && !forSync
+        if (key.startsWith("pref_mangasync_") || key.startsWith("track_token_")) return includePrivate
         // KMK <--
         if (Preference.isAppState(key) || key == "sync_etag" || key == "takimisu_portable_tachibk_v2" ||
             isLocalIdentityKey(key) || key in localCacheKeys
@@ -50,9 +69,25 @@ internal object BackupPreferencePolicy {
             return false
         }
         if (forSync && isSyncConfiguration(key)) return false
-        return includePrivate || (!Preference.isPrivate(key) && key !in legacyPrivateAppKeys)
+        // KMK -->
+        return includePrivate || !Preference.isPrivate(key)
+        // KMK <--
     }
 
-    fun allowSource(key: String, includePrivate: Boolean): Boolean =
-        !Preference.isAppState(key) && (includePrivate || !Preference.isPrivate(key))
+    // KMK -->
+    // Kavita.loadOAuth reads APIKEY and APIURL from extension preferences without the private prefix.
+    // Treat common legacy credential keys the same as explicitly marked source secrets.
+    private val privateSourceKeys = setOf(
+        "apikey", "apiurl", "apitoken", "username", "password", "authorization",
+        "token", "accesstoken", "refreshtoken", "clientsecret", "cookie", "cookies", "sessionid",
+        "auth", "authtoken", "bearertoken", "login", "email", "passwd", "apikeyheader", "session", "secret",
+    )
+
+    fun allowSource(key: String, includePrivate: Boolean): Boolean {
+        if (Preference.isAppState(key)) return false
+        if (includePrivate) return true
+        val normalized = key.filter { it.isLetterOrDigit() }.lowercase()
+        return !Preference.isPrivate(key) && normalized !in privateSourceKeys
+    }
+    // KMK <--
 }

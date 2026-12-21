@@ -91,6 +91,12 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
         var attempted = false
         return try {
             if (skipAutomatic()) return Result.success()
+            // KMK --> Never rotate out good copies while an interrupted migration still has two owners.
+            // Manual exports remain available for recovery. Read the journal only after taking the mutation gate.
+            if (isAutoBackup && !RestoreMutationGate.canRestore(mihon.domain.migration.usecases.TakimiMigrationJournal.recoveryStatus())) {
+                return Result.retry()
+            }
+            // KMK <--
             preferences.lastBackupAttemptTimestamp().set(System.currentTimeMillis())
             attempted = true
             setForegroundSafely()
