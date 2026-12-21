@@ -97,7 +97,7 @@ class LibraryWorkloadTest {
     }
     private val sources = sizes.indices.map { DelayedSource(it) }
 
-    private enum class Scenario { TIMED, HOLD, HEALTHY, AUTH, AUTH_AGAIN, TIMEOUT, BLOCKING_TIMEOUT, OFFLINE, REMOVED, REPLACED_ERROR, FULL }
+    private enum class Scenario { TIMED, PERIODIC, HOLD, HEALTHY, AUTH, AUTH_AGAIN, TIMEOUT, BLOCKING_TIMEOUT, OFFLINE, REMOVED, REPLACED_ERROR, FULL }
 
     private class DelayedSource(val index: Int) : HttpSource() {
         override val name = "Queue fixture $index"
@@ -112,6 +112,7 @@ class LibraryWorkloadTest {
         var blockedCallCancelled = false
         val resume = kotlinx.coroutines.CompletableDeferred<Unit>()
         val finishRetry = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finishPeriodic = kotlinx.coroutines.CompletableDeferred<Unit>()
         val seen = ConcurrentHashMap.newKeySet<String>()
 
         override suspend fun getMangaUpdate(
@@ -136,6 +137,7 @@ class LibraryWorkloadTest {
                         },
                     )
                 }
+                Scenario.PERIODIC -> finishPeriodic.await()
                 Scenario.HOLD -> kotlinx.coroutines.awaitCancellation()
                 Scenario.OFFLINE -> throw java.net.UnknownHostException()
                 Scenario.TIMEOUT -> delay(60_000)
@@ -554,10 +556,20 @@ class LibraryWorkloadTest {
             val due = PeriodicWorkRequestBuilder<LibraryUpdateJob>(6, TimeUnit.HOURS, 10, TimeUnit.MINUTES)
                 .setId(updated.id)
                 .addTag(name)
+                .addTag("LibraryUpdate")
                 .setConstraints(updated.constraints)
                 .setNextScheduleTimeOverride(System.currentTimeMillis())
                 .build()
+            source.scenario = Scenario.PERIODIC
             work.updateWork(due).await()
+            try {
+                withTimeout(30_000) { while (source.seen.isEmpty()) delay(50) }
+                assertEquals(WorkInfo.State.RUNNING, active().state)
+                assertTrue(!LibraryUpdateJob.startNow(context, mangaIds = ids))
+                assertTrue(work.getWorkInfosForUniqueWork("LibraryUpdate-manual").await().none { !it.state.isFinished })
+            } finally {
+                source.finishPeriodic.complete(Unit)
+            }
             withTimeout(60_000) {
                 while (source.seen.isEmpty() || active().state != WorkInfo.State.ENQUEUED ||
                     active().nextScheduleTimeMillis < System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1)

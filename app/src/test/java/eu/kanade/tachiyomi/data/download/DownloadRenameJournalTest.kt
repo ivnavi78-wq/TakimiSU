@@ -78,6 +78,20 @@ class DownloadRenameJournalTest {
         assertFalse(directory.matchesArtifact(directory.directoryUri, directory.artifactName, directory.artifactUri, true, true))
     }
 
+    // KMK -->
+    @Test
+    fun `same URI cannot authorize a replaced archive or a legacy intent without metadata`() {
+        val stamped = entry.copy(archiveLength = 512, archiveModified = 1000)
+        val restored = Json.decodeFromString<DownloadRenameJournal.Entry>(Json.encodeToString(stamped))
+        assertTrue(restored.matchesArchive(512, 1000))
+        assertFalse(restored.matchesArchive(1024, 1000))
+        assertFalse(restored.matchesArchive(512, 1001))
+        assertFalse(entry.matchesArchive(512, 1000))
+        assertFalse(entry.copy(archiveLength = 0, archiveModified = 0).matchesArchive(0, 0))
+        assertFalse(stamped.copy(artifactIsDirectory = true).matchesArchive(512, 1000))
+    }
+    // KMK <--
+
     @Test
     fun `journal serialization preserves the observed artifact identity`() {
         val encoded = Json.encodeToString(listOf(entry))

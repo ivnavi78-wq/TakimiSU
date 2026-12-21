@@ -122,22 +122,28 @@ object SmartAheadDownloadPlanner {
     ): SmartAheadPlan {
         if (orderedChapters.isEmpty()) return SmartAheadPlan(emptyList(), emptyList())
 
-        // Legacy chapter IDs were recorded on enqueue, not successful download.
-        // They cannot establish ownership after cancellation, manual re-download or restore.
-        // Keep files until a verified completion/provenance ledger is implemented.
+        // A completed URI can later identify a manual replacement. Never delete based on its path alone.
         val toDelete = emptyList<Long>()
 
         // Берём хвост после последней прочитанной главы (или с начала, если ещё не читали)
         val lastReadIdx = orderedChapters.indexOfLast { it.isRead }
         val startIdx = (lastReadIdx + 1).coerceAtLeast(0)
-        val alternatives = orderedChapters.drop(startIdx).filterNot { it.isRead }
-        val grouped = LinkedHashMap<Any, SmartAheadChapterItem>()
-        for (chapter in alternatives) {
+        // KMK --> A different translation of an already read chapter must not consume the next slot.
+        if (startIdx >= orderedChapters.size) return SmartAheadPlan(emptyList(), toDelete)
+        fun identityOf(chapter: SmartAheadChapterItem): Any {
             val identity = ChapterIdentity.identify(chapter.chapterName, chapter.chapterNumber)
-            val key = when (identity.kind) {
+            return when (identity.kind) {
                 ChapterIdentity.Kind.UNKNOWN, ChapterIdentity.Kind.EXTRA -> chapter.chapterId
                 else -> identity
             }
+        }
+        val read = orderedChapters.asSequence().take(startIdx).filter { it.isRead }.map(::identityOf).toHashSet()
+        val grouped = LinkedHashMap<Any, SmartAheadChapterItem>()
+        for (index in startIdx until orderedChapters.size) {
+            val chapter = orderedChapters[index]
+            val key = identityOf(chapter)
+            if (key in read) continue
+            // KMK <--
             val existing = grouped[key]
             if (existing == null || (!existing.isDownloaded && chapter.isDownloaded)) {
                 grouped[key] = chapter

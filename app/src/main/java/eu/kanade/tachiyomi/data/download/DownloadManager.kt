@@ -199,6 +199,15 @@ class DownloadManager(
                     .map { provider.getMangaDirName(it.ogTitle) },
             )
 
+    // KMK --> Re-query a file's current revision. Directories use the existing inventory checks.
+    private fun DownloadRenameJournal.Entry.matchesRevision(file: UniFile): Boolean =
+        if (artifactIsDirectory) {
+            file.isDirectory && !file.isFile
+        } else {
+            file.isFile && !file.isDirectory && matchesArchive(file.length(), file.lastModified())
+        }
+    // KMK <--
+
     /**
      * Reader-only fallback for a committed rename intent. Never infer old
      * ownership from a similar filename, and never rename or delete here.
@@ -230,6 +239,9 @@ class DownloadManager(
             if (downloader.hasQueuedDownloads(owner.id)) return@withIOContext null
             val inventory = provider.inventoryForRename(owner, source) ?: return@withIOContext null
             val old = provider.findObservedRenameArtifact(inventory, entry) ?: return@withIOContext null
+            // KMK -->
+            if (!entry.matchesRevision(old)) return@withIOContext null
+            // KMK <--
             currentCoroutineContext().ensureActive()
             if (renameJournal.forManga(manga.id)?.contains(entry) != true) return@withIOContext null
             old
@@ -768,9 +780,14 @@ class DownloadManager(
                 currentCoroutineContext().ensureActive()
                 val entry = existing[previous.id]
                 if (entry != null) {
-                    if (!entry.matchesOwner(manga) || !entry.matchesPrevious(previous) || !entry.matchesNext(next)) {
+                    // KMK -->
+                    val observed = provider.findObservedRenameArtifact(inventory, entry)
+                    if (!entry.matchesOwner(manga) || !entry.matchesPrevious(previous) || !entry.matchesNext(next) ||
+                        observed == null || !entry.matchesRevision(observed)
+                    ) {
                         blocked += previous.id
                     }
+                    // KMK <--
                     continue
                 }
                 val oldNames = names(previous).toSet()
@@ -814,6 +831,15 @@ class DownloadManager(
                     continue
                 }
                 if (artifactName in nextNames) continue
+                // KMK --> Keep the current chapter name if this provider does not expose a revision.
+                val isDirectory = artifact.isDirectory
+                val length = if (isDirectory) null else artifact.length()
+                val modified = if (isDirectory) null else artifact.lastModified()
+                if (!isDirectory && ((length ?: 0L) <= 0L || (modified ?: 0L) <= 0L)) {
+                    blocked += previous.id
+                    continue
+                }
+                // KMK <--
                 additions += DownloadRenameJournal.Entry(
                     mangaId = manga.id,
                     sourceId = manga.source,
@@ -828,7 +854,11 @@ class DownloadManager(
                     directoryUri = directory.uri.toString(),
                     artifactUri = artifact.uri.toString(),
                     artifactName = artifactName,
-                    artifactIsDirectory = artifact.isDirectory,
+                    // KMK -->
+                    artifactIsDirectory = isDirectory,
+                    archiveLength = length,
+                    archiveModified = modified,
+                    // KMK <--
                 )
             }
             if (additions.isNotEmpty()) {
@@ -942,15 +972,18 @@ class DownloadManager(
             // Some SAF providers preserve document identity across renames.
             // Do not infer completion from a matching filename alone.
             val target = candidates.singleOrNull { it.name == newName && it.uri.toString() == entry.artifactUri }
-            return@withIOContext target != null &&
-                target.isDirectory == entry.artifactIsDirectory &&
-                (target.isDirectory || target.isFile)
+            // KMK -->
+            return@withIOContext target != null && entry.matchesRevision(target)
+            // KMK <--
         }
         val old = oldMatches.singleOrNull() ?: return@withIOContext false
         val oldName = old.name ?: return@withIOContext false
         if (provider.findObservedRenameArtifact(DownloadProvider.RenameInventory(dir, candidates), entry)?.uri != old.uri) {
             return@withIOContext false
         }
+        // KMK -->
+        if (!entry.matchesRevision(old)) return@withIOContext false
+        // KMK <--
         if (oldName == newName) return@withIOContext true
         val otherNames = (before.asSequence() + chapters.asSequence())
             .filter { it.id != previous.id }
@@ -976,21 +1009,28 @@ class DownloadManager(
         ) {
             return@withIOContext false
         }
-        val latestSiblings = dir.listFiles()?.filter { it.uri != old.uri }
-            ?.map { it.name ?: return@withIOContext false } ?: return@withIOContext false
-        if (!MigrationDownloadCleanupPolicy.canRename(oldName, newName, otherNames, latestSiblings) || !idle()) {
+        // KMK --> Refresh the provider listing after the last DB reads. Never move a stale handle.
+        val latestFiles = dir.listFiles()?.toList() ?: return@withIOContext false
+        val observed = provider.findObservedRenameArtifact(DownloadProvider.RenameInventory(dir, latestFiles), entry)
+            ?: return@withIOContext false
+        val latestSiblings = latestFiles.filter { it.uri != observed.uri }.map { it.name ?: return@withIOContext false }
+        if (!MigrationDownloadCleanupPolicy.canRename(oldName, newName, otherNames, latestSiblings) ||
+            !entry.matchesRevision(observed) || !idle()
+        ) {
             return@withIOContext false
         }
         currentCoroutineContext().ensureActive()
         SmartAheadDownloadPlanner.unmarkAutoDownloaded(listOf(previous.id))
-        if (!old.renameTo(newName)) {
+        if (!observed.renameTo(newName)) {
+            // KMK <--
             cache.invalidateCache()
             return@withIOContext false
         }
         val finalized = dir.findFile(newName)
         if (finalized == null || finalized.name != newName ||
-            finalized.isDirectory != entry.artifactIsDirectory ||
-            (!finalized.isDirectory && !finalized.isFile) || dir.findFile(oldName) != null
+            // KMK -->
+            !entry.matchesRevision(finalized) || dir.findFile(oldName) != null
+            // KMK <--
         ) {
             cache.invalidateCache()
             return@withIOContext false

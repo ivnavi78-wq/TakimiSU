@@ -85,16 +85,11 @@ internal suspend fun readingCalendar(sessions: List<HistoryUpdate>, now: Long, z
     }
 
     var currentStreak = 0
-    var cursor = when {
-        todayDay in activeDays -> todayDay
-        (todayDay - 1L) in activeDays -> todayDay - 1L
-        else -> -1L
-    }
-    if (cursor >= 0L) {
-        while (cursor in activeDays) {
-            currentStreak++
-            cursor--
-        }
+    // A valid positive timestamp can still belong to local day -1 west of UTC.
+    var cursor = if (todayDay in activeDays) todayDay else todayDay - 1L
+    while (cursor in activeDays) {
+        currentStreak++
+        cursor--
     }
 
     var longestStreak = 0

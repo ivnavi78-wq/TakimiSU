@@ -35,7 +35,17 @@ internal class DownloadRenameJournal(context: Context) {
         val artifactUri: String,
         val artifactName: String,
         val artifactIsDirectory: Boolean,
+        // KMK --> A persisted URI can point to a different archive after a user replacement.
+        val archiveLength: Long? = null,
+        val archiveModified: Long? = null,
+        // KMK <--
     ) {
+        // KMK --> A legacy intent without archive evidence cannot authorize a file move.
+        fun matchesArchive(length: Long, modified: Long): Boolean =
+            !artifactIsDirectory && length > 0L && modified > 0L &&
+                length == archiveLength && modified == archiveModified
+        // KMK <--
+
         fun matchesOwner(manga: Manga): Boolean =
             manga.id == mangaId && manga.source == sourceId && manga.url == mangaUrl && manga.ogTitle == mangaTitle
 

@@ -186,6 +186,28 @@ object TakimiV21Coordinator {
         Injekt.get<SetMangaCategories>().await(mangaId, categoryIds)
     }
 
+    // KMK --> Serialize a confirmed selection with the last lock check of the bulk sorter.
+    private val categoryWriteMutex = Mutex()
+
+    internal suspend fun applyManualCategorySelection(
+        manga: Manga,
+        include: List<Long>,
+        exclude: List<Long>? = null,
+    ): Boolean = categoryWriteMutex.withLock {
+        val current = Injekt.get<GetCategories>().await(manga.id).map { it.id }.filter { it > 0L }.toSet()
+        val selected = if (exclude == null) include else ((current - exclude.toSet()) + include).toList()
+        val saved = Injekt.get<SetMangaCategories>().awaitIfUnchanged(
+            manga.id,
+            manga.source,
+            manga.url,
+            current,
+            selected,
+        )
+        if (saved) onManualCategoryChange(manga.id, selected)
+        saved
+    }
+    // KMK <--
+
     fun onManualCategoryChange(
         mangaId: Long,
         newCategoryIds: List<Long>,
@@ -256,10 +278,16 @@ object TakimiV21Coordinator {
 
         var moved = 0
         val candidateById = candidates.associateBy { it.mangaId }
+        // KMK -->
+        val originalUrls = library.associate { it.manga.id to it.manga.url }
+        // KMK <--
         val getManga = Injekt.get<GetManga>()
         for (plan in plans) {
             val original = candidateById[plan.mangaId] ?: continue
             val current = getManga.await(plan.mangaId) ?: continue
+            // KMK -->
+            if (current.source != original.sourceId || current.url != originalUrls[current.id]) continue
+            // KMK <--
             if (!current.favorite || TakimiMetadataStore.isPinned(plan.mangaId)) continue
             if (TakimiLibraryAudit.isFrozen(plan.mangaId)) continue
             if (respectManualLocks && plan.mangaId in TakimiCategoryRuleEngine.manualLockedIds.value) continue
@@ -284,16 +312,20 @@ object TakimiV21Coordinator {
                 frozenMangaIds = TakimiLibraryAudit.frozenByMangaId.value.keys,
                 respectManualLocks = respectManualLocks,
             ).firstOrNull() ?: continue
-            if (setMangaCategories.awaitIfUnchanged(
+            // KMK -->
+            categoryWriteMutex.withLock {
+                if (respectManualLocks && current.id in TakimiCategoryRuleEngine.manualLockedIds.value) return@withLock
+                if (TakimiLibraryAudit.isFrozen(current.id) || TakimiMetadataStore.isPinned(current.id)) return@withLock
+                val saved = setMangaCategories.awaitIfUnchanged(
                     current.id,
                     current.source,
                     current.url,
                     currentCategories,
                     freshPlan.targetCategoryIds,
                 )
-            ) {
-                moved++
+                if (saved) moved++
             }
+            // KMK <--
         }
         moved to library.size
     }
@@ -931,6 +963,9 @@ object TakimiV21Coordinator {
             destinationFavoriteBefore = keepManga.favorite,
             destinationDateAddedBefore = keepManga.dateAdded,
             destinationDateAddedAfter = mergedDateAdded ?: keepManga.dateAdded,
+            // KMK -->
+            originalRevision = dropManga.version,
+            // KMK <--
         )
         if (!journal.begin(checkpoint)) return@withIOContext false
         fun advance(stage: mihon.domain.migration.usecases.TakimiMigrationJournal.Stage): Boolean {
@@ -1098,7 +1133,7 @@ object TakimiV21Coordinator {
                 val liveKeep = checkNotNull(getManga.awaitStrict(keepMangaId))
                 val liveDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
                 check(
-                    liveKeep.migrationLibraryStamp() == keepManga.migrationLibraryStamp() &&
+                    liveKeep.migrationLibraryStamp(stagingDestination = true) == keepManga.migrationLibraryStamp(stagingDestination = true) &&
                         liveDrop.migrationLibraryStamp() == dropManga.migrationLibraryStamp() &&
                         liveKeep.notes == keepManga.notes && liveDrop.notes == dropManga.notes,
                 )
@@ -1190,14 +1225,20 @@ object TakimiV21Coordinator {
                 // KMK -->
                 check(metadataUnchanged())
                 check(mangaRepository.updateAll(listOf(MangaUpdate(id = dropMangaId, favorite = false, dateAdded = 0))))
-                check(getManga.awaitStrict(dropMangaId)?.favorite == false && getManga.awaitStrict(keepMangaId)?.migrationLibraryStamp() == savedKeep)
+                val removedDrop = checkNotNull(getManga.awaitStrict(dropMangaId))
+                check(!removedDrop.favorite && removedDrop.dateAdded == 0L && removedDrop.version == dropManga.version + 1L)
+                check(removedDrop.source == dropManga.source && removedDrop.url == dropManga.url)
+                check(getManga.awaitStrict(keepMangaId)?.migrationLibraryStamp() == savedKeep)
+                check(metadataUnchanged())
+                // A failed final journal write must roll back the SQL removal.
+                check(advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.ORIGINAL_REMOVED))
+                currentCoroutineContext().ensureActive()
                 check(metadataUnchanged())
                 // KMK <--
             }
         }
         if (removed.isFailure) return@withIOContext false
 
-        if (!advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.ORIGINAL_REMOVED)) return@withIOContext false
         if (!journal.finish(checkpoint)) return@withIOContext false
         runBridgeCatching { reconcileBridgeForPrimary(keepMangaId) }
 

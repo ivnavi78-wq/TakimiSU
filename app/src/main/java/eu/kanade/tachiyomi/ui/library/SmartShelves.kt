@@ -180,8 +180,9 @@ private fun matchesSmartShelf(
     val manga = lm.manga
     val unread = lm.unreadCount
     val total = lm.totalChapters
-    val readCount = (total - unread).coerceAtLeast(0L)
-    val started = lm.hasStarted || readCount > 0L
+    // KMK --> A bookmark filter can hide unread chapters without a single page being read.
+    val started = lm.hasStarted
+    // KMK <--
 
     if (rule.minUnread != null && unread < rule.minUnread) return false
     if (rule.maxUnread != null && unread > rule.maxUnread) return false

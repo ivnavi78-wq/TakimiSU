@@ -1052,15 +1052,12 @@ class MangaScreenModel(
     }
 
     fun moveMangaToCategoriesAndAddToLibrary(manga: Manga, categories: List<Long>) {
-        if (manga.favorite) {
-            eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onManualCategoryChange(manga.id, categories)
-        }
-        moveMangaToCategory(categories)
-        if (manga.favorite) return
-
+        // KMK -->
         screenModelScope.launchIO {
-            updateManga.awaitUpdateFavorite(manga.id, true)
+            if (!manga.favorite && !updateManga.awaitUpdateFavorite(manga.id, true)) return@launchIO
+            eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.applyManualCategorySelection(manga, categories)
         }
+        // KMK <--
     }
 
     /**
@@ -2084,14 +2081,32 @@ class MangaScreenModel(
 
     fun ignoreRadarManga() {
         val current = successState ?: return
-        SourceRadar.ignoreManga(current.manga.id)
-        dismissRadarMatch()
+        screenModelScope.launchIO {
+            if (!SourceRadar.ignoreManga(current.manga.id)) {
+                snackbarHostState.showSnackbar(context.stringResource(KMR.strings.takimi_radar_exclusion_failed))
+            } else if (successState?.manga?.id == current.manga.id) {
+                dismissRadarMatch()
+            }
+        }
     }
     // KMK <--
 
     fun ignoreRadarSource(sourceId: Long) {
         val current = successState ?: return
-        SourceRadar.ignoreSource(sourceId)
+        // KMK -->
+        screenModelScope.launchIO {
+            if (!SourceRadar.ignoreSource(sourceId)) {
+                snackbarHostState.showSnackbar(context.stringResource(KMR.strings.takimi_radar_exclusion_failed))
+                return@launchIO
+            }
+            if (successState?.manga?.id == current.manga.id && successState?.radarMatch == current.radarMatch) {
+                selectNextRadarSource(current, sourceId)
+            }
+        }
+    }
+
+    private fun selectNextRadarSource(current: State.Success, sourceId: Long) {
+        // KMK <--
         val remaining = current.radarMatch?.alternatives?.filterNot { it.sourceId == sourceId }.orEmpty()
         val nextAlt = remaining.firstOrNull()
         val nextMatch = if (nextAlt != null && current.radarMatch != null) {

@@ -13,6 +13,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
@@ -66,7 +67,22 @@ private data class CachedPredictionWindow(
     val identity: String? = null,
     val zoneId: String? = null,
     val observedLastUpdateMs: Long? = null,
+    // KMK -->
+    val chapters: ReleaseChapterSnapshot? = null,
+    // KMK <--
 )
+
+// KMK --> Restore or filter changes may keep both the URL and lastUpdate unchanged.
+@Serializable
+internal data class ReleaseChapterSnapshot(
+    val total: Long,
+    val lastUpload: Long,
+    val lastFetch: Long,
+    val flags: Long,
+) {
+    constructor(row: LibraryManga) : this(row.totalChapters, row.latestUpload, row.chapterFetchedAt, row.chapterFlags)
+}
+// KMK <--
 
 @Serializable
 private data class ReleasePredictorCacheFile(
@@ -274,7 +290,10 @@ object TakimiReleasePredictor {
 
         val owners = ongoing.associateBy { it.manga.id }
         val cacheEntries = results.mapNotNull { pred ->
-            val manga = owners[pred.mangaId]?.manga ?: return@mapNotNull null
+            // KMK -->
+            val owner = owners[pred.mangaId] ?: return@mapNotNull null
+            val manga = owner.manga
+            // KMK <--
             val identity = releasePredictionIdentity(manga.source, manga.url) ?: return@mapNotNull null
             CachedPredictionWindow(
                 mangaId = pred.mangaId,
@@ -285,6 +304,9 @@ object TakimiReleasePredictor {
                 identity = identity,
                 zoneId = zoneId.id,
                 observedLastUpdateMs = manga.lastUpdate,
+                // KMK -->
+                chapters = ReleaseChapterSnapshot(owner),
+                // KMK <--
             )
         }
 
@@ -342,8 +364,11 @@ object TakimiReleasePredictor {
         nowMs: Long = System.currentTimeMillis(),
         sourceId: Long? = null,
         url: String? = null,
+        // KMK -->
+        current: LibraryManga? = null,
+        // KMK <--
     ): Boolean {
-        val entry = matchingWindow(mangaId, sourceId, url) ?: return false
+        val entry = matchingWindow(mangaId, sourceId, url, current) ?: return false
         if (nowMs - entry.computedAtMs !in 0..MAX_CACHE_AGE_MS) return false
         return entry.predictedNextMs <= nowMs + DAY_MS
     }
@@ -359,9 +384,12 @@ object TakimiReleasePredictor {
         nowMs: Long = System.currentTimeMillis(),
         sourceId: Long? = null,
         url: String? = null,
+        // KMK -->
+        current: LibraryManga? = null,
+        // KMK <--
     ): Boolean {
         if (!isOngoing) return false
-        val entry = matchingWindow(mangaId, sourceId, url) ?: return false
+        val entry = matchingWindow(mangaId, sourceId, url, current) ?: return false
         if (entry.observedLastUpdateMs != lastUpdateMs) return false
         if (nowMs - entry.computedAtMs !in 0..MAX_CACHE_AGE_MS) return false
         if (!entry.stableEnoughToDefer || !entry.medianCycleDays.isFinite() || entry.medianCycleDays < 2.0) return false
@@ -380,11 +408,20 @@ object TakimiReleasePredictor {
         return entry.predictedNextMs > maxOf(nowMs + SMART_WINDOW_LEAD_MS, todayEndMs - 1)
     }
 
-    private fun matchingWindow(mangaId: Long, sourceId: Long?, url: String?): CachedPredictionWindow? {
+    private fun matchingWindow(mangaId: Long, sourceId: Long?, url: String?, current: LibraryManga?): CachedPredictionWindow? {
         if (sourceId == null || url == null) return null
         val entry = cachedWindows[mangaId] ?: return null
         val identity = releasePredictionIdentity(sourceId, url) ?: return null
-        return entry.takeIf { it.identity == identity && it.zoneId == ZoneId.systemDefault().id }
+        // KMK --> A stale forecast must never remove a title from this run.
+        if (entry.identity != identity || entry.zoneId != ZoneId.systemDefault().id) return null
+        if (current != null && (entry.chapters != ReleaseChapterSnapshot(current) || entry.observedLastUpdateMs != current.manga.lastUpdate)) {
+            synchronized(lock) {
+                if (cachedWindows[mangaId] === entry) lastCacheUpdatedAtMs = 0L
+            }
+            return null
+        }
+        return entry
+        // KMK <--
     }
 
     private fun median(values: List<Double>): Double {

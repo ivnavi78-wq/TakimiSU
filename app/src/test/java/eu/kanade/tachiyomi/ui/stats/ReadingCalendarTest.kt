@@ -29,6 +29,17 @@ class ReadingCalendarTest {
     }
 
     @Test
+    fun localDateBeforeUtcEpoch() = runBlocking {
+        val session = HistoryUpdate(1, Date(60_000L), 30_000L, "early")
+        val localDay = LocalDate.of(1969, 12, 31)
+        for (now in listOf(120_000L, midnight(localDay.plusDays(1)))) {
+            val calendar = readingCalendar(listOf(session), now, zone)
+            check(calendar.currentStreak == 1 && calendar.longestStreak == 1)
+            check(calendar.durationByDate[localDay] == 30_000L && calendar.heatmap.count { it == 1 } == 1)
+        }
+    }
+
+    @Test
     fun periodBoundsAndRepeatReading() = runBlocking {
         val today = LocalDate.of(2026, 1, 7)
         val now = midnight(today) + 3600000L

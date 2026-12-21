@@ -42,6 +42,19 @@ class SmartAheadDownloadPlannerTest {
         assertEquals(listOf(2L), plan.chapterIdsToDownload)
     }
 
+    // KMK -->
+    @Test
+    fun `unread alternate after last read does not consume a slot or hide another season`() {
+        val queue = listOf(
+            chapter(1, 1.0, read = true, name = "Season 1 Chapter 1"),
+            chapter(2, 1.0, name = "Season 1 Chapter 1"),
+            chapter(3, 1.0, name = "Season 2 Chapter 1"),
+            chapter(4, 2.0, name = "Season 2 Chapter 2"),
+        )
+        assertEquals(listOf(3L, 4L), SmartAheadDownloadPlanner.buildPlanForManga(queue, 2).chapterIdsToDownload)
+    }
+    // KMK <--
+
     @Test
     fun `battery and wifi constraints fail closed`() {
         assertFalse(SmartAheadDownloadPlanner.canRunNow(false, 100))

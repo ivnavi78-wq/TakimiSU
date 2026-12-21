@@ -524,6 +524,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             nowMs = nowForSmartWindowMs,
                             sourceId = it.manga.source,
                             url = it.manga.url,
+                            // KMK -->
+                            current = it,
+                            // KMK <--
                         )
                 }
                 .map { it.manga.id }.toSet()
@@ -573,6 +576,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             nowMs = nowForSmartWindowMs,
                             sourceId = it.manga.source,
                             url = it.manga.url,
+                            // KMK -->
+                            current = it,
+                            // KMK <--
                         ) -> {
                         excludeFromQueue("smart_window")
                         false
