@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.r7a
 
 import android.content.ContextWrapper
 import android.net.Uri
+import android.os.Looper
 import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
@@ -35,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Test
+import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.CustomMangaRepositoryImpl
@@ -299,7 +301,35 @@ class RestoreContractsTest {
         repo.copyReadTimestamps(listOf(session.copy(chapterId = b.id)))
         check(scalar("SELECT time_read FROM history WHERE chapter_id = ${b.id}") == 0L)
         check(scalar("SELECT time_read FROM history WHERE chapter_id = ${a.id}") == 123L)
-        repo.resetHistoryByMangaIds(listOf(owner.id))
+        check(repo.resetHistory(emptyList()) && repo.resetHistoryByMangaIds(emptyList()))
+        val idA = scalar("SELECT _id FROM history WHERE chapter_id = ${a.id}")
+        val idB = scalar("SELECT _id FROM history WHERE chapter_id = ${b.id}")
+        check(repo.resetHistory(listOf(idB), userInitiated = false))
+        check(db.await { historyQueries.getChapterHistoryResetAt(listOf(owner.id)).executeAsList() }.isEmpty())
+        // An error after writing the cutoff must abort both tables.
+        execute(
+            "CREATE TRIGGER reject_test_reset BEFORE UPDATE OF last_read ON history " +
+                "WHEN NEW.chapter_id = ${a.id} AND NEW.last_read = 0 BEGIN SELECT RAISE(ABORT, 'reset test'); END",
+        )
+        try {
+            check(!repo.resetHistory(listOf(idA)))
+        } finally {
+            execute("DROP TRIGGER reject_test_reset")
+        }
+        check(repo.getReadingSessions(setOf(owner.id)).single() == session)
+        check(db.await { historyQueries.getChapterHistoryResetAt(listOf(owner.id)).executeAsList() }.isEmpty())
+        check(repo.resetHistory(listOf(idA, idA)))
+        val chapterReset = db.await { historyQueries.getChapterHistoryResetAt(listOf(owner.id)).executeAsOne() }
+        check(chapterReset.chapter_id == a.id && chapterReset.reset_at_millis > 0)
+        check(repo.resetHistoryByMangaIds(listOf(owner.id)))
+        val titleReset = db.await { historyQueries.getMangaHistoryResetAt(listOf(owner.id)).executeAsOne() }
+        check(titleReset.manga_id == owner.id && titleReset.reset_at_millis > 0)
+        val cutoffs = db.await {
+            historyQueries.getHistoryResetAtByChapterIds(listOf(a.id, b.id)).executeAsList()
+                .associate { it.chapter_id to requireNotNull(it.reset_at_millis) }
+        }
+        check(cutoffs.getValue(a.id) >= chapterReset.reset_at_millis)
+        check(cutoffs.getValue(b.id) >= titleReset.reset_at_millis)
         check(repo.getReadingSessions(setOf(owner.id)).isEmpty())
         check(scalar("SELECT count(*) FROM history WHERE chapter_id IN (${a.id},${b.id}) AND last_read > 0") == 0L)
         check(scalar("SELECT time_read FROM history WHERE chapter_id = ${a.id}") == 123L)
@@ -318,8 +348,32 @@ class RestoreContractsTest {
         cancelled.join()
         check(cancelled.isCancelled)
         check(scalar("SELECT last_read FROM history WHERE chapter_id = ${b.id}") == 0L)
-        repo.recordReadingSession(session.copy(sessionId = "new", readAt = Date(8000)))
-        check(repo.getReadingSessions(setOf(owner.id)).single().sessionId == "new")
+        val fresh = session.copy(sessionId = "new", readAt = Date(cutoffs.getValue(a.id) + 1))
+        repo.recordReadingSession(fresh)
+        check(repo.getReadingSessions(setOf(owner.id)).single() == fresh)
+        val initialGlobal = db.await { historyQueries.getGlobalHistoryResetAt().executeAsOne() }
+        // Roll back the whole scenario so other instrumentation methods keep their history.
+        val aborted = runCatching {
+            db.await(true) {
+                check(repo.deleteAllHistory())
+                check(repo.getAllReadingSessions().isEmpty())
+                val global = requireNotNull(historyQueries.getGlobalHistoryResetAt().executeAsOne())
+                check(global > 0)
+                check(
+                    historyQueries.getHistoryResetAtByChapterIds(listOf(a.id, b.id)).executeAsList().all {
+                        requireNotNull(it.reset_at_millis) >= global
+                    },
+                )
+                import(exported)
+                check(repo.getReadingSessions(setOf(owner.id)).single() == session)
+                check(repo.resetHistoryByMangaIds(listOf(owner.id)))
+                check(historyQueries.getGlobalHistoryResetAt().executeAsOne() == global)
+                error("roll back local cutoffs")
+            }
+        }.exceptionOrNull()
+        check(aborted?.message == "roll back local cutoffs")
+        check(repo.getReadingSessions(setOf(owner.id)).single() == fresh)
+        check(db.await { historyQueries.getGlobalHistoryResetAt().executeAsOne() } == initialGlobal)
     }
 
     private val editsRoot get() = File(context.cacheDir, "atomic-edit")
@@ -330,10 +384,10 @@ class RestoreContractsTest {
     )
 
     // The exact decoder and row selection used by the build 202 repository.
-    private fun legacyEdits(): Map<Long, CustomMangaInfo> {
+    private fun legacyEdits(root: File = editsRoot): Map<Long, CustomMangaInfo> {
         val rows = kotlinx.serialization.json.Json.decodeFromString(
             CustomMangaRepositoryImpl.MangaList.serializer(),
-            File(editsRoot, "edits.json").readText(),
+            File(root, "edits.json").readText(),
         )
         return rows.mangas.orEmpty().mapNotNull { row ->
             val owner = row.id ?: return@mapNotNull null
@@ -366,6 +420,7 @@ class RestoreContractsTest {
 
     @Test
     fun recoverDurableEdits() = runBlocking {
+        verifyJournalRecovery()
         replayBeforeCommit(existing = false)
         replayBeforeCommit(existing = true)
         val repo = edits()
@@ -426,11 +481,15 @@ class RestoreContractsTest {
         val restorer = MangaRestorer(setCustomMangaInfo = SetCustomMangaInfo(edits(live)))
         if (existing) {
             val original = BackupManga(source, row.url, "original", customTitle = "local", customModifiedAt = 100)
-            restorer.restore(original, emptyList())
+            db.await(true) {
+                restorer.restore(original, emptyList())
+                snapshotJournal(live, "committed")
+            }
         }
         val failure = runCatching {
             db.await(true) {
                 restorer.restore(row, emptyList())
+                snapshotJournal(live, "rolled-back-$existing")
                 val owner = title(row.url)
                 check(owner.ogTitle == row.title && chapters(owner).single().bookmark)
                 File(live, "edits.json").copyTo(File(snapshot, "edits.json"))
@@ -443,6 +502,43 @@ class RestoreContractsTest {
         val before = if (existing) CustomMangaInfo(id, "local", modifiedAtMillis = 100) else null
         check(edits(live).getRevisionStrict(id) == before)
         check(scalar("SELECT count(*) FROM chapters WHERE url='${row.chapters.single().url}'") == 0L)
+    }
+
+    private fun snapshotJournal(live: File, name: String) {
+        val snapshot = File(editsRoot, name).apply { check(mkdirs()) }
+        for (part in listOf("edits.json", "edits.json.restore")) {
+            File(live, part).copyTo(File(snapshot, part))
+        }
+    }
+
+    // These snapshots all refer to the same final SQL receipt. Recover before the next import.
+    private suspend fun verifyJournalRecovery() {
+        val database = Injekt.get<Database>()
+        for (name in listOf("committed", "rolled-back-true", "rolled-back-false")) {
+            val root = File(editsRoot, name)
+            val journal = File(root, "edits.json.restore")
+            val base = File(root, "edits.json")
+            val original = base.readBytes()
+            val evidence = journal.readBytes()
+            val owner = legacyEdits(root).keys.single()
+            val isolated = object : ContextWrapper(context) {
+                override fun getExternalFilesDir(type: String?): File = root
+            }
+            val foreign = CustomMangaRepositoryImpl(isolated) { "unrelated database" }
+            foreign.awaitReady()
+            check(foreign.highestReservedId() == null)
+            check(base.readBytes().contentEquals(original) && journal.readBytes().contentEquals(evidence))
+            val recovered = CustomMangaRepositoryImpl(isolated) {
+                check(Looper.myLooper() != Looper.getMainLooper())
+                database.editReceiptQueries.readReceipt().executeAsOne()
+            }
+            recovered.awaitReady()
+            val expected = if (name == "rolled-back-false") null else CustomMangaInfo(owner, "local", modifiedAtMillis = 100)
+            check(recovered.getRevisionStrict(owner) == expected && !journal.exists())
+            check(edits(root).getRevisionStrict(owner) == expected)
+            check(legacyEdits(root)[owner] == expected?.copy(modifiedAtMillis = 0))
+            if (name == "committed") check(base.readBytes().contentEquals(original))
+        }
     }
 
     // Runs in the next instrumentation process. A replay is explicit, not automatic recovery.
@@ -597,7 +693,8 @@ class RestoreContractsTest {
             val failure = runCatching {
                 db.await(true) {
                     import(next)
-                    check(read.getStrict(owner.id)?.title == "imported")
+                    check(read.get(owner.id)?.title == "local")
+                    check(runCatching { read.getRevisionStrict(owner.id) }.isFailure)
                     if (intervening) write.set(CustomMangaInfo(owner.id, "newer user edit"))
                     error("rollback fixture")
                 }

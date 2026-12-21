@@ -69,6 +69,29 @@ class UpgradeContractsTest {
         prepare("PRAGMA integrity_check").use { check(it.step() && it.getText(0) == "ok" && !it.step()) }
     }
 
+    private fun SQLiteConnection.verifyLocalHistoryResets() {
+        execSQL("PRAGMA foreign_keys=ON")
+        check(number("PRAGMA foreign_keys") == 1L)
+        check(number("SELECT count(*) FROM local_edit_receipt WHERE singleton=1 AND length(receipt)=32") == 1L)
+        check(number("SELECT count(*) FROM local_history_global_reset") == 0L)
+        check(number("SELECT count(*) FROM local_history_manga_reset") == 0L)
+        check(number("SELECT count(*) FROM local_history_chapter_reset") == 0L)
+        execSQL("BEGIN")
+        try {
+            execSQL("INSERT INTO local_history_global_reset VALUES(1,100)")
+            execSQL("INSERT INTO local_history_manga_reset VALUES(1,200)")
+            execSQL("INSERT INTO local_history_chapter_reset VALUES(1,300)")
+            execSQL("DELETE FROM chapters WHERE manga_id=1")
+            execSQL("DELETE FROM mangas WHERE _id=1")
+            check(number("SELECT count(*) FROM local_history_manga_reset") == 0L)
+            check(number("SELECT count(*) FROM local_history_chapter_reset") == 0L)
+            check(number("SELECT reset_at_millis FROM local_history_global_reset") == 100L)
+        } finally {
+            execSQL("ROLLBACK")
+        }
+        check(number("SELECT count(*) FROM local_history_global_reset") == 0L)
+    }
+
     @Test
     fun upgradeBothDrivers() {
         System.loadLibrary("sqlcipher")
@@ -112,6 +135,7 @@ class UpgradeContractsTest {
         factory().open(path).use {
             check(it.number("PRAGMA user_version") == Database.Schema.version)
             check(it.number("SELECT count(*) FROM mangas WHERE url='/m1' AND source=1") == 3L)
+            it.verifyLocalHistoryResets()
             it.verifyFixture()
             it.plan("SELECT * FROM mangas WHERE url='/m1' AND source=1", "idx_mangas_url_source")
             it.plan("SELECT * FROM chapters WHERE manga_id=$TITLES AND url='/c498'", "idx_chapters_manga_url")
