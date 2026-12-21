@@ -29,6 +29,39 @@ class ReaderModeChoiceTest {
     }
 
     @Test
+    fun `multiple fields and translated strip labels beat generic metadata`() {
+        for (label in listOf("Веб‑тун", "Веб_тун", "Веб  тун", "웹툰", "Long\u00a0Strip", "long — strip", "Длинная полоса", "Длинная лента")) {
+            assertTrue(automatic("Манга", label).automatic, label)
+            assertTrue(automatic(description = "Тип тайтла: Манга\r\nФормат чтения： $label").automatic, label)
+        }
+        assertTrue(automatic(description = "Type: Comic\nFormat: Long Strip").automatic)
+        assertTrue(automatic(description = "Тип тайтла — Манхва (Корея)").automatic)
+        assertTrue(automatic(description = "Тип: Манга | Формат: Вертикальная прокрутка").automatic)
+        assertTrue(automatic(description = "Type: Korean Manhwa").automatic)
+        assertTrue(automatic(description = "Тип произведения: Китайская маньхуа").automatic)
+        assertTrue(automatic("Манхва", description = "Тип: Манга").automatic)
+        assertFalse(automatic(description = "Тип: Манга", source = "Webtoons").automatic)
+        assertFalse(automatic(description = "x".repeat(1024) + "\nТип: Манхва").automatic)
+    }
+
+    @Test
+    fun `negative labels and incidental mentions do not select a strip`() {
+        for (value in listOf("не манхва", "not a webtoon", "non-manhua", "без вебтунов")) {
+            assertFalse(automatic(value).automatic, value)
+            assertFalse(automatic(description = "Тип: $value").automatic, value)
+        }
+        assertFalse(automatic(description = "Тип тайтла: не манхва", source = "Webtoons").automatic)
+        assertFalse(automatic(description = "Тип: Манга, происшествие на фестивале Webtoon").automatic)
+        assertFalse(automatic("Korean", "корейский язык", "Full Color").automatic)
+        for (source in listOf("NotWebtoon", "NotManhua", "Non-webtoon")) {
+            assertFalse(automatic(source = source).automatic, source)
+        }
+        for (source in listOf("WebtoonXYZ", "Webtoons (NO)", "ManhwaTop", "ReadManhua", "Toonily", "Manhwa Club", "MangaToon", "WebComics")) {
+            assertTrue(automatic(source = source).automatic, source)
+        }
+    }
+
+    @Test
     fun `explicit modes and disabled detection never inspect the source`() {
         for (mode in ReadingMode.entries.filterNot { it == ReadingMode.DEFAULT }) {
             assertEquals(ReaderModeChoice(mode), resolveReaderMode(mode, ReadingMode.LEFT_TO_RIGHT, true) { error("manual") })

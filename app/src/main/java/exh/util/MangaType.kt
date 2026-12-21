@@ -30,36 +30,56 @@ fun Manga.mangaType(sourceName: String? = Injekt.get<SourceManager>().get(source
 }
 
 // Only read labelled metadata lines. A title or synopsis mentioning another manhwa is not a format.
-private val typeField = Regex("""(?m)^\h*(?:тип(?:\h+произведения)?|формат|type|format)\h*[:：]\h*([^\r\n]{1,80})""", RegexOption.IGNORE_CASE)
-private val stripTag = Regex("""(?<![\p{L}\p{N}])(?:web[ _-]?toons?|веб[ -]?туны?|long[ _-]?strip|длинные страницы|вертикальная лента)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
-private val manhwaTag = Regex("""(?<![\p{L}\p{N}])(?:manhwa|manwha|манхва|만화)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
-private val manhuaTag = Regex("""(?<![\p{L}\p{N}])(?:manhua|мань?хуа)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+private val typeField = Regex(
+    """(?m)(?:^|[;|])\h*(?:(?:тип|формат)(?:\h+(?:произведения|тайтла|чтения))?|type|format)\h*[:：\p{Pd}]\h*([^\r\n;|]{1,80})""",
+    RegexOption.IGNORE_CASE,
+)
+private val labelSpacing = Regex("""[\h_\p{Pd}]+""")
+private val fieldSeparator = Regex("""[,/()\[\]]""")
+private fun label(pattern: String) = Regex("""(?<![\p{L}\p{N}])(?:$pattern)(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+private val stripTag = label("""web ?toons?|веб ?туны?|웹툰|long ?strip|длинные страницы|длинная (?:полоса|лента)|вертикальная (?:лента|прокрутка)""")
+private val manhwaTag = label("""(?:korean )?(?:manhwa|manwha)|(?:корейская )?манхва|만화""")
+private val manhuaTag = label("""(?:chinese )?manhua|(?:китайская )?мань?хуа""")
+private val mangaTag = label("""manga|манга""")
+private val comicTag = label("""comics?|комиксы?""")
+private val negation = label("""не|нет|без|no|not|non""")
 
 internal fun detectMangaType(tags: List<String>, description: String?, sourceName: String?): MangaType {
-    fun explicit(tag: String): MangaType? = when {
-        stripTag.containsMatchIn(tag) -> MangaType.TYPE_WEBTOON
-        manhwaTag.containsMatchIn(tag) -> MangaType.TYPE_MANHWA
-        manhuaTag.containsMatchIn(tag) -> MangaType.TYPE_MANHUA
-        else -> null
+    var fallback: MangaType? = null
+    fun explicit(raw: String, field: Boolean = false): MangaType? {
+        val value = labelSpacing.replace(raw, " ").trim()
+        val negative = negation.containsMatchIn(value)
+        // A description field must start with the format, not just mention it somewhere in a sentence.
+        fun matches(marker: Regex) = if (field && !negative) marker.matchesAt(value, 0) else marker.containsMatchIn(value)
+        val strip = when {
+            matches(stripTag) -> MangaType.TYPE_WEBTOON
+            matches(manhwaTag) -> MangaType.TYPE_MANHWA
+            matches(manhuaTag) -> MangaType.TYPE_MANHUA
+            else -> null
+        }
+        if (strip != null && !negative) return strip
+        if (strip != null || matches(mangaTag)) fallback = MangaType.TYPE_MANGA
+        if (fallback == null && matches(comicTag)) fallback = MangaType.TYPE_COMIC
+        return null
     }
-    tags.firstNotNullOfOrNull(::explicit)?.let { return it }
-    if (!description.isNullOrBlank()) {
-        typeField.find(description.take(1024))?.groupValues?.get(1)?.let { value ->
-            explicit(value)?.let { return it }
+    tags.firstNotNullOfOrNull { explicit(it) }?.let { return it }
+    // A generic type may be followed by a more specific format. Both outrank the source.
+    for (field in typeField.findAll(description.orEmpty().take(1024))) {
+        for (value in fieldSeparator.splitToSequence(field.groupValues[1])) {
+            explicit(value, field = true)?.let { return it }
         }
     }
+    fallback?.let { return it }
+    val name = labelSpacing.replace(sourceName ?: return MangaType.TYPE_MANGA, " ").trim()
+    if (negation.matchesAt(name, 0)) return MangaType.TYPE_MANGA
     return when {
-        tags.any { it.contains("manga", true) || it.contains("манга", true) } -> MangaType.TYPE_MANGA
-        tags.any { it.contains("comic", true) || it.contains("комикс", true) } -> MangaType.TYPE_COMIC
-        sourceName == null -> MangaType.TYPE_MANGA
-        isWebtoonSource(sourceName) || stripTag.containsMatchIn(sourceName) -> MangaType.TYPE_WEBTOON
-        isComicSource(sourceName) -> MangaType.TYPE_COMIC
-        isManhuaSource(sourceName) || manhuaTag.containsMatchIn(sourceName) -> MangaType.TYPE_MANHUA
-        isManhwaSource(sourceName) || manhwaTag.containsMatchIn(sourceName) -> MangaType.TYPE_MANHWA
+        isWebtoonSource(name) || stripTag.containsMatchIn(name) -> MangaType.TYPE_WEBTOON
+        isComicSource(name) -> MangaType.TYPE_COMIC
+        isManhuaSource(name) || manhuaTag.containsMatchIn(name) -> MangaType.TYPE_MANHUA
+        isManhwaSource(name) || manhwaTag.containsMatchIn(name) -> MangaType.TYPE_MANHWA
         else -> MangaType.TYPE_MANGA
     }
 }
-// KMK <--
 
 private fun isManhwaSource(sourceName: String): Boolean {
     return sourceName.contains("hiperdex", true) ||
@@ -73,11 +93,9 @@ private fun isManhwaSource(sourceName: String): Boolean {
         sourceName.contains("manhwatop", true) ||
         sourceName.contains("manhwa club", true) ||
         sourceName.contains("manytoon", true) ||
-        sourceName.contains("manwha", true) ||
         sourceName.contains("readmanhwa", true) ||
         sourceName.contains("skymanga", true) ||
-        sourceName.contains("toonily", true) ||
-        sourceName.contains("webtoonxyz", true)
+        sourceName.contains("toonily", true)
 }
 
 private fun isWebtoonSource(sourceName: String): Boolean {
@@ -86,9 +104,9 @@ private fun isWebtoonSource(sourceName: String): Boolean {
         // sourceName.contains("tapas", true) ||
         sourceName.contains("toomics", true) ||
         sourceName.contains("webcomics", true) ||
-        sourceName.contains("webtoons", true) ||
-        sourceName.contains("webtoon", true)
+        sourceName.contains("webtoonxyz", true)
 }
+// KMK <--
 
 private fun isComicSource(sourceName: String): Boolean {
     return sourceName.contains("8muses", true) ||
@@ -116,6 +134,7 @@ private fun isComicSource(sourceName: String): Boolean {
         sourceName.contains("xkcd", true)
 }
 
+// KMK -->
 private fun isManhuaSource(sourceName: String): Boolean {
     return sourceName.contains("1st kiss manhua", true) ||
         sourceName.contains("hero manhua", true) ||
@@ -124,9 +143,9 @@ private fun isManhuaSource(sourceName: String): Boolean {
         sourceName.contains("manhuas world", true) ||
         sourceName.contains("manhuas.net", true) ||
         sourceName.contains("readmanhua", true) ||
-        sourceName.contains("wuxiaworld", true) ||
-        sourceName.contains("manhua", true)
+        sourceName.contains("wuxiaworld", true)
 }
+// KMK <--
 
 enum class MangaType {
     TYPE_MANGA,
