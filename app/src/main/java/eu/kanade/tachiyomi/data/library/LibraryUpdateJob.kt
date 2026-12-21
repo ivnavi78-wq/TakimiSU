@@ -922,22 +922,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         }
 
                                                         if (newChapters.isNotEmpty()) {
-                                                            // TakimiSU v2.6.3 --> Reconcile Bridge & auto-restore BEFORE badge / auto-download / notifications
-                                                            val bridgeReadIds = runCatching {
-                                                                eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator.onMangaChaptersUpdatedReturningBridgeReadIds(
-                                                                    manga = manga,
-                                                                    addedChaptersCount = newChapters.size,
-                                                                )
-                                                            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptySet())
+                                                            // KMK --> Use the same confirmed releases for downloads, badges and notifications.
+                                                            val unreadNewChapters = eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
+                                                                .onMangaChaptersUpdated(manga, newChapters)
                                                             runCatching {
                                                                 eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor.invalidateManga(manga.id)
                                                             }
-                                                            val effectiveNewChapters = if (bridgeReadIds.isEmpty()) {
-                                                                newChapters
-                                                            } else {
-                                                                newChapters.map { ch -> if (ch.id in bridgeReadIds) ch.copy(read = true) else ch }
-                                                            }
-                                                            val unreadNewChapters = effectiveNewChapters.filter { !it.read }
+                                                            // KMK <--
                                                             val chaptersToDownload = if (unreadNewChapters.isNotEmpty()) {
                                                                 filterChaptersForDownload.await(manga, unreadNewChapters)
                                                             } else {

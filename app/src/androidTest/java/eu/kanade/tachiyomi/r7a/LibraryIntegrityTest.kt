@@ -317,7 +317,13 @@ class LibraryIntegrityTest {
         Injekt.get<CreateCategoryWithName>().await("Manual fixture")
         val manualId = categories.await().single { it.name == "Manual fixture" }.id
         check(target > 0 && target != manualId)
-        val row = BackupManga(12, "/shelf", "Series", favoriteModifiedAt = 100)
+        val row = BackupManga(
+            12,
+            "/shelf",
+            "Series",
+            chapters = listOf(BackupChapter("/release", "Chapter 6", chapterNumber = 6f)),
+            favoriteModifiedAt = 100,
+        )
         MangaRestorer(true).restore(row, emptyList())
         val owner = manga("/shelf")
         val id = owner.id
@@ -336,7 +342,8 @@ class LibraryIntegrityTest {
         check(!audit.finishFrozenRecord(changed))
         check(coordinator.applyPendingFreeze(current, true))
         check(categories.await(id).single().id == target)
-        coordinator.onMangaChaptersUpdated(owner, 1)
+        val releases = Injekt.get<GetChaptersByMangaId>().awaitStrict(id)
+        check(releases.size == 1 && coordinator.onMangaChaptersUpdated(owner, releases) == releases)
         check(!audit.isFrozen(id) && categories.await(id).single().id == manualId)
 
         set.awaitStrict(id, emptyList())
@@ -347,6 +354,39 @@ class LibraryIntegrityTest {
         }
         check(!coordinator.applyPendingFreeze(removed, true))
         check(!audit.isFrozen(id) && categories.await(id).none { it.id == target })
+        staleBridgeReleases()
+    }
+
+    private suspend fun staleBridgeReleases() {
+        val primary = BackupManga(
+            12,
+            "/bridge-primary",
+            "Primary",
+            chapters = listOf(
+                BackupChapter("/eight", "Chapter 8", chapterNumber = 8f),
+                BackupChapter("/nine", "Chapter 9", chapterNumber = 9f),
+            ),
+        )
+        val donor = BackupManga(
+            13,
+            "/bridge-donor",
+            "Donor",
+            chapters = listOf(BackupChapter("/translated", "Chapter 8", read = true, chapterNumber = 8f)),
+        )
+        MangaRestorer().restore(primary, emptyList())
+        MangaRestorer().restore(donor, emptyList())
+        val owner = manga(primary.url)
+        val translated = manga(donor.url, 13)
+        val chapters = Injekt.get<GetChaptersByMangaId>()
+        val stale = chapters.awaitStrict(owner.id)
+        check(stale.size == 2 && stale.none { it.read })
+        check(bridge.registerBridge(owner.id, translated.id, 13, "fixture", donor.url, 8.0))
+        bridge.onBridgeChapterRead(chapters.awaitStrict(translated.id).single())
+        // A concurrent reader reconciled the bridge after the remote fetch returned.
+        check(TakimiV21Coordinator.reconcileBridgeForPrimary(owner.id) == 1)
+        check(chapters.awaitStrict(owner.id).single { it.read }.url == "/eight")
+        val signals = TakimiV21Coordinator.onMangaChaptersUpdated(owner, stale)
+        check(signals.single().url == "/nine")
     }
 
     @Test

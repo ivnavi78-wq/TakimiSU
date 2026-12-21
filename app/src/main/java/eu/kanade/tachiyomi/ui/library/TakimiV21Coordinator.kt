@@ -53,6 +53,7 @@ import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.service.ChapterCoverage
 import tachiyomi.domain.chapter.service.ChapterIdentity
@@ -541,20 +542,33 @@ object TakimiV21Coordinator {
     }
     // KMK <--
 
-    suspend fun onMangaChaptersUpdated(manga: Manga, addedChaptersCount: Int) {
-        onMangaChaptersUpdatedReturningBridgeReadIds(manga, addedChaptersCount)
+    // KMK -->
+    internal suspend fun onMangaChaptersUpdated(manga: Manga, newChapters: List<Chapter>): List<Chapter> {
+        val id = manga.id
+        val link = TakimiChapterBridgeStore.getLinkForPrimary(id)
+        if (TakimiLibraryAudit.isFrozen(id)) {
+            // A failed category restore has its own recovery path. It must not skip the bridge.
+            runBridgeCatching {
+                val current = Injekt.get<GetChaptersByMangaId>().awaitStrict(id, applyFilter = false)
+                restoreFrozenAfterUpdate(manga, newChapters.size, current)
+            }
+        }
+        val unread = newChapters.filterNot { it.read }
+        if (link == null) return unread
+        return unreadAfterBridge(
+            id,
+            unread,
+            reconcile = {
+                if (TakimiChapterBridgeStore.getLinkForPrimary(id) == link) {
+                    reconcileBridgeReturningMarkedChapters(id)
+                } else {
+                    emptySet()
+                }
+            },
+            readBack = { Injekt.get<GetChaptersByMangaId>().awaitStrict(id, applyFilter = false) },
+        )
     }
-
-    suspend fun onMangaChaptersUpdatedReturningBridgeReadIds(
-        manga: Manga,
-        addedChaptersCount: Int,
-    ): Set<Long> {
-        val getChapters = Injekt.get<GetChaptersByMangaId>()
-        val chapters = getChapters.await(manga.id, applyFilter = false)
-
-        restoreFrozenAfterUpdate(manga, addedChaptersCount, chapters)
-        return reconcileBridgeReturningMarkedIds(manga.id, chapters)
-    }
+    // KMK <--
 
     /** Retry a previously interrupted thaw even if this fetch did not insert another chapter. */
     internal suspend fun retryFrozenRestoreAfterUpdate(manga: Manga) {
@@ -629,10 +643,17 @@ object TakimiV21Coordinator {
         preloadedChapters: List<tachiyomi.domain.chapter.model.Chapter>? = null,
     ): Int = reconcileBridgeReturningMarkedIds(primaryMangaId, preloadedChapters).size
 
+    // KMK -->
     suspend fun reconcileBridgeReturningMarkedIds(
         primaryMangaId: Long,
-        preloadedChapters: List<tachiyomi.domain.chapter.model.Chapter>? = null,
-    ): Set<Long> {
+        preloadedChapters: List<Chapter>? = null,
+    ): Set<Long> = reconcileBridgeReturningMarkedChapters(primaryMangaId, preloadedChapters).mapTo(mutableSetOf()) { it.id }
+
+    private suspend fun reconcileBridgeReturningMarkedChapters(
+        primaryMangaId: Long,
+        preloadedChapters: List<Chapter>? = null,
+    ): Set<Chapter> {
+        // KMK <--
         if (!TakimiChapterBridgeStore.isStorageAvailable()) return emptySet()
         var recoveringLink = TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) ?: return emptySet()
         val getManga = Injekt.get<GetManga>()
@@ -754,26 +775,28 @@ object TakimiV21Coordinator {
                 if (uniqueLiveManga(primaryManga) == null ||
                     getChapters.awaitStrict(primaryMangaId, applyFilter = false) != primary
                 ) {
-                    return@await emptySet<Long>()
+                    return@await emptySet<Chapter>()
                 }
                 for ((donor, expected) in donorSnapshots) {
                     if (uniqueLiveManga(donor) == null ||
                         getChapters.awaitStrict(donor.id, applyFilter = false) != expected
                     ) {
-                        return@await emptySet<Long>()
+                        return@await emptySet<Chapter>()
                     }
                 }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (!TakimiChapterBridgeStore.isStorageAvailable() ||
                     TakimiChapterBridgeStore.getLinkForPrimary(primaryMangaId) != link
                 ) {
-                    return@await emptySet<Long>()
+                    return@await emptySet<Chapter>()
                 }
                 Injekt.get<UpdateChapter>().awaitAllStrict(requested.map { ChapterUpdate(id = it, read = true) })
+                // KMK --> Preserve verified identities in case a subsequent read fails.
                 val confirmed = getChapters.awaitStrict(primaryMangaId, applyFilter = false)
-                    .filter { it.read && it.id in requested }.map { it.id }.toSet()
-                check(confirmed == requested) { "Bridge progress write was incomplete" }
+                    .filter { it.read && it.id in requested }.toSet()
+                check(confirmed.map { it.id }.toSet() == requested) { "Bridge progress write was incomplete" }
                 confirmed
+                // KMK <--
             }
         }
 
