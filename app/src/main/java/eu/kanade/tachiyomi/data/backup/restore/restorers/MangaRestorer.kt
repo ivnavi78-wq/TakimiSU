@@ -493,7 +493,11 @@ class MangaRestorer(
      */
     private suspend fun insertManga(manga: Manga): Long {
         return handler.awaitOneExecutable(true) {
+            // KMK --> Old custom overrides are keyed by the numeric row ID.
+            val highestId = mangasQueries.highestMangaId().executeAsOneOrNull() ?: 0L
             mangasQueries.insert(
+                newId = Math.addExact(maxOf(highestId, setCustomMangaInfo.highestReservedId()), 1L),
+                // KMK <--
                 source = manga.source,
                 url = manga.url,
                 // SY -->

@@ -110,9 +110,14 @@ class HistoryRepositoryImpl(
     override suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>) {
         if (historyUpdates.isEmpty()) return
         handler.await(true) {
+            // KMK --> A cancelled migration must roll back the whole batch.
+            val context = currentCoroutineContext()
             historyUpdates.forEach { update ->
+                context.ensureActive()
                 historyQueries.copyReadTimestamp(update.chapterId, update.readAt)
             }
+            context.ensureActive()
+            // KMK <--
         }
     }
 

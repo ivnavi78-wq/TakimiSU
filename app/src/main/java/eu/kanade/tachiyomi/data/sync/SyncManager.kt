@@ -34,10 +34,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import logcat.logcat
+import mihon.core.common.extensions.JsonObjectEmptyBytes
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.GetSyncChapterComparisonByMangaId
+import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.manga.MangaMapper.mapManga
 import tachiyomi.data.track.TrackMapper
 import tachiyomi.domain.category.interactor.GetCategories
@@ -123,7 +126,9 @@ class SyncManager(
         }
         // Take a short DB snapshot, never hold its transaction across network calls.
         // KMK -->
-        suspend fun readLocalState(expected: List<List<*>>? = null): List<List<*>> = handler.await(inTransaction = true) {
+        // Reuse the exported objects. Never hold a second copy of all chapters for the guard.
+        val chapterExports = mutableMapOf<Long, List<BackupChapter>>()
+        suspend fun readLocalState(expected: List<List<*>>? = null, verifyChapters: Boolean = false): List<List<*>> = handler.await(inTransaction = true) {
             val readers: List<() -> List<*>> = listOf(
                 {
                     if (syncOptions.libraryEntries) mangasQueries.getSyncMangaState(includeRead).executeAsList() else emptyList()
@@ -177,6 +182,7 @@ class SyncManager(
                     currentCoroutineContext().ensureActive()
                     check(read() == expected[index]) { "Local sync state changed; retry required" }
                 }
+                if (verifyChapters) requireChapterExports(chapterExports.keys, chapterExports)
                 emptyList()
             }
         }
@@ -188,10 +194,10 @@ class SyncManager(
             ids.associateWith { getCustomMangaInfo.getRevisionStrict(it) }
         val customIds = if (syncOptions.libraryEntries && syncOptions.customInfo) databaseManga.map { it.id } else emptyList()
         val localCustomState = readCustomState(customIds)
-        suspend fun requireUnchangedLocalState() {
+        suspend fun requireUnchangedLocalState(verifyChapters: Boolean = true) {
             requireCurrentSelection()
             currentCoroutineContext().ensureActive()
-            readLocalState(localState)
+            readLocalState(localState, verifyChapters)
             check(readCustomState(customIds) == localCustomState) { "Local custom metadata changed; retry required" }
             currentCoroutineContext().ensureActive()
             requireCurrentSelection()
@@ -219,6 +225,10 @@ class SyncManager(
         // KMK -->
         val localEntries = backupCreator.backupMangas(databaseManga, backupOptions)
         SyncSnapshotPolicy.requireUniqueManga(localEntries)
+        if (syncOptions.chapters && localEntries.isNotEmpty()) {
+            val ids = databaseManga.associate { (it.source to it.url) to it.id }
+            for (entry in localEntries) chapterExports[ids.getValue(entry.source to entry.url)] = entry.chapters
+        }
         val conflicts = localEntries.mapNotNull { entry ->
             val duplicates = SyncSnapshotPolicy.duplicateChapterRows(entry)
             if (duplicates > 0) (entry.source to entry.url) to duplicates else null
@@ -358,6 +368,12 @@ class SyncManager(
         } else {
             emptyMap()
         }
+        val mergedOwners = filteredFavorites.filter { it.mergedMangaReferences.isNotEmpty() }
+            .mapNotNull { applyLocalManga[it.source to it.url]?.singleOrNull()?.id }.toSet()
+        val metadataOwners = filteredFavorites.filter { it.flatMetadata != null }
+            .mapNotNull { applyLocalManga[it.source to it.url]?.singleOrNull()?.id }.toSet()
+        val excludedOwners = filteredFavorites.filter { it.excludedScanlators.isNotEmpty() }
+            .mapNotNull { applyLocalManga[it.source to it.url]?.singleOrNull()?.id }.toSet()
         // Read the same selected dependent rows in bounded batches and in each
         // individual restore transaction. Missing rows are explicit empty lists.
         suspend fun readDependentState(mangaIds: List<Long>): Map<Long, List<List<*>>> =
@@ -382,8 +398,29 @@ class SyncManager(
                 } else {
                     emptyMap()
                 }
+                // A non-library owner may be restored although it was absent from our upload.
+                val hidden = if (syncOptions.chapters) mangaIds.filterNot { it in chapterExports } else emptyList()
+                val chapters = if (hidden.isEmpty()) {
+                    emptyMap()
+                } else {
+                    chaptersQueries.getBackupChaptersByMangaIds(hidden).executeAsList().groupBy { it.manga_id }
+                }
+                val exclusions = mangaIds.filter { it in excludedOwners }.takeIf { it.isNotEmpty() }?.let {
+                    excluded_scanlatorsQueries.getBackupExcludedScanlatorsByMangaIds(it).executeAsList().groupBy { row -> row.manga_id }
+                }.orEmpty()
+                val merges = mangaIds.filter { it in mergedOwners }.takeIf { it.isNotEmpty() }?.let {
+                    mergedQueries.getBackupReferencesByMergeIds(it).executeAsList().groupBy { row -> row.merge_id }
+                }.orEmpty()
+                // Existing metadata is never overwritten. Only an absent owner can be created.
+                val metadata = mangaIds.filter { it in metadataOwners }.takeIf { it.isNotEmpty() }?.let {
+                    search_metadataQueries.getBackupMetadataByMangaIds(it).executeAsList().groupBy { row -> row.manga_id }
+                }.orEmpty()
                 mangaIds.associateWith { id ->
                     listOf(
+                        chapters[id].orEmpty(),
+                        exclusions[id].orEmpty(),
+                        merges[id].orEmpty(),
+                        metadata[id].orEmpty(),
                         history[id].orEmpty().sortedBy { it.chapter_id },
                         sessions[id].orEmpty().sortedBy { it.session_id },
                         tracks[id].orEmpty().sortedBy { it.sync_id },
@@ -391,11 +428,13 @@ class SyncManager(
                     )
                 }
             }
-        val guardDependentRows = syncOptions.history || syncOptions.tracking || syncOptions.categories
+        val hasHiddenChapters = syncOptions.chapters && existingRestoreIds.any { it !in chapterExports }
+        val guardDependentRows = syncOptions.history || syncOptions.tracking || syncOptions.categories || hasHiddenChapters ||
+            mergedOwners.isNotEmpty() || metadataOwners.isNotEmpty() || excludedOwners.isNotEmpty()
         val expectedDependentState = mutableMapOf<Long, List<List<*>>>()
         if (guardDependentRows) {
             // Stay well below the SQLite variable limit on older Android devices.
-            for (ids in existingRestoreIds.chunked(400)) {
+            for (ids in existingRestoreIds.chunked(if (hasHiddenChapters) 32 else 400)) {
                 currentCoroutineContext().ensureActive()
                 expectedDependentState.putAll(readDependentState(ids))
             }
@@ -426,16 +465,21 @@ class SyncManager(
             // KMK <--
         )
 
-        requireUnchangedLocalState()
+        // KMK --> The full export was checked after upload. Recheck each affected owner inside its write transaction.
+        requireUnchangedLocalState(verifyChapters = false)
+        // KMK <--
         val guardedMangaRestorer = MangaRestorer(isSync = true, beforeRestore = { incoming, actual ->
             currentCoroutineContext().ensureActive()
             requireCurrentSelection()
             val expected = SyncSnapshotPolicy.uniqueMatch(applyLocalManga[incoming.source to incoming.url])
             SyncApplyPolicy.requireUnchanged(expected, actual)
             // KMK -->
+            if (actual != null && actual.id in chapterExports) {
+                handler.await(true) { requireChapterExports(listOf(actual.id), chapterExports) }
+            }
             if (actual != null && guardDependentRows) {
                 check(readDependentState(listOf(actual.id)).getValue(actual.id) == expectedDependentState.getValue(actual.id)) {
-                    "Local history, tracking or category links changed during sync apply; retry required"
+                    "Local title details changed during sync apply; retry required"
                 }
             }
             // KMK <--
@@ -789,6 +833,35 @@ class SyncManager(
         }
     }
 }
+
+// KMK -->
+/** Compare every portable chapter field in exactly the order used by MangaBackupCreator. */
+internal suspend fun Database.requireChapterExports(owners: Collection<Long>, expected: Map<Long, List<BackupChapter>>) {
+    for (ids in owners.chunked(32)) {
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        var previousOwner: Long? = null
+        var index = 0
+        val rows = chaptersQueries.getBackupChaptersByMangaIds(ids) { _, owner, url, name, scanlator, read, bookmark, page, number, order, fetch, upload, modified, version, _, memo ->
+            if (previousOwner != owner) {
+                previousOwner = owner
+                index = 0
+            }
+            if (index % 256 == 0) context.ensureActive()
+            val copy = expected.getValue(owner).getOrNull(index++)
+            check(
+                copy != null && copy.url == url && copy.name == name && copy.scanlator == scanlator &&
+                    copy.read == read && copy.bookmark == bookmark && copy.lastPageRead == page &&
+                    copy.chapterNumber == number.toFloat() && copy.sourceOrder == order &&
+                    copy.dateFetch == fetch && copy.dateUpload == upload && copy.lastModifiedAt == modified &&
+                    copy.version == version &&
+                    copy.memo.contentEquals(if (memo.isEmpty()) JsonObjectEmptyBytes else MemoColumnAdapter.encode(memo)),
+            ) { "Local chapter changed during sync; retry required" }
+        }.executeAsList()
+        check(rows.size == ids.sumOf { expected.getValue(it).size }) { "Local chapter removed during sync; retry required" }
+    }
+}
+// KMK <--
 
 /** A missing or tied timestamp is insufficient evidence to remove a local favorite. */
 internal fun canApplyRemoteRemoval(localTimestamp: Long?, remoteTimestamp: Long?): Boolean =

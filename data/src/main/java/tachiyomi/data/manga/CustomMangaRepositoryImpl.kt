@@ -18,6 +18,12 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
     private var customMangaMap = fetchCustomData()
 
     // KMK -->
+    // SQLite may reuse a deleted INTEGER PRIMARY KEY. Keep even cleared revisions reserved.
+    @Volatile
+    private var reservedId = customMangaMap.keys.maxOrNull()?.coerceAtLeast(0L) ?: 0L
+
+    override fun highestReservedId(): Long = reservedId
+
     override fun get(mangaId: Long) = synchronized(lock) { customMangaMap[mangaId]?.takeIf { it.hasEdits } }
 
     override fun getStrict(mangaId: Long) = getRevisionStrict(mangaId)?.takeIf { it.hasEdits }
@@ -114,6 +120,7 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
 
     private fun persist(value: CustomMangaInfo) {
         require(value.modifiedAtMillis in 0..253402300799999L)
+        reservedId = maxOf(reservedId, value.id)
         val updated = customMangaMap.toMutableMap()
         if (!value.hasEdits && value.modifiedAtMillis == 0L) {
             updated.remove(value.id)

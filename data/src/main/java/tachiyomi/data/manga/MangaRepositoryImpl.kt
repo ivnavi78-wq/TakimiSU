@@ -11,12 +11,16 @@ import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
+import tachiyomi.domain.manga.repository.CustomMangaRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import java.time.LocalDate
 import java.time.ZoneId
 
 class MangaRepositoryImpl(
     private val handler: DatabaseHandler,
+    // KMK -->
+    private val customMangaRepository: CustomMangaRepository,
+    // KMK <--
 ) : MangaRepository {
 
     override suspend fun getMangaById(id: Long): Manga {
@@ -181,8 +185,13 @@ class MangaRepositoryImpl(
         // KMK <--
     ): List<Manga> {
         return handler.await(inTransaction = true) {
+            // KMK --> Query the highest row once per network batch. Existing titles keep their IDs.
+            var highestId = mangasQueries.highestMangaId().executeAsOneOrNull() ?: 0L
             manga.map {
+                val newId = Math.addExact(maxOf(highestId, customMangaRepository.highestReservedId()), 1L)
                 mangasQueries.insertNetworkManga(
+                    newId = newId,
+                    // KMK <--
                     source = it.source,
                     url = it.url,
                     // SY -->
@@ -217,6 +226,9 @@ class MangaRepositoryImpl(
                     mapper = MangaMapper::mapManga,
                 )
                     .executeAsOne()
+                    // KMK -->
+                    .also { saved -> highestId = maxOf(highestId, saved.id) }
+                // KMK <--
             }
         }
     }

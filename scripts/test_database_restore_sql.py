@@ -42,6 +42,52 @@ class RestoreSqlTest(unittest.TestCase):
             )
         self.db.commit()
 
+    def test_reserved_edit_ids_survive_cleanup_network_batch_and_restore(self):
+        self.db.executescript(schema("merged", "selectByMergeId"))
+        highest = query("mangas", "highestMangaId")
+        cached_edit_id = self.db.execute(highest).fetchone()[0]
+        self.db.execute("UPDATE mangas SET favorite=0 WHERE _id=?", (cached_edit_id,))
+        self.db.execute(query("mangas", "deleteNonLibraryManga").replace(":sourceIds", "(1)"), {"keepReadManga": 1})
+        self.assertEqual(self.db.execute(highest).fetchone(), (1,))
+        args = dict(source=999, url="/network", artist=None, author=None, description=None,
+                    genre=None, title="network", status=0, thumbnailUrl=None, favorite=0,
+                    lastUpdate=0, nextUpdate=0, initialized=1, viewerFlags=0, chapterFlags=0,
+                    coverLastModified=0, dateAdded=0, updateStrategy=0, calculateInterval=0,
+                    version=0, notes="", memo=b"{}")
+        section = (SQL / "mangas.sq").read_text(encoding="utf-8").split("insertNetworkManga {", 1)[1]
+        network_insert = section.split(";", 1)[0]
+        largest = self.db.execute(highest).fetchone()[0]
+        for url in ("/network", "/network", "/second"):
+            args.update(newId=max(cached_edit_id, largest)+1, url=url)
+            self.db.execute(network_insert, args)
+            largest = self.db.execute(highest).fetchone()[0]
+        self.assertEqual(self.db.execute("SELECT _id,url FROM mangas WHERE source=999 ORDER BY _id").fetchall(),
+                         [(3, "/network"), (4, "/second")])
+        self.db.execute(query("mangas", "deleteById"), {"id": largest})
+        cleared_edit_id = largest
+        args.update(newId=max(cleared_edit_id, self.db.execute(highest).fetchone()[0])+1, url="/restored")
+        self.db.execute(query("mangas", "insert"), args)
+        self.assertEqual(self.db.execute(query("mangas", "selectLastInsertedRowId")).fetchone(), (5,))
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_export_detects_unchanged_count_and_version_with_changed_chapter_payload(self):
+        self.db.execute("UPDATE chapters SET is_syncing=0")
+        self.db.execute("UPDATE mangas SET is_syncing=0")
+        export = query("chapters", "getBackupChaptersByMangaIds").replace(":mangaIds", "(1,2)")
+        def state():
+            return [self.db.execute(query("mangas", name), {"includeRead": 1}).fetchall()
+                    for name in ("getSyncMangaState", "getSyncChapterStructure")]
+        guards = state()
+        previous = self.db.execute(export).fetchall()
+        for change in ("name='new'", "scanlator='new'", "date_upload=900",
+                       "source_order=12", "memo=CAST('{\"note\":1}' AS BLOB)"):
+            self.db.execute("UPDATE chapters SET " + change + " WHERE _id=1")
+            self.assertEqual(state(), guards)
+            current = self.db.execute(export).fetchall()
+            self.assertNotEqual(previous[0], current[0])
+            self.assertEqual(previous[1], current[1])
+            previous = current
+
     def test_read_entries_use_one_owner_set_for_export_and_guards(self):
         self.db.execute("UPDATE mangas SET favorite=0")
         self.db.execute("UPDATE mangas SET favorite_modified_at=NULL WHERE _id=1")

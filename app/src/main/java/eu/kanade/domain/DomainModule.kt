@@ -120,7 +120,9 @@ class DomainModule : InjektModule {
         addFactory { HideCategory(get()) }
         // KMK <--
 
-        addSingletonFactory<MangaRepository> { MangaRepositoryImpl(get()) }
+        // KMK -->
+        addSingletonFactory<MangaRepository> { MangaRepositoryImpl(get(), get()) }
+        // KMK <--
         addFactory { GetDuplicateLibraryManga(get()) }
         addFactory { GetFavorites(get()) }
         addFactory { GetLibraryManga(get()) }

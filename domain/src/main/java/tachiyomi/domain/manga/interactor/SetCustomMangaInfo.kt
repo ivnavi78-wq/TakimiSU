@@ -10,6 +10,8 @@ class SetCustomMangaInfo(
     fun set(mangaInfo: CustomMangaInfo) = customMangaRepository.set(mangaInfo)
 
     // KMK -->
+    fun highestReservedId() = customMangaRepository.highestReservedId()
+
     fun getRevisionStrict(mangaId: Long) = customMangaRepository.getRevisionStrict(mangaId)
 
     fun restoreRevision(expected: CustomMangaInfo?, replacement: CustomMangaInfo) =

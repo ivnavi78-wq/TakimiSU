@@ -344,9 +344,15 @@ AND (
      SELECT DISTINCT manga_id FROM merged WHERE manga_id != merge_id
 );
 
+-- KMK -->
+-- Read inside the same writer transaction as insertion. Uses the rowid B-tree.
+highestMangaId:
+SELECT _id FROM mangas ORDER BY _id DESC LIMIT 1;
+
 insert:
-INSERT INTO mangas(source, url, artist, author, description, genre, title, status, thumbnail_url, favorite, last_update, next_update, initialized, viewer, chapter_flags, cover_last_modified, date_added, update_strategy, calculate_interval, last_modified_at, version, notes, memo)
-VALUES (:source, :url, :artist, :author, :description, :genre, :title, :status, :thumbnailUrl, :favorite, :lastUpdate, :nextUpdate, :initialized, :viewerFlags, :chapterFlags, :coverLastModified, :dateAdded, :updateStrategy, :calculateInterval, 0, :version, :notes, :memo);
+INSERT INTO mangas(_id, source, url, artist, author, description, genre, title, status, thumbnail_url, favorite, last_update, next_update, initialized, viewer, chapter_flags, cover_last_modified, date_added, update_strategy, calculate_interval, last_modified_at, version, notes, memo)
+VALUES (:newId, :source, :url, :artist, :author, :description, :genre, :title, :status, :thumbnailUrl, :favorite, :lastUpdate, :nextUpdate, :initialized, :viewerFlags, :chapterFlags, :coverLastModified, :dateAdded, :updateStrategy, :calculateInterval, 0, :version, :notes, :memo);
+-- KMK <--
 
 update:
 UPDATE mangas SET
@@ -386,11 +392,17 @@ SELECT last_insert_rowid();
 insertNetworkManga {
     -- Insert the manga if it doesn't exist already
     INSERT INTO mangas(
+        -- KMK -->
+        _id,
+        -- KMK <--
         source, url, artist, author, description, genre, title, status, thumbnail_url, favorite,
         last_update, next_update, initialized, viewer, chapter_flags, cover_last_modified, date_added,
         update_strategy, calculate_interval, last_modified_at, version, memo
     )
     SELECT
+        -- KMK -->
+        :newId,
+        -- KMK <--
         :source, :url, :artist, :author, :description, :genre, :title, :status, :thumbnailUrl, :favorite,
         :lastUpdate, :nextUpdate, :initialized, :viewerFlags, :chapterFlags, :coverLastModified, :dateAdded,
         :updateStrategy, :calculateInterval, 0, :version, :memo

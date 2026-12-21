@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.sync.applyRemoteRemoval
+import eu.kanade.tachiyomi.data.sync.requireChapterExports
 import exh.source.MERGED_SOURCE_ID
 import exh.source.TSUMINO_OLD_ID
 import exh.source.TSUMINO_SOURCE_ID
@@ -28,6 +29,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -40,6 +42,7 @@ import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaRepository
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -88,6 +91,7 @@ class RestoreContractsTest {
         check(local.bookmark && local.read && local.lastPageRead == 8L && local.version == 9L)
         check(local.dateUpload == 75L && "note" in local.memo)
         val before = title(url).version
+        checkChapterGuard(owner, local.id)
         execute("UPDATE chapters SET last_page_read = 12 WHERE _id = ${local.id}")
         check(chapters(owner).single().version == 10L && title(url).version == before + 1)
         row.chapters.single().version = 13
@@ -209,6 +213,29 @@ class RestoreContractsTest {
         }
     }
 
+    private suspend fun checkChapterGuard(owner: Manga, chapterId: Long) {
+        val exported = MangaBackupCreator()(listOf(owner), BackupOptions()).single()
+        val baseline = mapOf(owner.id to exported.chapters)
+        val fields = listOf(
+            "name = 'different'",
+            "scanlator = 'different'",
+            "date_upload = date_upload + 50",
+            "source_order = source_order + 1",
+            "memo = CAST('{}' AS BLOB)",
+        )
+        for (change in fields) {
+            val failure = runCatching {
+                db.await(true) {
+                    requireChapterExports(baseline.keys, baseline)
+                    driver.execute(null, "UPDATE chapters SET $change WHERE _id=$chapterId", 0).value
+                    requireChapterExports(baseline.keys, baseline)
+                }
+            }.exceptionOrNull()
+            check(failure?.message?.contains("Local chapter changed") == true)
+        }
+        db.await(true) { requireChapterExports(baseline.keys, baseline) }
+    }
+
     @Test
     fun concurrentFavoriteEvents() = runBlocking {
         val url = "/race"
@@ -272,6 +299,21 @@ class RestoreContractsTest {
         check(repo.getReadingSessions(setOf(owner.id)).isEmpty())
         check(scalar("SELECT count(*) FROM history WHERE chapter_id IN (${a.id},${b.id}) AND last_read > 0") == 0L)
         check(scalar("SELECT time_read FROM history WHERE chapter_id = ${a.id}") == 123L)
+        // Cancel while producing the second migration row. The first SQL write must roll back.
+        val cancelled = launch(Dispatchers.IO) {
+            val job = coroutineContext.job
+            repo.copyReadTimestamps(object : AbstractList<HistoryUpdate>() {
+                override val size = 2
+
+                override fun get(index: Int): HistoryUpdate {
+                    if (index == 1) job.cancel()
+                    return session.copy(chapterId = b.id, readAt = Date(6000L + index))
+                }
+            })
+        }
+        cancelled.join()
+        check(cancelled.isCancelled)
+        check(scalar("SELECT last_read FROM history WHERE chapter_id = ${b.id}") == 0L)
         repo.recordReadingSession(session.copy(sessionId = "new", readAt = Date(8000)))
         check(repo.getReadingSessions(setOf(owner.id)).single().sessionId == "new")
     }
@@ -332,6 +374,7 @@ class RestoreContractsTest {
         val removed = checkNotNull(edits().getRevisionStrict(1))
         check(!removed.hasEdits && removed.modifiedAtMillis > winner.modifiedAtMillis)
         check(legacyEdits().isEmpty())
+        check(edits().highestReservedId() == 1L)
         repo.set(CustomMangaInfo(1, null))
         check(edits().getRevisionStrict(1) == removed)
         repo.set(CustomMangaInfo(1, "recreated"))
@@ -340,15 +383,41 @@ class RestoreContractsTest {
         val file = File(editsRoot, "edits.json")
         file.writeText("""{"mangas":[{"id":1,"title":"old"}]}""")
         check(edits().getRevisionStrict(1) == CustomMangaInfo(1, "old"))
+        check(edits().highestReservedId() == 1L)
         file.writeText("""{"mangas":[{"id":1,"title":"a"},{"id":1,"title":"b"}]}""")
         check(runCatching { edits().getStrict(1) }.isFailure)
         val unknown = """{"mangas":[{"title":"takimisu.custom-revisions.v2","description":"[]"}]}"""
         file.writeText(unknown)
         check(runCatching { edits().set(winner) }.isFailure && file.readText() == unknown)
         checkMetadataRollback()
+        checkOwnerReservation()
         file.writeText("broken")
         val corrupt = edits()
         check(runCatching { corrupt.set(winner) }.isFailure && file.readText() == "broken")
+    }
+
+    private suspend fun checkOwnerReservation() {
+        val owners = Injekt.get<MangaRepository>()
+        val edits = Injekt.get<tachiyomi.domain.manga.interactor.SetCustomMangaInfo>()
+        val oldUrl = "/deleted-edit"
+        import(BackupManga(source, oldUrl, "base", customTitle = "private", customModifiedAt = 50L))
+        val old = title(oldUrl)
+        check(old.title == "private" && scalar("SELECT MAX(_id) FROM mangas") == old.id)
+        owners.deleteManga(old.id)
+        val row = Manga.create().copy(source = source, url = "/network-owner", ogTitle = "network")
+        val batch = owners.insertNetworkManga(listOf(row, row, row.copy(url = "/second-owner")))
+        val first = batch.first()
+        check(first.id > old.id && batch[1].id == first.id && batch[2].id > first.id)
+        check(edits.getRevisionStrict(first.id) == null)
+        val removed = batch[2]
+        edits.set(CustomMangaInfo(removed.id, "private"))
+        edits.set(CustomMangaInfo(removed.id, null))
+        owners.deleteManga(removed.id)
+        import(BackupManga(source, "/new-owner", "new"))
+        val fresh = title("/new-owner")
+        check(fresh.id > removed.id && fresh.title == "new")
+        val saved = MangaBackupCreator()(listOf(fresh), BackupOptions()).single()
+        check(saved.customTitle == null && !saved.customCleared && saved.customModifiedAt == 0L)
     }
 
     private suspend fun checkMetadataRollback() {
