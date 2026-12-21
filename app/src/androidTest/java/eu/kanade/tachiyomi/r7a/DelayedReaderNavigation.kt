@@ -33,6 +33,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerPageHolder
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonAdapter
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -184,9 +185,14 @@ internal class DelayedReaderNavigation {
                 "${holder.page.index}:${holder.diagnosticImageReady}:${holder.getGlobalVisibleRect(Rect())}"
             }
         }
+        val webtoon = state.viewer as? WebtoonViewer
+        val page = webtoon?.currentPage as? ReaderPage
+        val adapter = webtoon?.recycler?.adapter as? WebtoonAdapter
+        val position = if (page != null) adapter?.items?.indexOf(page) ?: -1 else -1
         observed = "focus=${activity.hasWindowFocus()} mode=${state.viewer?.javaClass?.simpleName} " +
             "chapter=${chapter?.chapter?.id}/$id loading=${state.isLoadingAdjacentChapter} dialog=${state.dialog?.javaClass?.simpleName} " +
-            "pages=${chapter?.pages?.map { it.status.javaClass.simpleName }} holders=$attached"
+            "pages=${chapter?.pages?.map { it.status.javaClass.simpleName }} holders=$attached " +
+            "webtoon=${adapter?.currentChapter?.chapter?.id}/${page?.chapter?.chapter?.id}:${page?.index} at $position"
         if (!activity.hasWindowFocus()) return false
         val current = chapter ?: return false
         if (current.chapter.id != id || state.isLoadingAdjacentChapter) return false
@@ -195,8 +201,10 @@ internal class DelayedReaderNavigation {
                 val holder = viewer.pager.getChildAt(it) as? PagerPageHolder
                 holder != null && holder.page.chapter === current && visibleImage(holder)
             }
-            is WebtoonViewer -> mode == ReadingMode.WEBTOON && (viewer.currentPage as? ReaderPage)?.chapter === current &&
-                !viewer.recycler.hasPendingAdapterUpdates() && visibleImage(viewer.recycler)
+            is WebtoonViewer ->
+                mode == ReadingMode.WEBTOON && page?.chapter === current && adapter?.currentChapter === current &&
+                    position >= 0 && !viewer.recycler.hasPendingAdapterUpdates() &&
+                    viewer.recycler.findViewHolderForAdapterPosition(position)?.itemView?.let(::visibleImage) == true
             else -> false
         }
     }

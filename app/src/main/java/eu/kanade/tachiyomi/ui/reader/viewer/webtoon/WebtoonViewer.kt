@@ -88,6 +88,9 @@ class WebtoonViewer(
      */
     /* [EXH] private */
     var currentPage: Any? = null
+    // KMK --> A toolbar jump can reach the viewer before the matching chapter list.
+    private var pendingPage: ReaderPage? = null
+    // KMK <--
     private var lastSoftStoppedTransition: ChapterTransition? = null
 
     private val threshold: Int =
@@ -109,7 +112,16 @@ class WebtoonViewer(
         recycler.adapter = adapter
         recycler.addOnScrollListener(
             object : RecyclerView.OnScrollListener() {
+                // KMK -->
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState == RecyclerView.SCROLL_STATE_DRAGGING) pendingPage = null
+                }
+
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    // An old layout must not turn a button jump into a swipe back to the previous chapter.
+                    if (recyclerView.hasPendingAdapterUpdates()) return
+                    if (dy == 0 && adapter.currentChapter !== activity.viewModel.state.value.currentChapter) return
+                    // KMK <--
                     val lastIndex = layoutManager.findLastEndVisibleItemPosition()
                     onScrolled(pos = lastIndex)
 
@@ -275,6 +287,9 @@ class WebtoonViewer(
     override fun destroy() {
         super.destroy()
         currentPage = null
+        // KMK -->
+        pendingPage = null
+        // KMK <--
         scope.cancel()
     }
 
@@ -322,29 +337,38 @@ class WebtoonViewer(
      */
     override fun setChapters(chapters: ViewerChapters) {
         val forceTransition = config.alwaysShowChapterTransition || currentPage is ChapterTransition
+        // KMK --> Move when publishing an explicit jump, before history IO finishes. Preserve a swipe's offset.
+        val chapter = chapters.currChapter
+        val jump = adapter.currentChapter !== chapter && (currentPage as? ReaderPage)?.chapter !== chapter &&
+            recycler.scrollState == RecyclerView.SCROLL_STATE_IDLE
         adapter.setChapters(chapters, forceTransition)
-
-        if (recycler.isGone) {
-            logcat { "Recycler first layout" }
-            val pages = chapters.currChapter.pages?.takeIf { it.isNotEmpty() } ?: return
-            moveToPage(pages[chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)])
-            recycler.isVisible = true
+        val pending = pendingPage
+        pendingPage = null
+        val pages = chapter.pages?.takeIf { it.isNotEmpty() } ?: return
+        when {
+            pending != null && pending.chapter === chapter && pending in pages -> moveToPage(pending)
+            recycler.isGone || jump -> moveToPage(pages[chapter.requestedPage.coerceIn(0, pages.lastIndex)])
         }
+        recycler.isVisible = true
+        // KMK <--
     }
 
     /**
      * Tells this viewer to move to the given [page].
      */
     override fun moveToPage(page: ReaderPage) {
+        // KMK --> Adjacent pages may already exist at different positions in the old adapter.
+        if (recycler.scrollState == RecyclerView.SCROLL_STATE_DRAGGING) return
         val position = adapter.items.indexOf(page)
-        if (position != -1) {
-            layoutManager.scrollToPositionWithOffset(position, 0)
-            if (layoutManager.findLastEndVisibleItemPosition() == -1) {
-                onScrolled(pos = position)
-            }
-        } else {
-            logcat { "Page $page not found in adapter" }
+        if (adapter.currentChapter !== page.chapter || position == -1) {
+            if (activity.viewModel.state.value.currentChapter === page.chapter) pendingPage = page
+            return
         }
+        pendingPage = null
+        layoutManager.scrollToPositionWithOffset(position, 0)
+        // RecyclerView may keep the same visible range and emit no scroll callback.
+        onScrolled(pos = position)
+        // KMK <--
     }
 
     // KMK -->

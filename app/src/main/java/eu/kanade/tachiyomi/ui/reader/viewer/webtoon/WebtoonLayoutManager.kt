@@ -4,6 +4,7 @@ package androidx.recyclerview.widget
 
 import android.content.Context
 import androidx.recyclerview.widget.RecyclerView.NO_POSITION
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.isWebtoonPageCandidate
 
 /**
  * Layout manager used by the webtoon viewer. Item prefetch is disabled because the extra layout
@@ -43,9 +44,11 @@ class WebtoonLayoutManager(context: Context, private val extraLayoutSpace: Int) 
             val child = getChildAt(i)!!
             val childStart = callback.getChildStart(child)
             val childEnd = callback.getChildEnd(child)
-            if (childEnd <= end || childStart < start) {
+            // KMK --> At offset zero a tall page covers the viewport. Its cached predecessor ends at start.
+            if (isWebtoonPageCandidate(childStart, childEnd, start, end)) {
                 return getPosition(child)
             }
+            // KMK <--
         }
         return NO_POSITION
     }
