@@ -130,6 +130,63 @@ jobs:
           name: r7a-parallel-sync-api-36-page-4096-${{ matrix.clients }}
           path: evidence
           retention-days: 14
+  large-library:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/build187-feedback' && contains(github.event.head_commit.message, '[library-scale]')
+    needs: assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 39
+    env:
+      R7A_IMAGE: system-images;android-37.0;google_apis_ps16k;x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: r7a-instrumentation
+          path: apks
+      - name: Boot isolated Android 17 for the large archive
+        run: |
+          mkdir -p evidence
+          bash scripts/r7a_start_emulator.sh
+      - name: Export and restore 450000 chapters on the device
+        run: |
+          set -euo pipefail
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 37
+          test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+          adb shell df -k /data | tee evidence/device-space.txt
+          adb install --no-incremental --no-streaming -g "$(find apks/debug -name '*x86_64*.apk' -print -quit)"
+          tests=$(find apks/androidTest -name '*x86_64*.apk' -print -quit)
+          if [[ -z "$tests" ]]; then tests=$(find apks/androidTest -name '*universal*.apk' -print -quit); fi
+          if [[ -z "$tests" ]]; then
+            mapfile -t all < <(find apks/androidTest -name '*.apk')
+            test "${#all[@]}" -eq 1
+            tests=${all[0]}
+          fi
+          adb install --no-incremental --no-streaming -g "$tests"
+          adb logcat -v raw -s R9-large:I > evidence/large-metrics.txt &
+          capture=$!
+          trap 'kill "$capture" || true' EXIT
+          timeout 1620 adb shell am instrument -w -r -e class eu.kanade.tachiyomi.r7a.LargeLibraryRestoreTest#restoreLargeLibrary app.takimisu.dev.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/large-archive.txt
+          grep -Eq '^OK \(1 test\)' evidence/large-archive.txt
+          adb logcat -d -v raw -s R9-large:I > evidence/large-final.txt
+          grep -F 'PASS titles=1805 chapters=450000 history=1805' evidence/large-final.txt
+          kill "$capture" || true
+          wait "$capture" || true
+          trap - EXIT
+          if ! grep -Fq 'PASS titles=1805 chapters=450000 history=1805' evidence/large-metrics.txt; then
+            grep -F 'PASS titles=1805 chapters=450000 history=1805' evidence/large-final.txt >> evidence/large-metrics.txt
+          fi
+      - name: Capture failure in the disposable archive fixture
+        if: failure()
+        run: adb logcat -d -t 500 > evidence/large-logcat.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r7a-large-archive-450000
+          path: evidence
+          retention-days: 14
+
   device:
     # Build the next test APK while the previous run finishes its long device checks.
     concurrency:
@@ -137,7 +194,7 @@ jobs:
       cancel-in-progress: false
     needs: assemble
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 48
     strategy:
       fail-fast: false
       matrix:
@@ -153,6 +210,7 @@ jobs:
             page: 16384
     env:
       R7A_IMAGE: ${{ matrix.image }}
+      SCALE_LIBRARY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[library-scale]') }}
       READER_RECHECK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[reader-recheck]') }}
     steps:
       - uses: actions/checkout@v4
@@ -230,7 +288,9 @@ jobs:
             if [[ "$suite" == *.PrivacyAndSyncTest || "$suite" == *.SyncExchangeTest ]]; then
               adb shell log -t R7A-check "r7a-start-$method"
             fi
-            if timeout 180 adb shell am instrument -w -r -e class "$suite#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt" &&
+            limit=180
+            if [[ "$method" == upgradeBothDrivers ]]; then limit=480; fi
+            if timeout "$limit" adb shell am instrument -w -r -e class "$suite#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt" &&
               grep -Eq '^OK \(1 test\)' "evidence/$method.txt"; then
               echo "$method PASS" | tee -a evidence/contracts.txt
             else
@@ -304,7 +364,7 @@ jobs:
           adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
           mode=2
           if [[ "${{ matrix.page }}" == 16384 ]]; then mode=0; fi
-          if timeout 660 adb shell am instrument -w -r -e fullQueue true -e concurrency "$mode" -e class eu.kanade.tachiyomi.r7a.LibraryWorkloadTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/full-library.txt &&
+          if timeout 1240 adb shell am instrument -w -r -e fullQueue true -e scaleLibrary "$SCALE_LIBRARY" -e concurrency "$mode" -e class eu.kanade.tachiyomi.r7a.LibraryWorkloadTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/full-library.txt &&
             grep -Eq '^OK \(1 test\)' evidence/full-library.txt; then
             echo "Full library passed"
           else
@@ -312,6 +372,9 @@ jobs:
             failed=1
           fi
           adb logcat -d -s R3-queue:I | grep 'full mode=' > evidence/full-metrics.txt || failed=1
+          if [[ "$SCALE_LIBRARY" == true ]]; then
+            grep -F "full mode=$mode scale verified=450000 corrected=1805 history=27323 sessions=27323" evidence/full-metrics.txt || failed=1
+          fi
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.r7a
 
+import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
 import androidx.sqlite.SQLiteConnection
@@ -31,6 +32,43 @@ class UpgradeContractsTest {
         check(it.step() && index in it.getText(3))
     }
 
+    private fun SQLiteConnection.seedChapters() {
+        // Integer differences telescope across all titles. Each owner gets at least one chapter.
+        val extra = CHAPTERS - TITLES
+        val denominator = TITLES * TITLES
+        val upperBound = 1 + (2 * extra + TITLES - 1) / TITLES
+        execSQL(
+            """
+            WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < $upperBound)
+            INSERT INTO chapters(_id,manga_id,url,last_modified_at)
+            SELECT (_id-1) + ($extra * (_id-1) * (_id-1) / $denominator) + n, _id, '/c'||n, 0
+            FROM mangas CROSS JOIN seq
+            WHERE n <= 1 + ($extra * _id * _id / $denominator)
+                         - ($extra * (_id-1) * (_id-1) / $denominator)
+            """.trimIndent(),
+        )
+    }
+
+    private fun SQLiteConnection.verifyFixture() {
+        check(number("SELECT count(*) FROM mangas") == TITLES)
+        check(number("SELECT count(*) FROM chapters") == CHAPTERS)
+        prepare("SELECT manga_id,count(*) FROM chapters GROUP BY manga_id ORDER BY manga_id").use {
+            var previous = 0L
+            for (id in 1L..TITLES) {
+                val end = id + (CHAPTERS - TITLES) * id * id / (TITLES * TITLES)
+                check(it.step() && it.getLong(0) == id && it.getLong(1) == end - previous)
+                previous = end
+            }
+            check(previous == CHAPTERS && !it.step())
+        }
+        check(number("SELECT count(*) FROM mangas WHERE url IS NOT ('/m'||(_id%900)) OR source IS NOT (_id%3)") == 0L)
+        val offset = "(manga_id-1) + (${CHAPTERS - TITLES} * (manga_id-1) * (manga_id-1) / ${TITLES * TITLES})"
+        check(number("SELECT count(*) FROM chapters WHERE url IS NOT ('/c'||(_id - ($offset)))") == 0L)
+        check(number("SELECT count(*) FROM chapters WHERE manga_id=$TITLES AND url='/c498'") == 1L)
+        prepare("PRAGMA foreign_key_check").use { check(!it.step()) }
+        prepare("PRAGMA integrity_check").use { check(it.step() && it.getText(0) == "ok" && !it.step()) }
+    }
+
     @Test
     fun upgradeBothDrivers() {
         System.loadLibrary("sqlcipher")
@@ -42,16 +80,20 @@ class UpgradeContractsTest {
         val name = "upgrade-$kind.db"
         val path = context.getDatabasePath(name).absolutePath
         context.deleteDatabase(name)
+        val seedStart = SystemClock.elapsedRealtime()
         val before = factory().open(path).use {
+            it.execSQL("PRAGMA foreign_keys=ON")
             it.execSQL("CREATE TABLE mangas(_id INTEGER PRIMARY KEY,url TEXT,source INTEGER,description TEXT,favorite INTEGER,last_modified_at INTEGER,version INTEGER,is_syncing INTEGER)")
-            it.execSQL("CREATE TABLE chapters(_id INTEGER PRIMARY KEY,manga_id INTEGER,url TEXT,last_modified_at INTEGER)")
+            it.execSQL("CREATE TABLE chapters(_id INTEGER PRIMARY KEY,manga_id INTEGER NOT NULL REFERENCES mangas(_id),url TEXT,last_modified_at INTEGER)")
             it.execSQL("CREATE INDEX mangas_url_index ON mangas(url)")
             it.execSQL("CREATE INDEX chapters_manga_id_index ON chapters(manga_id)")
-            it.execSQL("WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<1814) INSERT INTO mangas SELECT i,'/m'||(i%900),i%3,NULL,1,0,3,0 FROM seq")
-            it.execSQL("WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<32) INSERT INTO chapters(manga_id,url,last_modified_at) SELECT _id,'/c'||i,0 FROM mangas,seq")
+            it.execSQL("WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<$TITLES) INSERT INTO mangas SELECT i,'/m'||(i%900),i%3,NULL,1,0,3,0 FROM seq")
+            it.seedChapters()
             it.execSQL("PRAGMA user_version=50")
             it.usedPages()
         }
+        val seedMs = SystemClock.elapsedRealtime() - seedStart
+        val initialPss = Debug.getPss()
         val start = SystemClock.elapsedRealtime()
         val driver = AndroidxSqliteDriver(
             connectionFactory = DefaultAndroidxSqliteConnectionFactory(factory()),
@@ -65,12 +107,14 @@ class UpgradeContractsTest {
             driver.close()
         }
         val elapsed = SystemClock.elapsedRealtime() - start
+        val migratedPss = Debug.getPss()
+        val verifyStart = SystemClock.elapsedRealtime()
         factory().open(path).use {
             check(it.number("PRAGMA user_version") == Database.Schema.version)
             check(it.number("SELECT count(*) FROM mangas WHERE url='/m1' AND source=1") == 3L)
-            check(it.number("SELECT count(*) FROM chapters") == 1814L * 32)
+            it.verifyFixture()
             it.plan("SELECT * FROM mangas WHERE url='/m1' AND source=1", "idx_mangas_url_source")
-            it.plan("SELECT * FROM chapters WHERE manga_id=1 AND url='/c2'", "idx_chapters_manga_url")
+            it.plan("SELECT * FROM chapters WHERE manga_id=$TITLES AND url='/c498'", "idx_chapters_manga_url")
             it.execSQL("PRAGMA recursive_triggers=ON")
             it.execSQL("UPDATE mangas SET description=NULL WHERE _id=1")
             it.execSQL("UPDATE mangas SET is_syncing=1,description='remote' WHERE _id=1")
@@ -78,9 +122,20 @@ class UpgradeContractsTest {
             it.execSQL("UPDATE chapters SET url='/updated' WHERE _id=1")
             check(it.number("SELECT version FROM mangas WHERE _id=1") == 5L)
             check(it.number("SELECT last_modified_at FROM chapters WHERE _id=1") > 0)
-            Log.i("R1-upgrade", "$kind ms=$elapsed usedPages=$before->${it.usedPages()} pageSize=${it.number("PRAGMA page_size")}")
+            val verifyMs = SystemClock.elapsedRealtime() - verifyStart
+            Log.i(
+                "R1-upgrade",
+                "$kind ms=$elapsed usedPages=$before->${it.usedPages()} pageSize=${it.number("PRAGMA page_size")} " +
+                    "titles=$TITLES chapters=$CHAPTERS seedMs=$seedMs verifyMs=$verifyMs " +
+                    "processPssKiB=$initialPss->$migratedPss->${Debug.getPss()} integrity=ok foreignKeys=ok",
+            )
         }
         check(context.deleteDatabase(name))
+    }
+
+    private companion object {
+        const val TITLES = 1_805L
+        const val CHAPTERS = 450_000L
     }
 }
 // KMK <--

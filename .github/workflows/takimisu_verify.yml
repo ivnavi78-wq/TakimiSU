@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify repository opt-outs, extension updates, backup review, and the app regressions without publication.
+# Check consent, restore and archive changes before the next signed candidate.
 
 on:
   push:

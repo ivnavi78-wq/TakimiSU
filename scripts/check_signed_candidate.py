@@ -67,19 +67,22 @@ def privacy_snapshot():
 LIBRARY = f"/data/user/0/{PACKAGE}/databases/tachiyomi.db"
 SEED = """
 BEGIN IMMEDIATE;
-WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<1813)
+WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<1805)
 INSERT INTO mangas(_id,source,url,title,status,favorite,initialized,viewer,chapter_flags,
                    cover_last_modified,date_added,notes)
 SELECT 900000+n,798887,'/ci/'||n,'CI '||n,0,1,1,0,0,0,1700000000000,'baseline' FROM ids;
 INSERT INTO categories(_id,name,sort,flags,manga_order) VALUES(991,'Signed CI',1,0,'');
 INSERT INTO mangas_categories(manga_id,category_id)
-SELECT _id,991 FROM mangas WHERE _id BETWEEN 900001 AND 901813;
-WITH pages(n) AS (VALUES(1),(2),(3))
+SELECT _id,991 FROM mangas WHERE _id BETWEEN 900001 AND 901805;
+WITH RECURSIVE
+  titles AS (SELECT _id,url,_id-900000 AS t FROM mangas WHERE _id BETWEEN 900001 AND 901805),
+  lengths AS (SELECT _id,url,1+(448195*t*t)/(1805*1805)-(448195*(t-1)*(t-1))/(1805*1805) AS last FROM titles),
+  pages(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM pages WHERE n<500)
 INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,chapter_number,source_order,date_fetch,date_upload)
-SELECT _id*10+n,_id,url||'/'||n,'Chapter '||n,n=1,n=2,n*2,n,3-n,1700000000000,1700000000000
-FROM mangas CROSS JOIN pages WHERE _id BETWEEN 900001 AND 901813;
+SELECT _id*1000+n,_id,url||'/'||n,'Chapter '||n,n%3=1,n%11=2,n%25,n,last-n,1700000000000,1700000000000
+FROM lengths CROSS JOIN pages WHERE n<=last;
 INSERT INTO history(chapter_id,last_read,time_read)
-SELECT _id,1700000000000,37000 FROM chapters WHERE manga_id BETWEEN 900001 AND 901813 AND chapter_number=1;
+SELECT _id,1700000000000,37000 FROM chapters WHERE manga_id BETWEEN 900001 AND 901805 AND chapter_number=1;
 COMMIT;
 """
 VERIFY = """
@@ -90,12 +93,14 @@ SELECT count(*),count(distinct m._id),count(distinct c._id),count(distinct h._id
 FROM mangas m JOIN chapters c ON c.manga_id=m._id
 JOIN mangas_categories x ON x.manga_id=m._id JOIN categories k ON k._id=x.category_id
 LEFT JOIN history h ON h.chapter_id=c._id
-WHERE m._id BETWEEN 900001 AND 901813 AND m.favorite=1 AND m.source=798887
+WHERE m._id BETWEEN 900001 AND 901805 AND m.favorite=1 AND m.source=798887
   AND m.title='CI '||(m._id-900000) AND m.url='/ci/'||(m._id-900000)
-  AND k._id=991 AND k.name='Signed CI' AND c.chapter_number IN (1,2,3)
-  AND c._id=m._id*10+c.chapter_number AND c.url=m.url||'/'||CAST(c.chapter_number AS INTEGER)
-  AND c.read=(c.chapter_number=1) AND c.bookmark=(c.chapter_number=2)
-  AND c.last_page_read=c.chapter_number*2
+  AND k._id=991 AND k.name='Signed CI' AND c.chapter_number BETWEEN 1 AND 1+
+      (448195*(m._id-900000)*(m._id-900000))/(1805*1805)-
+      (448195*(m._id-900001)*(m._id-900001))/(1805*1805)
+  AND c._id=m._id*1000+c.chapter_number AND c.url=m.url||'/'||CAST(c.chapter_number AS INTEGER)
+  AND c.read=(c.chapter_number%3=1) AND c.bookmark=(c.chapter_number%11=2)
+  AND c.last_page_read=c.chapter_number%25
   AND ((c.chapter_number=1 AND h.last_read=1700000000000 AND h.time_read=37000)
     OR (c.chapter_number!=1 AND h._id IS NULL));
 """
@@ -107,6 +112,23 @@ def fixture_available():
     return shell(f"test -s {LIBRARY} && echo ready || echo unavailable") == "ready"
 
 
+def wait_for_emulator_uid(expected):
+    """A daemon restart can close the adb transport before its command returns."""
+    for attempt in range(4):
+        try:
+            adb("wait-for-device")
+            if shell("id", "-u") == expected:
+                return
+            adb("root" if expected == "0" else "unroot")
+        except subprocess.SubprocessError:
+            # Never retry a database write or installation, only the adbd transition.
+            pass
+        time.sleep(1 + attempt)
+    adb("wait-for-device")
+    if shell("id", "-u") != expected:
+        raise RuntimeError("Emulator adbd did not reach UID " + expected)
+
+
 def verify_library(result, stage, seed=False, mark=False):
     shell("am", "force-stop", PACKAGE)
     if seed:
@@ -115,15 +137,13 @@ def verify_library(result, stage, seed=False, mark=False):
         return
     # Only an emulator built for debugging can inspect a non-debuggable package.
     # Keep all install, launch and rollback steps under ordinary adb shell permissions.
-    adb("root")
     try:
-        adb("wait-for-device")
+        wait_for_emulator_uid("0")
         if seed:
             result["library"]["available"] = fixture_available()
         inspect_library(result, stage, seed, mark)
     finally:
-        adb("unroot")
-        adb("wait-for-device")
+        wait_for_emulator_uid("2000")
 
 
 def inspect_library(result, stage, seed, mark):
@@ -135,12 +155,13 @@ def inspect_library(result, stage, seed, mark):
     sql = "PRAGMA foreign_keys=ON;\n" + (SEED if seed else "") + VERIFY
     if mark:
         # Distinguish the restored snapshot from merely retaining the newer version's data.
-        sql += "UPDATE mangas SET notes='upgraded' WHERE _id BETWEEN 900001 AND 901813;\n" + VERIFY
+        sql += "UPDATE mangas SET notes='upgraded' WHERE _id BETWEEN 900001 AND 901805;\n" + VERIFY
     rows = shell("sqlite3 -batch -bail " + LIBRARY + " " + shlex.quote(sql)).splitlines()
-    baseline = ["ok", "5439|1813|5439|1813|baseline|baseline"]
-    updated = ["ok", "5439|1813|5439|1813|upgraded|upgraded"]
+    baseline = ["ok", "450000|1805|450000|1805|baseline|baseline"]
+    updated = ["ok", "450000|1805|450000|1805|upgraded|upgraded"]
     if rows != (baseline + updated if mark else baseline):
         raise RuntimeError("Library snapshot mismatch at " + stage)
+    result["library"].update(titles=1805, chapters=450000, history=1805)
     result["library"]["checked"].append(stage)
 
 

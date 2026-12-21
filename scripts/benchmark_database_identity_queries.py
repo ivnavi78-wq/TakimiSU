@@ -3,6 +3,74 @@ import sqlite3
 from test_database_restore_sql import ROOT, schema, query
 
 
+# KMK -->
+TITLES = 1805
+CHAPTERS = 450_000
+
+
+def cumulative(owner):
+    """Number of chapters through this one-based owner, using integer arithmetic."""
+    return owner + (CHAPTERS - TITLES) * owner * owner // (TITLES * TITLES)
+
+
+def chapter_rows():
+    for owner in range(1, TITLES + 1):
+        first = cumulative(owner - 1)
+        length = cumulative(owner) - first
+        for number in range(1, length + 1):
+            key = first + number
+            yield (key, owner, f"/chapter/{number}", f"Chapter {number}", f"team-{owner % 7}",
+                   key % 2, int(key % 11 == 0), key % 37, number, length - number,
+                   1700000000 + key, 1600000000 + key, key % 5, b'{"note":"fixture"}')
+
+
+def populate(db):
+    db.executemany(
+        """INSERT INTO mangas(_id,source,url,title,status,favorite,initialized,
+            viewer,chapter_flags,cover_last_modified,date_added)
+            VALUES (?,?,?,?,0,1,1,0,0,0,0)""",
+        ((i, i % 20, f"/manga/{i // 20}", f"Title {i}") for i in range(1, TITLES + 1)),
+    )
+    db.executemany(
+        """INSERT INTO chapters(_id,manga_id,url,name,scanlator,read,bookmark,last_page_read,
+            chapter_number,source_order,date_fetch,date_upload,version,memo)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", chapter_rows(),
+    )
+    db.commit()
+
+
+def create_tables(db):
+    db.executescript(schema("mangas", "getMangaById"))
+    db.executescript(schema("chapters", "getChapterById"))
+
+
+def prepare_source(db):
+    create_tables(db)
+    # Recreate the old identity index layout before populating the fixture.
+    db.executescript("""
+        DROP INDEX idx_mangas_url_source;
+        CREATE INDEX mangas_url_index ON mangas(url);
+        DROP INDEX idx_chapters_manga_url;
+        CREATE INDEX chapters_manga_id_index ON chapters(manga_id);
+    """)
+    populate(db)
+
+
+def migrate(db):
+    migration = ROOT / "data/src/main/sqldelight/tachiyomi/migrations/50.sqm"
+    db.executescript(migration.read_text(encoding="utf-8"))
+
+
+def check_distribution(db):
+    assert db.execute("SELECT count(*) FROM mangas").fetchone()[0] == TITLES
+    assert db.execute("SELECT count(*) FROM chapters").fetchone()[0] == CHAPTERS
+    actual = db.execute("SELECT manga_id,count(*),min(_id),max(_id) FROM chapters GROUP BY manga_id ORDER BY manga_id")
+    expected = [(i, cumulative(i) - cumulative(i - 1), cumulative(i - 1) + 1, cumulative(i))
+                for i in range(1, TITLES + 1)]
+    assert actual.fetchall() == expected
+# KMK <--
+
+
 def measure(db, sql, args):
     steps = 0
 
@@ -21,31 +89,12 @@ def measure(db, sql, args):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
     with sqlite3.connect(":memory:") as db:
         db.execute("PRAGMA foreign_keys = ON")
-        db.executescript(schema("mangas", "getMangaById"))
-        db.executescript(schema("chapters", "getChapterById"))
-        # Recreate the old identity index layout before populating the fixture.
-        db.executescript("""
-            DROP INDEX idx_mangas_url_source;
-            CREATE INDEX mangas_url_index ON mangas(url);
-            DROP INDEX idx_chapters_manga_url;
-            CREATE INDEX chapters_manga_id_index ON chapters(manga_id);
-        """)
-        db.executemany(
-            """INSERT INTO mangas(_id,source,url,title,status,favorite,initialized,
-                viewer,chapter_flags,cover_last_modified,date_added)
-                VALUES (?,?,?,'fixture',0,1,1,0,0,0,0)""",
-            ((i, i % 20, f"/manga/{i // 20}") for i in range(1, 2001)),
-        )
-        db.executemany(
-            """INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
-                chapter_number,source_order,date_fetch,date_upload)
-                VALUES (?,?,?,'fixture',?,0,0,1,1,0,0)""",
-            ((i, (i - 1) // 100 + 1, f"/chapter/{(i - 1) % 100}", i % 2)
-             for i in range(1, 200001)),
-        )
-        db.commit()
+        prepare_source(db)
+        check_distribution(db)
         db.execute("ANALYZE")
         cases = [
             ("manga", query("mangas", "countMangaByUrlAndSource"),
@@ -54,13 +103,12 @@ def main():
              {"chapterUrl": "/chapter/51", "mangaId": 1000}),
         ]
         baseline = [measure(db, sql, args) for _, sql, args in cases]
-        migration = ROOT / "data/src/main/sqldelight/tachiyomi/migrations/50.sqm"
         before_pages = db.execute("PRAGMA page_count").fetchone()[0] - db.execute("PRAGMA freelist_count").fetchone()[0]
-        db.executescript(migration.read_text(encoding="utf-8"))
+        migrate(db)
         db.execute("ANALYZE")
         after_pages = db.execute("PRAGMA page_count").fetchone()[0] - db.execute("PRAGMA freelist_count").fetchone()[0]
         print(f"Used database pages: {before_pages} -> {after_pages}; page size {db.execute('PRAGMA page_size').fetchone()[0]} bytes")
-        print(f"SQLite {sqlite3.sqlite_version}; 2,000 synthetic titles / 200,000 chapters")
+        print(f"SQLite {sqlite3.sqlite_version}; {TITLES:,} synthetic titles / {CHAPTERS:,} chapters")
         for (name, sql, args), before in zip(cases, baseline):
             after = measure(db, sql, args)
             assert before[0] == after[0] and len(after[0]) == 1, "Migration changed result"
@@ -69,12 +117,12 @@ def main():
             print(f"  migrated: {after[2]}")
         benchmark_sync_comparison(db)
         benchmark_dependent_guards(db)
-        benchmark_sync_identity_map(db)
         benchmark_history_lookup(db)
         benchmark_update_errors(db)
+        benchmark_sync_identity_map(db)  # adds a separate 20,000-title catalog cache
 
 
-def benchmark_sync_comparison(db, title_count=2000):
+def benchmark_sync_comparison(db, title_count=TITLES):
     """Use actual SQLDelight query text and identical projections for both paths."""
     import time
 
@@ -118,7 +166,7 @@ def benchmark_sync_comparison(db, title_count=2000):
     print("Synthetic SQLite only; excludes Kotlin object conversion, device I/O, guards, network and restore.")
 
 
-def benchmark_dependent_guards(db, title_count=2000):
+def benchmark_dependent_guards(db, title_count=TITLES):
     """Compare pre-restore dependent-row snapshots; individual restore rechecks remain."""
     import time
 
@@ -128,9 +176,9 @@ def benchmark_dependent_guards(db, title_count=2000):
     db.executescript(schema("categories", "getCategory"))
     db.executescript(schema("mangas_categories", "insert"))
     db.executemany("INSERT INTO history(chapter_id,last_read,time_read) VALUES(?,100,10)",
-                   ((i * 100 - 99,) for i in range(1, title_count + 1)))
+                   ((cumulative(i - 1) + 1,) for i in range(1, title_count + 1)))
     db.executemany("INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis) VALUES(?,?,100,10)",
-                   ((i * 100 - 99, f"session-{i}") for i in range(1, title_count + 1)))
+                   ((cumulative(i - 1) + 1, f"session-{i}") for i in range(1, title_count + 1)))
     db.executemany("""INSERT INTO manga_sync(manga_id,sync_id,remote_id,library_id,title,
                    last_chapter_read,total_chapters,status,score,remote_url,start_date,finish_date)
                    VALUES(?,1,42,10,'fixture',3,0,0,0,'fixture',0,0)""",
@@ -177,7 +225,7 @@ def benchmark_sync_identity_map(db):
     db.executemany("""INSERT INTO mangas(_id,source,url,title,status,favorite,initialized,
                    viewer,chapter_flags,cover_last_modified,date_added)
                    VALUES(?,?,?,'fixture',0,0,0,0,0,0,0)""",
-                   ((i, i % 20, f"/cache/{i}") for i in range(2001, 22001)))
+                   ((i, i % 20, f"/cache/{i}") for i in range(TITLES + 1, TITLES + 20_001)))
     db.commit()
     db.execute("ANALYZE")
     incoming = [(row[0], row[1]) for row in db.execute("SELECT source,url FROM mangas WHERE favorite=1")]
@@ -207,36 +255,36 @@ def benchmark_update_errors(db):
     db.executescript(schema("libraryUpdateError", "getAllErrors"))
     lookup = query("libraryUpdateError", "getFirstMangaErrorId").replace(":mangaIds", "(?)")
     all_errors = query("libraryUpdateError", "getAllErrors")
-    for size in (0, 200, 1805):
+    for size in (0, 200, TITLES):
         db.execute("DELETE FROM libraryUpdateError")
         db.executemany(query("libraryUpdateError", "upsert"),
                        ({"mangaId": i, "messageId": 1} for i in range(1, size + 1)))
         original, steps = {}, 0
-        for manga_id in range(1, 1806):
+        for manga_id in range(1, TITLES + 1):
             rows, count, _ = measure(db, lookup, (manga_id,))
             steps += count
             if rows:
                 original[manga_id] = rows[0][0]
         rows, now, _ = measure(db, all_errors, ())
         assert original == {row[1]: row[0] for row in rows}
-        print(f"Update error lookup: {size} previous errors; SELECTs 1805 -> 1; "
+        print(f"Update error lookup: {size} previous errors; SELECTs {TITLES} -> 1; "
               f"VM steps {steps} -> {now}; equivalent error IDs")
 # KMK <--
 
 
 def benchmark_history_lookup(db):
-    urls = [f"/chapter/{i}" for i in range(100)]
+    urls = [f"/chapter/{i}" for i in range(1, 101)]
     baseline = []
     steps = 0
     old_sql = query("chapters", "getChapterByUrlAndMangaId")
     columns = [col[0] for col in db.execute("SELECT * FROM chapters LIMIT 0").description]
     for url in urls:
-        rows, count, _ = measure(db, old_sql, {"chapterUrl": url, "mangaId": 1})
+        rows, count, _ = measure(db, old_sql, {"chapterUrl": url, "mangaId": TITLES})
         baseline.extend((row[columns.index("_id")], row[columns.index("url")]) for row in rows)
         steps += count
     sql = query("chapters", "getHistoryChapterIdsByMangaAndUrls").replace(":mangaId", "?").replace(":urls", "(" + ",".join("?" for _ in urls) + ")")
-    rows, new_steps, _ = measure(db, sql, [1] + urls)
-    assert sorted(baseline) == sorted(rows)
+    rows, new_steps, _ = measure(db, sql, [TITLES] + urls)
+    assert len(rows) == len(urls) and sorted(baseline) == sorted(rows)
     print(f"History chapter lookup: {len(urls)} -> 1 queries; VM steps {steps} -> {new_steps}; equivalent IDs")
 
 

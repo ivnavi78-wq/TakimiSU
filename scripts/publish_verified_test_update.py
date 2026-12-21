@@ -93,6 +93,11 @@ def main():
     )
     # Draft creation is not idempotent: a timeout can conceal a successful POST.
     # Never issue another create in the same run while the result is uncertain.
+    notes = os.environ.get("TAKIMISU_RELEASE_NOTES", "").strip()
+    number = TAG.rsplit("-", 1)[-1]
+    body = f"{notes}\n\nTakimiSU dev {number} · {SHA[:9]}" if notes else (
+        f"TakimiSU test build {number} · {BRANCH} · {SHA}"
+    )
     current = retry_read(release)
     if current is None:
         try:
@@ -100,7 +105,7 @@ def main():
                     "-f", f"tag_name={TAG}", "-f", f"target_commitish={SHA}",
                     "-F", "draft=true", "-F", "prerelease=true",
                     "-f", f"name=TakimiSU test build {TAG.rsplit('-', 1)[-1]}",
-                    "-f", f"body=Test channel. Branch: {BRANCH}. Commit: {SHA}. Android versionCode: {TAG.rsplit('-', 1)[-1]}. Not a final stable release.")
+                    "-f", f"body={body}")
         except subprocess.CalledProcessError:
             print("Uncertain draft creation; polling without another POST", flush=True)
         for attempt in range(5):

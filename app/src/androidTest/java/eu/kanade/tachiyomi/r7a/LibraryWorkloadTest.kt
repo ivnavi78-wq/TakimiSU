@@ -9,6 +9,8 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.sync.SyncPreferences
@@ -61,6 +63,7 @@ import org.junit.Test
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
@@ -91,17 +94,122 @@ class LibraryWorkloadTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val store = Injekt.get<PreferenceStore>()
     private val full = InstrumentationRegistry.getArguments().getString("fullQueue") == "true"
+    private val scale = full && InstrumentationRegistry.getArguments().getString("scaleLibrary") == "true"
     // Only aggregate queue sizes, no account, source or title identifiers.
     private val sizes = if (full) {
         listOf(880, 404, 212, 120, 61, 36, 31, 21, 11, 7, 3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1)
     } else {
         listOf(40, 20, 12, 8)
     }
-    private val sources = sizes.indices.map { DelayedSource(it) }
+    private val sources = sizes.indices.map { index ->
+        DelayedSource(index, if (scale) sizes.take(index).sum() else null)
+    }
 
     private enum class Scenario { TIMED, PERIODIC, HOLD, HEALTHY, AUTH, AUTH_AGAIN, TIMEOUT, BLOCKING_TIMEOUT, OFFLINE, REMOVED, REPLACED_ERROR, FULL }
 
-    private class DelayedSource(val index: Int) : HttpSource() {
+    // One owner per row, ordered by source then by its local ordinal. Keep only the current
+    // title's chapter list in memory. The initial archive still goes through BackupRestoreJob.
+    private object ScaledLibrary {
+        const val FIRST_UPLOAD = 1_700_000_000_000L
+        private val db = Injekt.get<DatabaseHandler>()
+        private val driver = Injekt.get<SqlDriver>()
+
+        private fun prefix(i: Long) = 448_195L * i * i / (1805L * 1805L)
+        fun size(index: Int) = 1 + (prefix(index + 1L) - prefix(index.toLong())).toInt()
+        fun status(index: Int) = when (index % 3) {
+            0 -> SManga.ONGOING
+            1 -> SManga.COMPLETED
+            else -> SManga.ON_HIATUS
+        }
+
+        private fun execute(sql: String) {
+            driver.execute(null, sql, 0).value
+        }
+
+        private fun scalar(sql: String) = driver.executeQuery(null, sql, { rows ->
+            check(rows.next().value)
+            QueryResult.Value(checkNotNull(rows.getLong(0)))
+        }, 0).value
+
+        suspend fun seed(ids: List<Long>) = db.await(true) {
+            assertEquals(1805L, scalar("SELECT count(*) FROM chapters"))
+            execute("CREATE TABLE queue_shape(id INTEGER PRIMARY KEY, chapters INTEGER NOT NULL, status INTEGER NOT NULL)")
+            for (part in ids.indices.chunked(200)) {
+                val values = part.joinToString { i -> "(${ids[i]},${size(i)},${status(i)})" }
+                execute("INSERT INTO queue_shape VALUES $values")
+            }
+            // Chapter one came from the archive. Populate the other 448,195 on the SQLite side.
+            execute(
+                """
+                INSERT INTO chapters(manga_id,url,name,read,bookmark,last_page_read,chapter_number,source_order,date_fetch,date_upload)
+                WITH RECURSIVE seq(n) AS (
+                    SELECT 2 UNION ALL SELECT n+1 FROM seq WHERE n < (SELECT max(chapters) FROM queue_shape)
+                )
+                SELECT q.id, m.url || '/' || n, 'Chapter ' || n, n%3 != 0, n%17 = 1, (n*7)%31, n, q.chapters-n, 0, 0
+                FROM queue_shape q JOIN mangas m ON m._id=q.id JOIN seq ON n<=q.chapters
+                """.trimIndent(),
+            )
+            execute(
+                """
+                INSERT INTO history(chapter_id,last_read,time_read)
+                SELECT _id,1700100000000+_id,60000+_id FROM chapters WHERE chapter_number%17=1
+                """.trimIndent(),
+            )
+            execute(
+                """
+                INSERT INTO reading_sessions(chapter_id,session_id,ended_at_millis,duration_millis)
+                SELECT chapter_id,'queue-' || chapter_id,last_read,time_read FROM history
+                """.trimIndent(),
+            )
+        }
+
+        suspend fun verify(firstUpload: Long) = db.await(true) {
+            assertEquals(450_000L, scalar("SELECT count(*) FROM chapters"))
+            assertEquals(
+                1805L,
+                scalar(
+                    """
+                    SELECT count(*) FROM queue_shape q JOIN mangas m ON q.id=m._id
+                    WHERE m.favorite=1 AND m.status=q.status AND m.initialized=1
+                    AND (SELECT count(DISTINCT source_order) FROM chapters WHERE manga_id=q.id)=q.chapters
+                    """.trimIndent(),
+                ),
+            )
+            assertEquals(
+                450_000L,
+                scalar(
+                    """
+                    SELECT count(*) FROM chapters c JOIN queue_shape q ON q.id=c.manga_id JOIN mangas m ON m._id=q.id
+                    WHERE c.source_order BETWEEN 0 AND q.chapters-1
+                    AND c.chapter_number=q.chapters-c.source_order
+                    AND c.url=m.url || '/' || (q.chapters-c.source_order)
+                    AND c.read=(c.chapter_number%3 != 0) AND c.bookmark=(c.chapter_number%17=1)
+                    AND c.last_page_read=(c.chapter_number*7)%31
+                    AND c.date_upload=CASE WHEN c.chapter_number=1 THEN $firstUpload ELSE 0 END
+                    """.trimIndent(),
+                ),
+            )
+            val expected = (0 until 1805).sumOf { (size(it) + 16L) / 17 }
+            assertEquals(expected, scalar("SELECT count(*) FROM history"))
+            assertEquals(expected, scalar("SELECT count(*) FROM reading_sessions"))
+            assertEquals(
+                expected,
+                scalar(
+                    """
+                    SELECT count(*) FROM history h JOIN chapters c ON c._id=h.chapter_id
+                    JOIN reading_sessions r ON r.chapter_id=c._id
+                    WHERE c.chapter_number%17=1 AND h.last_read=1700100000000+c._id AND h.time_read=60000+c._id
+                    AND r.session_id='queue-' || c._id AND r.ended_at_millis=h.last_read AND r.duration_millis=h.time_read
+                    """.trimIndent(),
+                ),
+            )
+            expected
+        }
+
+        suspend fun cleanup() = db.await(true) { execute("DROP TABLE queue_shape") }
+    }
+
+    private class DelayedSource(val index: Int, private val firstIndex: Int?) : HttpSource() {
         override val name = "Queue fixture $index"
         override val lang = "en"
         override val baseUrl = "https://fixture.invalid"
@@ -123,7 +231,8 @@ class LibraryWorkloadTest {
             fetchDetails: Boolean,
             fetchChapters: Boolean,
         ): SMangaUpdate {
-            check(fetchDetails == (scenario == Scenario.FULL) && fetchChapters && chapters.size == 1)
+            check(fetchDetails == (scenario == Scenario.FULL) && fetchChapters)
+            if (firstIndex == null) check(chapters.size == 1)
             if (!seen.add(manga.url)) check(scenario == Scenario.OFFLINE || scenario == Scenario.TIMEOUT)
             when (scenario) {
                 Scenario.REMOVED -> resume.await()
@@ -166,6 +275,19 @@ class LibraryWorkloadTest {
                 else -> 350L
             }
             if (scenario == Scenario.TIMED) delay(latency)
+            if (firstIndex != null) {
+                val count = ScaledLibrary.size(firstIndex + number)
+                check(chapters.size == count)
+                // Independent catalogue response, newest first. Correct one publication date per
+                // title to prove the update reached chapter reconciliation and wrote the result.
+                val fresh = List(count) { order ->
+                    val n = count - order
+                    val url = "${manga.url}/$n"
+                    check(chapters[order].url == url)
+                    SChapter("Chapter $n", url, if (n == 1) ScaledLibrary.FIRST_UPLOAD else 0L, n.toFloat())
+                }
+                return SMangaUpdate(manga, fresh)
+            }
             return SMangaUpdate(manga, chapters)
         }
     }
@@ -184,11 +306,12 @@ class LibraryWorkloadTest {
         check(Injekt.get<GetLibraryManga>().await().isEmpty())
         try {
             registry.value = original + sources.associateBy { it.id }
+            val setupStart = SystemClock.elapsedRealtime()
             val ids = restoreLibrary()
             LibraryUpdateSummary.setEnabled(store, true)
             Injekt.get<LibraryPreferences>().autoUpdateMetadata().set(full)
             if (full) {
-                fullQueue()
+                if (scale) scaledQueue(ids, setupStart) else fullQueue()
                 return@runBlocking
             }
             val sync = Injekt.get<SyncPreferences>()
@@ -237,6 +360,28 @@ class LibraryWorkloadTest {
         android.util.Log.i("R3-queue", "pss_kb=${sample.pssKb} gc_count=${sample.gcCountDelta} gc_ms=${sample.gcTimeDeltaMs} interval_ms=${sample.intervalMs}")
     }
 
+    private suspend fun scaledQueue(ids: List<Long>, setupStart: Long) {
+        val mode = InstrumentationRegistry.getArguments().getString("concurrency")
+        ScaledLibrary.seed(ids)
+        try {
+            val history = ScaledLibrary.verify(0L)
+            val ready = SystemClock.elapsedRealtime()
+            android.util.Log.i("R3-queue", "full mode=$mode scale chapters=450000 history=$history setup_ms=${ready - setupStart}")
+            fullQueue()
+            val done = SystemClock.elapsedRealtime()
+            ScaledLibrary.verify(ScaledLibrary.FIRST_UPLOAD)
+            val verified = SystemClock.elapsedRealtime()
+            android.util.Log.i(
+                "R3-queue",
+                "full mode=$mode scale verified=450000 corrected=1805 history=$history sessions=$history " +
+                    "setup_ms=${ready - setupStart} work_ms=${done - ready} " +
+                    "verify_ms=${verified - done} total_ms=${verified - setupStart}",
+            )
+        } finally {
+            ScaledLibrary.cleanup()
+        }
+    }
+
     private suspend fun fullQueue() {
         val mode = InstrumentationRegistry.getArguments().getString("concurrency")!!.toInt()
         sources.forEach { it.scenario = Scenario.FULL }
@@ -249,7 +394,7 @@ class LibraryWorkloadTest {
             val descriptor = automation.executeShellCommand("input keyevent KEYCODE_$name")
             android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
         }
-        withTimeout(420_000L) {
+        withTimeout(if (scale) 640_000L else 420_000L) {
             while (liveLibraryUpdate.tailSnapshot() == null) delay(250)
         }
         suspend fun sample(interactive: Boolean, duration: Long): String {
@@ -291,6 +436,7 @@ class LibraryWorkloadTest {
         assertEquals(1805, summary.successful)
         assertEquals(1805, summary.attempted)
         assertEquals(0, summary.unfinished)
+        if (scale) assertEquals(0L, summary.newChapters)
         assertEquals(541, tail.remaining)
         assertTrue(checkNotNull(tail.durationMillis) > 0L)
         assertEquals(21, summary.sourceCount)
@@ -646,7 +792,13 @@ class LibraryWorkloadTest {
         return assignment.mapIndexed { index, (source, ordinal) ->
             val url = "/fixture/$ordinal"
             val chapter = BackupChapter("$url/1", "Chapter 1", chapterNumber = 1F, read = true, bookmark = true)
-            BackupManga(source.id, url, "Queue $index", chapters = listOf(chapter), initialized = true)
+            BackupManga(source.id, url, "Queue $index", chapters = listOf(chapter), initialized = true).apply {
+                if (scale) {
+                    chapter.lastPageRead = 7
+                    chapter.sourceOrder = ScaledLibrary.size(index) - 1L
+                    status = ScaledLibrary.status(index)
+                }
+            }
         }
     }
 
