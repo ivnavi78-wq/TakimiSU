@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.r7a
 
+import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import androidx.preference.PreferenceManager
@@ -20,6 +22,8 @@ import eu.kanade.tachiyomi.data.library.PendingJobDiagnostics
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.SyncWorkPolicy
+import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
+import eu.kanade.tachiyomi.ui.setting.track.GoogleDriveLoginActivity
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
@@ -42,6 +46,39 @@ class PrivacyAndSyncTest {
     private val preferences = PreferenceManager.getDefaultSharedPreferences(context)
     private val drive = DriveCredentialStore(context)
     private val work = context.workManager
+
+    /** Publish once, then simulate Android reporting that the corresponding disk commit failed. */
+    private class FailFirstCommit(val target: SharedPreferences) : SharedPreferences by target {
+        private var first = true
+
+        override fun edit(): SharedPreferences.Editor {
+            val actual = target.edit()
+            if (!first) return actual
+            first = false
+            return object : SharedPreferences.Editor by actual {
+                override fun commit(): Boolean {
+                    check(actual.commit())
+                    return false
+                }
+            }
+        }
+    }
+
+    private fun checkCredentialRollback() {
+        val failedDrive = DriveCredentialStore(FailFirstCommit(preferences))
+        check(runCatching { failedDrive.write(DriveTokens("access-one", "refresh-one")) }.isFailure)
+        check(drive.read().access == "access-two" && drive.read().refresh == "refresh-two")
+        check(runCatching { DriveCredentialStore(FailFirstCommit(preferences)).clear() }.isFailure)
+        check(drive.read().refresh == "refresh-two")
+        for (key in SyncSecretStore.portableKeys) {
+            val current = SyncSecretStore(context).read(key)
+            for (next in listOf("legacy-marker", "")) {
+                val failed = SyncSecretStore(FailFirstCommit(preferences))
+                check(runCatching { failed.write(key, next) }.isFailure)
+                check(SyncSecretStore(context).read(key) == current && !preferences.contains(key))
+            }
+        }
+    }
 
     @Test
     fun consentAndPrivateBackup() = runBlocking {
@@ -68,11 +105,19 @@ class PrivacyAndSyncTest {
         store.getBoolean("analytics", false).set(true)
         store.getString("connection_google_drive_access_token", "").set("legacy-marker")
         store.getString("reader_fixture", "").set("portable")
-        sync.clientAPIKey().set("api-fixture")
+        store.getString("discord_accounts", "").set("""[{"id":"42","username":"fixture","token":"fixture-discord"}]""")
+        // A failed migration must keep its only readable legacy value and remove the unpublished pair.
+        val apiKey = SyncSecretStore.API_KEY
+        check(preferences.edit().putString(apiKey, "api-fixture").commit())
+        check(runCatching { SyncSecretStore(FailFirstCommit(preferences)).migrate(apiKey) }.isFailure)
+        check(!preferences.contains(SyncSecretStore.protectedKey(apiKey)))
+        check(preferences.getString(apiKey, null) == "api-fixture")
+        SyncSecretStore(context).migrate(apiKey)
         sync.webDavPassword().set("dav-fixture")
         drive.write(DriveTokens("access-one", "refresh-one"))
         drive.write(DriveTokens("access-two", "refresh-two"))
         check(drive.read().access == "access-two")
+        checkCredentialRollback()
         for (key in SyncSecretStore.portableKeys) {
             check(!preferences.contains(key) && preferences.contains(SyncSecretStore.protectedKey(key)))
         }
@@ -91,7 +136,8 @@ class PrivacyAndSyncTest {
                     check(group.any { it.key == "reader_fixture" })
                     check(group.none { (it.value as? StringPreferenceValue)?.value in setOf(fresh, encoded, "refresh-two", "legacy-marker") })
                 }
-                check(exchange.none { it.key in SyncSecretStore.portableKeys })
+                check(exchange.none { it.key in SyncSecretStore.portableKeys || it.key == "discord_accounts" })
+                check(manual.any { it.key == "discord_accounts" } == includePrivate)
                 val secrets = manual.filter { it.key in SyncSecretStore.portableKeys }
                 check(secrets.size == if (includePrivate) 2 else 0)
                 if (includePrivate) {
@@ -124,6 +170,19 @@ class PrivacyAndSyncTest {
         check(drive.read().refresh == "new-refresh")
         sync.syncService().set(SyncManager.SyncService.GOOGLE_DRIVE.value)
         sync.syncInterval().set(1440)
+        val callback = Uri.parse("${GoogleDriveService.REDIRECT_URI}?state=fixture")
+        val route = Intent(Intent.ACTION_VIEW, callback).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)
+        check(route.resolveActivity(context.packageManager)?.className == GoogleDriveLoginActivity::class.java.name)
+        check(GoogleDriveService.stateFromCallback(callback) == "fixture")
+        for (invalid in listOf(
+            "${GoogleDriveService.REDIRECT_URI}?state=a&state=b",
+            "${GoogleDriveService.REDIRECT_URI}?state=fixture#extra",
+            "eu.kanade.google.oauth://other/oauth2redirect?state=fixture",
+            "eu.kanade.google.oauth:/other?state=fixture",
+            "eu.kanade.google.oauth:opaque?state=fixture",
+        )) {
+            check(GoogleDriveService.stateFromCallback(Uri.parse(invalid)) == null)
+        }
         val hasAsset = runCatching { context.assets.open("client_secrets.json").use { true } }.getOrDefault(false)
         check(sync.driveConfigured == hasAsset)
         if (!hasAsset) {

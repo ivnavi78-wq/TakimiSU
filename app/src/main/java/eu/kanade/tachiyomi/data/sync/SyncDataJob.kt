@@ -122,12 +122,18 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 if (result.conflictTitles > 0 || result.deferredHistory > 0) {
                     val counts = buildMap {
                         if (result.deferredHistory > 0) put("history_missing_chapter", result.deferredHistory)
-                        if (result.conflictTitles > 0) {
-                            put("duplicate_chapter_titles", result.conflictTitles)
+                        if (result.favoriteConflicts > 0) put("favorite_clock_conflicts", result.favoriteConflicts)
+                        if (result.conflictTitles > result.favoriteConflicts) {
+                            put("duplicate_chapter_titles", result.conflictTitles - result.favoriteConflicts)
                             put("duplicate_chapter_rows", result.duplicateRows)
                         }
                     }
-                    report(if (result.conflictTitles > 0) "sync_chapter_conflicts" else "sync_history_deferred", counts)
+                    val reason = when {
+                        result.favoriteConflicts > 0 -> "sync_favorite_conflicts"
+                        result.conflictTitles > 0 -> "sync_chapter_conflicts"
+                        else -> "sync_history_deferred"
+                    }
+                    report(reason, counts)
                 }
                 // An already uploaded snapshot needs chapter refresh, not automatic sync retry.
                 // KMK <--
@@ -245,7 +251,11 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
                 try {
                     val hasRunning = running.get().isNotEmpty()
                     if (hasRunning && onAlreadyRunning != null) {
-                        appContext.mainExecutor.execute { onAlreadyRunning() }
+                        appContext.mainExecutor.execute {
+                            if (requestEpoch.get() == epoch && SyncConnectionGeneration.current() == generation) {
+                                onAlreadyRunning()
+                            }
+                        }
                     }
                     synchronized(requestLock) {
                         if (SyncWorkPolicy.canEnqueue(
@@ -278,20 +288,26 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             // or a queued library-update chain just because a trigger was pending.
             val appContext = context.applicationContext
             val wm = appContext.workManager
-            synchronized(requestLock) {
+            // KMK --> Immediate work is cancelled by its unique name. A delayed query by TAG_JOB
+            // must not also cancel the next manual sync requested after Stop.
+            val query = WorkQuery.Builder.fromTags(listOf(TAG_AUTO, TAG_BEFORE_LIBRARY_UPDATE))
+                .addStates(listOf(WorkInfo.State.RUNNING))
+                .build()
+            val running = synchronized(requestLock) {
                 requestEpoch.incrementAndGet()
                 wm.cancelUniqueWork(TAG_AUTO_NOW)
                 wm.cancelUniqueWork(TAG_MANUAL)
+                wm.getWorkInfos(query)
             }
-            val query = WorkQuery.Builder.fromTags(listOf(TAG_JOB, TAG_MANUAL))
-                .addStates(listOf(WorkInfo.State.RUNNING))
-                .build()
-            val running = wm.getWorkInfos(query)
+            // KMK <--
             val direct = Executor { it.run() }
             // get() is called only after completion; no UI thread wait.
             running.addListener({
                 try {
                     for (info in running.get()) {
+                        // KMK -->
+                        if (!SyncWorkPolicy.cancelRunningById(info.periodicityInfo != null, info.tags)) continue
+                        // KMK <--
                         val cancelled = wm.cancelWorkById(info.id).result
                         if (info.periodicityInfo != null) {
                             cancelled.addListener({

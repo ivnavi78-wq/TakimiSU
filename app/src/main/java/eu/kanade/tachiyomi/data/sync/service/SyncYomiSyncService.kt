@@ -114,19 +114,10 @@ class SyncYomiSyncService(
         currentCoroutineContext().ensureActive()
         val headers = Headers.Builder().add("X-API-Token", apiKey).build()
         // A successful upload does not prove local restoration completed.
-        return client.newCall(GET(endpoint("content"), headers = headers, cache = SyncHttpPolicy.freshSnapshot)).await().use { response ->
-            when {
-                response.code == HttpStatus.SC_NOT_FOUND -> Pair(null, "")
-                SyncHttpPolicy.isCompleteDownload(response) -> {
-                    val etag = DriveRevisionPolicy.singleStrongEtag(response.headers.values("ETag"))
-                        ?: throw SyncYomiException("Missing strong ETag")
-                    val caller = currentCoroutineContext()
-                    val bytes = BoundedBackupPayload.read(response.body.source()) { caller.ensureActive() }
-                    Pair(SyncData(backup = protoBuf.decodeFromByteArray(Backup.serializer(), bytes)), etag)
-                }
-                else -> throw SyncYomiException("Download failed (HTTP ${response.code})")
-            }
-        }
+        // KMK -->
+        val request = GET(endpoint("content"), headers = headers, cache = SyncHttpPolicy.freshSnapshot)
+        return SyncHttpPolicy.pull(client.newCall(request), protoBuf, ::requireUnchangedSyncSettings)
+        // KMK <--
     }
 
     /**

@@ -134,20 +134,9 @@ class WebDavSyncService(
         // Always read the remote snapshot: an earlier upload may not have been applied locally.
         val headers = Headers.Builder().add("Authorization", credentials).build()
         val request = GET(buildWebDavFileUrl(), headers = headers, cache = SyncHttpPolicy.freshSnapshot)
-        return client.newCall(request).await().use { response ->
-            when {
-                response.code == HttpStatus.SC_NOT_FOUND -> Pair(null, "")
-                SyncHttpPolicy.isCompleteDownload(response) -> {
-                    val etag = DriveRevisionPolicy.singleStrongEtag(response.headers.values("ETag"))
-                        ?: throw WebDavException("Missing strong ETag")
-                    val caller = currentCoroutineContext()
-                    val bytes = BoundedBackupPayload.read(response.body.source()) { caller.ensureActive() }
-                    val backup = protoBuf.decodeFromByteArray(Backup.serializer(), bytes)
-                    Pair(SyncData(backup = backup), etag)
-                }
-                else -> throw WebDavException("Download failed (HTTP ${response.code})")
-            }
-        }
+        // KMK -->
+        return SyncHttpPolicy.pull(client.newCall(request), protoBuf, ::requireUnchangedSyncSettings)
+        // KMK <--
     }
 
     private suspend fun pushSyncData(syncData: SyncData, eTag: String, beforeUpload: suspend () -> Unit) {

@@ -25,6 +25,18 @@ class SyncWorkPolicyTest {
         }
     }
 
+    // KMK -->
+    @Test
+    fun `stop callback cannot cancel an immediate restart captured by a delayed query`() {
+        for (manual in listOf(true, false)) {
+            assertFalse(SyncWorkPolicy.cancelRunningById(false, SyncWorkPolicy.immediate(manual).tags))
+        }
+        assertTrue(SyncWorkPolicy.cancelRunningById(true, setOf(SyncWorkPolicy.TAG_JOB, SyncWorkPolicy.TAG_AUTO)))
+        val chained = setOf(SyncWorkPolicy.TAG_JOB, SyncWorkPolicy.TAG_MANUAL, SyncWorkPolicy.TAG_BEFORE_LIBRARY_UPDATE)
+        assertTrue(SyncWorkPolicy.cancelRunningById(false, chained))
+    }
+    // KMK <--
+
     @Test
     fun `delayed enqueue rejects stopped changed disabled and already running requests`() {
         assertTrue(SyncWorkPolicy.canEnqueue(1, 1, 2, 2, enabled = true, running = false))

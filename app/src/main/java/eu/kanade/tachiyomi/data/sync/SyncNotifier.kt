@@ -103,13 +103,14 @@ class SyncNotifier(private val context: Context) {
     }
 
     // KMK -->
-    fun showSyncPartial(deferredHistoryRows: Int, conflictTitles: Int, titles: List<String>) {
+    fun showSyncPartial(deferredHistoryRows: Int, conflictTitles: Int, favoriteConflicts: Int, titles: List<String>) {
         context.cancelNotification(Notifications.ID_SYNC_PROGRESS)
 
         with(completeNotificationBuilder) {
             setContentTitle(context.stringResource(KMR.strings.takimi_sync_partial_title))
             val message = buildList {
                 if (conflictTitles > 0) add(context.stringResource(KMR.strings.takimi_sync_chapter_conflicts, conflictTitles))
+                if (favoriteConflicts > 0) add(context.stringResource(KMR.strings.takimi_sync_favorite_conflicts, favoriteConflicts))
                 if (titles.isNotEmpty()) add(titles.joinToString(", "))
                 if (deferredHistoryRows > 0) add(context.stringResource(KMR.strings.takimi_sync_history_deferred, deferredHistoryRows))
             }.joinToString(" ").takeUnless { preferences.hideNotificationContent().get() }

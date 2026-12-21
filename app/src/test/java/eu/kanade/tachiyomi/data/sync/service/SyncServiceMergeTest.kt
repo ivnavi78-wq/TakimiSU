@@ -124,6 +124,48 @@ class SyncServiceMergeTest {
     }
 
     // KMK -->
+    @Test
+    fun `tied explicit library actions preserve both complete rows and only hold the conflicting owner`() {
+        val added = manga(true, 7, 200, listOf(1)).apply {
+            notes = "added"
+            chapters = listOf(chapter("A").apply { bookmark = true })
+        }
+        val removed = manga(false, 3, 200).apply {
+            notes = "removed"
+            chapters = listOf(chapter("B").apply { read = true })
+        }
+        val other = BackupManga(source = 2, url = added.url, title = "Other")
+        for ((local, remote) in listOf(added to removed, removed to added)) {
+            val outgoing = service.merge(
+                Backup(backupManga = listOf(local, other), backupCategories = categories),
+                Backup(backupManga = listOf(remote), backupCategories = categories),
+            ).backup!!
+            service.favoriteConflicts shouldBe setOf(1L to added.url)
+            service.chapterConflicts.size shouldBe 0
+            val saved = outgoing.backupManga.single { it.source == 1L }
+            saved.favorite shouldBe remote.favorite
+            saved.version shouldBe remote.version
+            saved.notes shouldBe remote.notes
+            saved.chapters shouldBe remote.chapters
+            val categoryByOrder = outgoing.backupCategories.associateBy { it.order }
+            saved.categories.map { categoryByOrder.getValue(it).name } shouldBe remote.categories.map { "Reading" }
+            SyncSnapshotPolicy.withoutConflicts(outgoing.backupManga, service.favoriteConflicts).single().source shouldBe 2L
+            added.chapters.single().bookmark shouldBe true
+            removed.chapters.single().read shouldBe true
+        }
+        mergedManga(removed, manga(true, 4, 201)).favorite shouldBe true
+        service.favoriteConflicts.size shouldBe 0
+    }
+
+    @Test
+    fun `unclocked reading history cannot conflict with an unclocked favorite`() {
+        val read = manga(false, 7, null)
+        val favorite = manga(true, 3, null)
+        mergedManga(read, favorite).favorite shouldBe true
+        mergedManga(favorite, read).favorite shouldBe true
+        service.favoriteConflicts.size shouldBe 0
+    }
+
     private fun chapter(name: String, dateFetch: Long = 10, scanlator: String? = null) = BackupChapter(
         "/shared",
         name,

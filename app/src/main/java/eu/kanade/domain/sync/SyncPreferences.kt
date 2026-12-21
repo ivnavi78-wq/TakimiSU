@@ -100,19 +100,6 @@ class SyncPreferences(
 
     internal fun clearGoogleDriveTokens() = changeConnection { checkNotNull(driveCredentialStore).clear() }
 
-    fun uniqueDeviceID(): String {
-        val uniqueIDPreference = preferenceStore.getString(Preference.appStateKey("unique_device_id"), "")
-
-        // Retrieve the current value of the preference
-        var uniqueID = uniqueIDPreference.get()
-        if (uniqueID.isBlank()) {
-            uniqueID = UUID.randomUUID().toString()
-            uniqueIDPreference.set(uniqueID)
-        }
-
-        return uniqueID
-    }
-
     // In-memory comparison only: never log, serialize or persist these values.
     internal fun connectionIdentity(service: Int): List<String> =
         when (SyncManager.SyncService.fromInt(service)) {

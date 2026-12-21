@@ -7,19 +7,27 @@ import androidx.work.WorkInfo
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.SyncStage
 import eu.kanade.tachiyomi.data.sync.SyncWorkPolicy
 import eu.kanade.tachiyomi.data.sync.applyRemoteRemoval
+import eu.kanade.tachiyomi.data.sync.service.SyncHttpPolicy
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.protobuf.ProtoBuf
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.junit.Test
+import tachiyomi.core.common.preference.Preference
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
@@ -85,7 +93,27 @@ class SyncExchangeTest {
         seed(100, 3)
         seed(null, 2, "/excluded-entry")
         check(owner("/excluded-entry")?.favorite == false)
+        val store = Injekt.get<PreferenceStore>()
+        store.getString("reader_fixture", "").set("portable")
+        store.getString(Preference.privateKey("track_token_99999"), "").set("legacy-marker")
+        store.getString("connection_google_drive_access_token", "").set("access-one")
+        store.getString("pref_connections_password_42", "").set("dav-fixture")
+        store.getString("webdav_password", "").set("dav-fixture")
+        sync.setSyncSettings(sync.getSyncSettings().copy(appSettings = true, privateSettings = false))
         exchange()
+        check(store.getString(Preference.appStateKey("unique_device_id"), "").get().isEmpty())
+        // Inspect what was actually stored by the server, including a positive control.
+        val request = Request.Builder().url("$host/api/sync/content")
+            .header("X-API-Token", "synthetic-sync-credential")
+            .build()
+        val client = OkHttpClient.Builder().followRedirects(false).build()
+        val (stored) = SyncHttpPolicy.pull(client.newCall(request), Injekt.get<ProtoBuf>()) {}
+        val received = checkNotNull(stored?.backup)
+        val keys = received.backupPreferences.map { it.key }
+        check("reader_fixture" in keys && "pref_connections_password_42" !in keys && "webdav_password" !in keys)
+        check(keys.none { Preference.isPrivate(it) || Preference.isAppState(it) || it.startsWith("connection_") || it.startsWith("sync_") })
+        check(received.backupSourcePreferences.isEmpty())
+        sync.setSyncSettings(sync.getSyncSettings().copy(appSettings = false))
         val stamp = sync.lastSyncTimestamp().get()
         sync.clientHost().set("$host/conflict")
         check(runCatching { manager.syncData() }.isFailure)
@@ -132,7 +160,18 @@ class SyncExchangeTest {
     @Test
     fun replayAndReAdd() = runBlocking(Dispatchers.IO) {
         configure()
-        seed(100, 3)
+        // KMK --> The previous profile removed this title at 200 and reset its chapter.
+        seed(200, 3)
+        val local = checkNotNull(owner())
+        val stamp = sync.lastSyncTimestamp().get()
+        val tied = manager.syncData { }
+        check(tied.conflictTitles == 1 && tied.favoriteConflicts == 1 && tied.duplicateRows == 0)
+        check(sync.lastSyncTimestamp().get() == stamp)
+        check(owner()?.favorite == true && owner()?.favoriteModifiedAt == 200L)
+        check(Injekt.get<GetChaptersByMangaId>().awaitStrict(local.id).single().bookmark)
+        // Replay an older local clock. The cloud removal must still exist.
+        db.await(true) { mangasQueries.setFavoriteModifiedAt(100L, local.id) }
+        // KMK <--
         exchange()
         check(owner()?.favorite == false && owner()?.favoriteModifiedAt == 200L)
         check(owner("/selected-entry") == null)
@@ -172,6 +211,48 @@ class SyncExchangeTest {
                 delay(100)
             }
         }
+        check(work.getWorkInfosForUniqueWork(name).await().count { !it.state.isFinished } == 1)
+        // Exercise the actual graph, not a standalone job with synthetic tags. Keep the second
+        // stage offline by selecting a title outside the fixture library.
+        suspend fun waitForRelease() = withTimeout(10000) {
+            while (RestoreMutationGate.mutex.isLocked) delay(50)
+        }
+        val chain = "LibraryUpdate-manual"
+        suspend fun graph() = work.getWorkInfosForUniqueWork(chain).await()
+        waitForRelease()
+        val stamp = sync.lastSyncTimestamp().get()
+        check(LibraryUpdateJob.startNow(context, mangaIds = listOf(Long.MAX_VALUE)))
+        withTimeout(20000) {
+            while (true) {
+                val nodes = graph()
+                if (nodes.any { SyncWorkPolicy.TAG_BEFORE_LIBRARY_UPDATE in it.tags && it.state == WorkInfo.State.RUNNING } &&
+                    nodes.any { chain in it.tags && it.state == WorkInfo.State.BLOCKED }
+                ) {
+                    break
+                }
+                delay(50)
+            }
+        }
+        SyncDataJob.stop(context)
+        withTimeout(15000) {
+            while (graph().any { !it.state.isFinished }) delay(50)
+        }
+        check(graph().size == 2 && graph().all { it.state == WorkInfo.State.CANCELLED })
+        check(sync.lastSyncTimestamp().get() == stamp)
+        waitForRelease()
+
+        sync.clientHost().set(host)
+        SyncDataJob.startNow(context, manual = true)
+        withTimeout(30000) {
+            while (work.getWorkInfosForUniqueWork(SyncWorkPolicy.TAG_MANUAL).await().none { it.state == WorkInfo.State.SUCCEEDED }) delay(100)
+        }
+        check(sync.lastSyncTimestamp().get() > stamp)
+        check(LibraryUpdateJob.startNow(context, mangaIds = listOf(Long.MAX_VALUE)))
+        withTimeout(30000) {
+            while (graph().any { !it.state.isFinished }) delay(100)
+        }
+        val completed = graph().filter { it.state == WorkInfo.State.SUCCEEDED }
+        check(completed.size == 2 && completed.any { SyncWorkPolicy.TAG_BEFORE_LIBRARY_UPDATE in it.tags })
         check(work.getWorkInfosForUniqueWork(name).await().count { !it.state.isFinished } == 1)
         sync.syncService().set(SyncManager.SyncService.NONE.value)
         SyncDataJob.setupTask(context)

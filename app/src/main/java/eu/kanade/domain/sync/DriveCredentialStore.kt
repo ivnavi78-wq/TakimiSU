@@ -1,6 +1,7 @@
 package eu.kanade.domain.sync
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.preference.PreferenceManager
@@ -23,6 +24,35 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+// KMK -->
+/** A false commit can already have replaced the in-memory preferences. Restore just the affected
+ * strings before reporting the failure, so an uncommitted account cannot be used by the next sync.
+ * A second disk failure still fails the operation. It cannot guarantee storage durability. */
+internal fun SharedPreferences.commitCredentials(vararg changes: Pair<String, String?>) {
+    val previous = changes.map { (key, _) ->
+        // Corrupt values can still be removed by an explicit reset.
+        key to try {
+            getString(key, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+    }
+    val next = edit()
+    for ((key, value) in changes) next.putString(key, value)
+    var committed = false
+    try {
+        committed = next.commit()
+    } finally {
+        if (!committed) {
+            val rollback = edit()
+            for ((key, value) in previous) rollback.putString(key, value)
+            check(rollback.commit()) { "Unable to restore sync credentials" }
+        }
+    }
+    check(committed) { "Unable to persist sync credentials" }
+}
+// KMK <--
 
 internal class DriveTokens(val access: String, val refresh: String)
 
@@ -103,8 +133,10 @@ internal object DriveTokenCipher {
  * a single checked editor commit. An unreadable vault must never fall back to
  * stale plaintext credentials. Process-local coordination only.
  */
-class DriveCredentialStore(context: Context) {
-    private val preferences = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+// KMK -->
+class DriveCredentialStore internal constructor(private val preferences: SharedPreferences) {
+    constructor(context: Context) : this(PreferenceManager.getDefaultSharedPreferences(context.applicationContext))
+    // KMK <--
 
     companion object {
         private const val ALIAS = "takimisu_google_drive_tokens_v1"
@@ -128,7 +160,9 @@ class DriveCredentialStore(context: Context) {
     internal fun write(tokens: DriveTokens) {
         try {
             val encrypted = DriveTokenCipher.encrypt(SyncAndroidKeyStore.key(ALIAS, allowCreate = !preferences.contains(PAIR)), tokens)
-            check(preferences.edit().putString(PAIR, encrypted).remove(ACCESS).remove(REFRESH).commit())
+            // KMK -->
+            preferences.commitCredentials(PAIR to encrypted, ACCESS to null, REFRESH to null)
+            // KMK <--
         } catch (_: Exception) {
             throw IllegalStateException("Unable to persist Google Drive authorization")
         }
@@ -136,9 +170,9 @@ class DriveCredentialStore(context: Context) {
 
     @Synchronized
     internal fun clear() {
-        check(preferences.edit().remove(PAIR).remove(ACCESS).remove(REFRESH).commit()) {
-            "Unable to clear Google Drive authorization"
-        }
+        // KMK -->
+        preferences.commitCredentials(PAIR to null, ACCESS to null, REFRESH to null)
+        // KMK <--
         // Clearing authorization does not require a working decryption key.
         // A subsequent sign-in can generate a new key after explicit disconnect.
         runCatching { SyncAndroidKeyStore.delete(ALIAS) }

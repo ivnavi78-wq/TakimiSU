@@ -4,12 +4,18 @@ import eu.kanade.domain.sync.SyncConnectionGeneration
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -19,6 +25,8 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.Headers
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okio.Buffer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -28,7 +36,10 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Real OkHttp requests over loopback; never contacts a provider or reads user data. */
 class SyncHttpIntegrationTest {
@@ -54,6 +65,8 @@ class SyncHttpIntegrationTest {
 
     private class Exchange(request: RecordedRequest) {
         val requestMethod = request.method
+        val ifMatch = request.headers["If-Match"]
+        val body = request.body?.toByteArray()
         val responseHeaders = Headers.Builder()
         var response: MockResponse? = null
             private set
@@ -108,7 +121,6 @@ class SyncHttpIntegrationTest {
             every { getSyncSettings() } returns SyncSettings()
             every { syncService() } returns selected
             every { connectionIdentity(backend.id) } returns emptyList()
-            every { uniqueDeviceID() } returns "fixture-device"
             every { clientHost() } returns InMemoryPreference("host", url, "")
             every { clientAPIKey() } returns InMemoryPreference("key", "fixture-token", "")
             every { webDavUrl() } returns InMemoryPreference("url", url, "")
@@ -271,6 +283,180 @@ class SyncHttpIntegrationTest {
             }
         }
     }
+
+    // KMK -->
+    @Test
+    fun `two clients interleaving writes reconcile a removal and reset before readding`() {
+        fun snapshot(stamp: Long, favorite: Boolean, version: Long, reset: Boolean): Backup {
+            val chapter = BackupChapter("/chapter", "Chapter", read = !reset, bookmark = !reset, version = version)
+            val entry = BackupManga(
+                7,
+                "/fixture",
+                "Fixture",
+                chapters = listOf(chapter),
+                favorite = favorite,
+                favoriteModifiedAt = stamp,
+                version = version,
+            )
+            return Backup(listOf(entry))
+        }
+
+        for (backend in Backend.entries) {
+            for (removalFirst in listOf(false, true)) {
+                // The title with the largest content version carries an older favorite clock.
+                val removal = snapshot(200, false, 9, true)
+                val refresh = snapshot(100, true, 11, false).apply { backupManga.single().chapters.single().version = 3 }
+                val initial = snapshot(100, true, 1, false)
+                var remote = proto.encodeToByteArray(Backup.serializer(), initial)
+                var revision = 1
+                val lock = Any()
+                Server { exchange ->
+                    synchronized(lock) {
+                        val current = "\"$revision\""
+                        when (exchange.requestMethod) {
+                            "GET" -> {
+                                exchange.responseHeaders.add("ETag", current)
+                                exchange.reply(200, remote)
+                            }
+                            "PUT" -> if (exchange.ifMatch == current) {
+                                remote = checkNotNull(exchange.body)
+                                revision++
+                                exchange.reply(204)
+                            } else {
+                                exchange.reply(412)
+                            }
+                            else -> exchange.reply(204)
+                        }
+                    }
+                }.use { server ->
+                    val (first) = service(backend, server.url)
+                    val (second) = service(backend, server.url)
+                    val winner = if (removalFirst) removal else refresh
+                    val delayed = if (removalFirst) refresh else removal
+                    assertThrows(Exception::class.java) {
+                        sync(first, delayed) {
+                            assertNotNull(second.doSync(SyncData(backup = winner)))
+                        }
+                    }
+                    assertEquals(listOf("GET", "GET", "PUT", "PUT"), server.content(backend).map { it.method })
+                    val recovered = checkNotNull(sync(first, delayed))
+                    val replica = checkNotNull(sync(second, winner))
+                    for (copy in listOf(recovered, replica)) {
+                        val entry = copy.backupManga.single()
+                        assertFalse(entry.favorite)
+                        assertEquals(200L, entry.favoriteModifiedAt)
+                        assertEquals(11L, entry.version)
+                        assertFalse(entry.chapters.single().read || entry.chapters.single().bookmark)
+                    }
+                    val readded = snapshot(300, true, 12, true)
+                    assertNotNull(sync(second, readded))
+                    val finalEntry = checkNotNull(sync(first, recovered)).backupManga.single()
+                    assertTrue(finalEntry.favorite)
+                    assertEquals(300L, finalEntry.favoriteModifiedAt)
+                    assertFalse(finalEntry.chapters.single().read || finalEntry.chapters.single().bookmark)
+                    synchronized(lock) { assertEquals(6, revision) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `cancelling a blocked body releases the socket after headers without waiting for read timeout`() = runBlocking {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            val client = OkHttpClient.Builder().readTimeout(12, TimeUnit.SECONDS).build()
+            val request = Request.Builder().url("http://127.0.0.1:${server.localPort}/fixture").build()
+            val receivedHeaders = CompletableDeferred<Unit>()
+            val socketClosed = async(Dispatchers.IO) {
+                server.soTimeout = 6000
+                server.accept().use { socket ->
+                    socket.soTimeout = 6000
+                    val reader = socket.getInputStream().bufferedReader()
+                    while (!reader.readLine().isNullOrEmpty()) Unit
+                    socket.getOutputStream().write(
+                        "HTTP/1.1 200 OK\r\nETag: $tag\r\nContent-Length: 100\r\n\r\nx".toByteArray(),
+                    )
+                    reader.read()
+                }
+            }
+            val exchange = async(Dispatchers.IO) {
+                SyncHttpPolicy.pull(client.newCall(request), proto) { receivedHeaders.complete(Unit) }
+            }
+            withTimeout(4000) {
+                receivedHeaders.await()
+                exchange.cancelAndJoin()
+                assertEquals(-1, socketClosed.await())
+            }
+            assertTrue(exchange.isCancelled)
+        }
+    }
+
+    @Test
+    fun `cancel after the server accepts the PUT suppresses success and never replays the write`() = runBlocking {
+        for (backend in Backend.entries) {
+            val accepted = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            Server { exchange ->
+                when (exchange.requestMethod) {
+                    "GET" -> exchange.reply(404)
+                    "PUT" -> {
+                        accepted.complete(Unit)
+                        release.await(10, TimeUnit.SECONDS)
+                        exchange.reply(201)
+                    }
+                    else -> exchange.reply(204)
+                }
+            }.use { server ->
+                val (service) = service(backend, server.url)
+                val exchange = async(Dispatchers.IO) { service.doSync(SyncData(backup = snapshot)) }
+                try {
+                    withTimeout(5000) {
+                        accepted.await()
+                        exchange.cancelAndJoin()
+                    }
+                } finally {
+                    release.countDown()
+                }
+                assertTrue(exchange.isCancelled)
+                assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+                assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
+            }
+        }
+    }
+
+    @Test
+    fun `unmarked source credentials stay out of initial and merged uploads`() {
+        val source = BackupSourcePreferences(
+            "source_7",
+            listOf(
+                BackupPreference("APIKEY", StringPreferenceValue("synthetic-secret")),
+                BackupPreference("APIURL", StringPreferenceValue("synthetic-host")),
+                BackupPreference("preferred_language", StringPreferenceValue("ru")),
+            ),
+        )
+        val privateSnapshot = snapshot.copy(backupSourcePreferences = listOf(source))
+        for (backend in Backend.entries) {
+            Server { exchange -> exchange.reply(if (exchange.requestMethod == "GET") 404 else 204) }.use { server ->
+                val (service) = service(backend, server.url)
+                assertThrows(IllegalStateException::class.java) { sync(service, privateSnapshot) }
+                assertEquals(listOf("GET"), server.content(backend).map { it.method })
+            }
+            Server { exchange ->
+                if (exchange.requestMethod == "GET") {
+                    exchange.responseHeaders.add("ETag", tag)
+                    exchange.reply(200, proto.encodeToByteArray(Backup.serializer(), privateSnapshot))
+                } else {
+                    exchange.reply(204)
+                }
+            }.use { server ->
+                val (service) = service(backend, server.url)
+                assertNotNull(sync(service))
+                val put = server.content(backend).single { it.method == "PUT" }
+                val sent = proto.decodeFromByteArray(Backup.serializer(), put.body)
+                assertEquals(listOf("preferred_language"), sent.backupSourcePreferences.single().prefs.map { it.key })
+            }
+        }
+    }
+    // KMK <--
 
     @Test
     fun `excluded private keys are rejected before first upload`() {

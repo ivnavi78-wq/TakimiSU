@@ -1,6 +1,7 @@
 package eu.kanade.domain.sync
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -13,8 +14,10 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 
 /** Device-local encryption for portable self-hosted sync secrets. */
-class SyncSecretStore(context: Context) {
-    private val preferences = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+// KMK -->
+class SyncSecretStore internal constructor(private val preferences: SharedPreferences) {
+    constructor(context: Context) : this(PreferenceManager.getDefaultSharedPreferences(context.applicationContext))
+    // KMK <--
 
     companion object {
         internal const val API_KEY = "connection_sync_client_api_key"
@@ -49,7 +52,9 @@ class SyncSecretStore(context: Context) {
         try {
             val protected = protectedKey(key)
             if (value.isEmpty()) {
-                check(preferences.edit().remove(protected).remove(key).commit())
+                // KMK -->
+                preferences.commitCredentials(protected to null, key to null)
+                // KMK <--
                 runCatching { SyncAndroidKeyStore.delete(alias(key)) }
                 return
             }
@@ -59,7 +64,9 @@ class SyncSecretStore(context: Context) {
                 value.toByteArray(Charsets.UTF_8),
                 key,
             )
-            check(preferences.edit().putString(protected, encrypted).remove(key).commit())
+            // KMK -->
+            preferences.commitCredentials(protected to encrypted, key to null)
+            // KMK <--
         } catch (_: Exception) {
             throw IllegalStateException("Unable to persist sync credential")
         }

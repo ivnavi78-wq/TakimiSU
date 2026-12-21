@@ -55,6 +55,50 @@ class DriveHttpIntegrationTest {
         }
     }
 
+    // KMK -->
+    @Test
+    fun `first Drive snapshot is one direct upload with a returned revision`() {
+        val response = MockResponse.Builder().code(200)
+            .addHeader("Content-Type", "application/json")
+            .body("""{"id":"fixture-id","version":"1"}""")
+            .build()
+        Server(response).use { server ->
+            val saved = DriveHttpPolicy.createSnapshot(
+                drive(server),
+                "fixture",
+                ByteArrayContent("application/octet-stream", byteArrayOf(1, 2, 3)),
+            )
+            assertEquals("fixture-id", saved.id)
+            assertEquals(1L, saved.version)
+            val sent = server.requests.single()
+            assertEquals("POST", sent.method)
+            assertEquals("multipart", sent.url.queryParameter("uploadType"))
+            assertEquals("Bearer fixture-token", sent.headers["Authorization"])
+        }
+    }
+
+    @Test
+    fun `failed first Drive upload does not send the snapshot to a redirected location`() {
+        Server(MockResponse.Builder().code(200).body("{}").build()).use { target ->
+            val redirect = MockResponse.Builder().code(307)
+                .addHeader("Location", target.root + "session")
+                .addHeader("Content-Length", "0")
+                .build()
+            Server(redirect).use { server ->
+                assertThrows(Exception::class.java) {
+                    DriveHttpPolicy.createSnapshot(
+                        drive(server),
+                        "fixture",
+                        ByteArrayContent("application/octet-stream", byteArrayOf(4, 5, 6)),
+                    )
+                }
+                assertEquals(1, server.requests.size)
+                assertEquals(0, target.requests.size)
+            }
+        }
+    }
+    // KMK <--
+
     @Test
     fun `Drive transport does not forward credentials on redirect`() {
         Server(MockResponse.Builder().code(200).body("{}").build()).use { target ->

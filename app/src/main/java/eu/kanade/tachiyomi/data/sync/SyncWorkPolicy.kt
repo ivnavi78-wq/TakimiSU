@@ -20,6 +20,11 @@ internal object SyncWorkPolicy {
             Immediate(TAG_AUTO_NOW, setOf(TAG_JOB, TAG_AUTO, TAG_AUTO_NOW))
         }
 
+    // KMK --> Standalone requests are already addressed by name, including queued ones.
+    fun cancelRunningById(periodic: Boolean, tags: Set<String>): Boolean =
+        periodic || TAG_BEFORE_LIBRARY_UPDATE in tags
+    // KMK <--
+
     fun canEnqueue(
         requestedEpoch: Long,
         currentEpoch: Long,

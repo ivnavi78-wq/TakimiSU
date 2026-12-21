@@ -156,17 +156,15 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         DriveRevisionPolicy.requireUnchanged(remote?.revision, currentRevision(drive))
         caller.ensureActive()
 
-        val metadata = File().apply {
-            name = remoteFileName
-            mimeType = "application/octet-stream"
-            appProperties = mapOf("deviceId" to syncData.deviceId)
-        }
         beforeUpload()
         DriveRevisionPolicy.requireUnchanged(remote?.revision, currentRevision(drive))
         requireUnchangedSyncSettings()
         caller.ensureActive()
         val uploaded = if (remote != null) {
+            // KMK --> No account or installation identifier in file metadata.
+            val metadata = File().setName(remoteFileName).setMimeType("application/octet-stream")
             val request = drive.files().update(remote.revision.id, metadata, mediaContent)
+                // KMK <--
                 .setFields("id,version")
             // Direct upload sends the precondition with the write, rather than
             // only at resumable session initiation. Live server CAS is unverified.
@@ -174,10 +172,9 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
             request.requestHeaders.setIfMatch(checkNotNull(writeValidator))
             request.execute()
         } else {
-            metadata.parents = listOf("appDataFolder")
-            drive.files().create(metadata, mediaContent)
-                .setFields("id,version")
-                .execute()
+            // KMK -->
+            DriveHttpPolicy.createSnapshot(drive, remoteFileName, mediaContent)
+            // KMK <--
         }
         caller.ensureActive()
         requireUnchangedSyncSettings()
@@ -203,7 +200,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 .setSpaces("appDataFolder")
                 .setQ(query)
                 .setPageToken(pageToken)
-                .setFields("nextPageToken, files(id, name, version, appProperties)")
+                .setFields("nextPageToken, files(id, name, version)")
                 .execute()
             files.addAll(result.files.orEmpty())
             pageToken = result.nextPageToken
@@ -256,6 +253,17 @@ class GoogleDriveService(private val context: Context) {
     companion object {
         const val REDIRECT_URI = "eu.kanade.google.oauth:/oauth2redirect"
         private val authorizationAttempts = DriveAuthorizationAttempts(SystemClock::elapsedRealtime)
+
+        // KMK --> The exported activity accepts the scheme. Only the registered callback may consume an attempt.
+        internal fun stateFromCallback(callback: Uri): String? {
+            if (!callback.isHierarchical || callback.scheme != "eu.kanade.google.oauth" ||
+                callback.authority != null || callback.encodedPath != "/oauth2redirect" || callback.fragment != null
+            ) {
+                return null
+            }
+            return callback.getQueryParameters("state").singleOrNull()?.takeIf { it.isNotBlank() }
+        }
+        // KMK <--
 
         internal fun currentConnectionEpoch(): Long = authorizationAttempts.connectionEpoch()
 
@@ -475,14 +483,10 @@ class GoogleDriveService(private val context: Context) {
         var claimedAttempt: DriveAuthorizationAttempts.Attempt? = null
         var failureStage = "Проверка ответа Google"
         try {
-            require(
-                callback.isHierarchical && callback.scheme == "eu.kanade.google.oauth" &&
-                    callback.authority == null && callback.encodedPath == "/oauth2redirect" && callback.fragment == null,
-            ) {
-                "Invalid OAuth callback"
-            }
+            // KMK -->
+            val state = requireNotNull(stateFromCallback(callback)) { "Invalid OAuth callback" }
             failureStage = "Проверка сессии входа"
-            val state = callback.getQueryParameters("state").singleOrNull()
+            // KMK <--
             val attempt = checkNotNull(authorizationAttempts.consume(state)) { "Unrecognized or expired authorization attempt" }
             claimedAttempt = attempt
             failureStage = "Разрешение доступа"
