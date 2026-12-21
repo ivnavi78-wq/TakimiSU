@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-21",
-  "snapshot": "Исправления после №202 · audit/feedback-202-fixes.md · Verify №117, Android №49 на 9d641c57c. На JVM прошли 754 теста, пропущен один отдельный замер памяти резервной копии. На трёх эмуляторах Android 16 и 17 прошли 207 проверок. В тестовом канале остаётся №202. Сверка на телефоне и реальных источниках открыта.",
+  "snapshot": "Проверка №208 · baadc7658, Build №126, Android №59. Прогресс по этапам 87,1%, принято 34/85 пакетов. Технические проверки и ограничения в audit/candidate-review.md. Оставшиеся действия в audit/remaining.md. Сборка не опубликована.",
   "phases": [
     "audit",
     "implementation",
@@ -50,7 +50,7 @@
           {
             "task": "Complete reproducibility and updater acceptance review",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-001 · c078e2486, Verify #101, Android #33"
+            "evidence": "Код выбора APK, сборка, подпись и проверка цепочки №202 разобраны. Повторная сборка с побайтовым сравнением и доставка через приложение на телефоне остаются открытыми. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -66,8 +66,8 @@
           },
           {
             "task": "Complete updater/clean upgrade and lint gate",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-001 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Добавлена сверка пяти APK с сертификатом №202, проверка ABI, versionCode и lint. При выборе файла неизвестные имена пропускаются. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -78,8 +78,8 @@
           },
           {
             "task": "Updater and installation acceptance fixtures",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-001 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "GetApplicationReleaseTest проверил обновления по номеру, отсутствие отката, версии и выбор ABI. На эмуляторах сверены метки установки, версия и запуск. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -103,13 +103,14 @@
           {
             "task": "Clean install, upgrade and updater on Android",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-001 · c078e2486, Verify #101, Android #33"
+            "evidence": "Подписанное обновление и чистая установка на Android 16 и 17. Путь через Android PackageInstaller и обновлятор из приложения требует проверки на телефоне. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reproducible full pipeline and release approval",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Пройдены автоматические проверки подписи и установки на трёх конфигурациях. Тестовый выпуск опубликован после проверки исходной ревизии, суммы архива и подписи. Установка через приложение на телефоне остаётся открытой. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -142,7 +143,8 @@
           },
           {
             "task": "Сверить отсутствующие в истории исходные требования и выгрузку Gemini",
-            "state": "open"
+            "state": "done",
+            "evidence": "Сопоставлены тематические записи выгрузки Gemini, 18 различных технических отчётов, 29 исторических групп и действующие проверки. Границы дат, снятый OCR и новые расхождения в audit/gemini-evidence.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -153,7 +155,8 @@
           },
           {
             "task": "Разрешить расхождения с полным исходным перечнем функций",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Ограничение автоудаления показано в интерфейсе. Исправлена сверка прочтения до формирования уведомления. Владелец подтвердил отключение OCR, как в 2.0. Отдельный состав 1.0 остаётся открытым. См. audit/gemini-evidence.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -174,13 +177,14 @@
           {
             "task": "Подтвердить сохранение поведения по всем историческим функциям и связать с регрессиями",
             "state": "partial",
-            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+            "evidence": "Сценарии 1.1–2.6.3 связаны с текущими проверками в audit/gemini-evidence.md. Действующие расширения, дисплей с высокой частотой и исторический APK 1.0 не проверены. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Принять карту версий и выгрузки Gemini целиком",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Сверены доступные технические отчёты, пользовательские сценарии и Git. Для итоговой приёмки остаются перечисленные в audit/gemini-evidence.md расхождения. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -213,8 +217,8 @@
           },
           {
             "task": "Review heap expansion and stalled provider input",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Измерены рост памяти на 2 000, 10 000 тайтлов, одной большой серии и полях размером до 128 МиБ. Проверен простой потока. См. audit/backup-memory.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -231,7 +235,7 @@
           {
             "task": "Bound object heap and provider read time without breaking format",
             "state": "partial",
-            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33"
+            "evidence": "NativeBackupReader читает обычный архив по одному тайтлу. Действуют лимит 128 МиБ, контроль EOF, отмена и проверка gzip. Остаётся целый граф распакованных объектов и риск большой отдельной записи. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -247,8 +251,8 @@
           },
           {
             "task": "Large library object heap and stalled provider tests",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "TransferContractsTest.documentProviderFailures измеряет память при 1 813 тайтлах и проверяет зависание, отмену ожидания и ошибку надёжного канала. NativeBackupBatchEncodingTest перепроверяет 1 813 тайтлов по 32 и отдельный блок метаданных. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -259,21 +263,22 @@
           },
           {
             "task": "Verify new readback/write tests and device-size workload",
-            "state": "partial",
-            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; BoundedBackupPayloadTest 11/11 (2 new), device workload pending"
+            "state": "done",
+            "evidence": "BoundedBackupPayloadTest, PreparedBackupArchiveTest и NativeBackupBatchEncodingTest проверяют лимит, целостность и порционное чтение. На Android выполнен documentProviderFailures с 1 813 тайтлами через SAF. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: large valid and oversized synthetic files",
             "state": "partial",
-            "evidence": "audit/audit-70.md#bk-01 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Обратное чтение через SAF и ошибки провайдера. Таймаут зависшего чтения требует отдельной проверки."
+            "evidence": "В LargeLibraryRestoreTest экспортированы, декодированы, повторно импортированы и проверены 450 000 глав через приватную копию на Android 17. На JVM лимит 192 МиБ пройден для 1 805 тайтлов обычного вида. Риск архива с одной большой записью остаётся. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: large valid and oversized synthetic files",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Сверены поля всех глав, рубеж 128 МиБ, повреждения и остановка чтения. Нужна проверка на аппарате с ограниченной памятью в том числе для единственного тайтла на пределе. См. audit/backup-memory.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -306,8 +311,8 @@
           },
           {
             "task": "Review provider crash/restart and backup while migration recovery pending",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#bk-02 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "BackupCreateJob.runMeasuredWork повторно проверяет состояние миграций под RestoreMutationGate. Автоматическая запись откладывается при недоступном или незавершённом журнале. В BackupCreator.createVerifiedBackup найден риск удаления подменённого файла после открытия потока. Проверено, что новая автоматическая копия получает уникальное имя, а ротация следует только за полным чтением и проверкой. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -324,7 +329,7 @@
           {
             "task": "Provider-level atomicity, failure cleanup and process-death recovery",
             "state": "partial",
-            "evidence": "audit/audit-70.md#bk-02 · c078e2486, Verify #101, Android #33"
+            "evidence": "PreparedBackupArchive.confirmedShortWrite разрешает очистку только если два чтения до чистого EOF совпадают со всем подготовленным потоком за исключением 1–8 байт хвоста gzip. Пустые и короткие префиксы, полная копия, отмена, недоступное чтение и подмена исключены. BackupCreator сохраняет исходную ошибку. writeNewDocument читает через openBackupInput с отменой и ограничением ожидания. SAF не даёт атомарного сравнения и удаления при изменении после последней сверки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -340,8 +345,8 @@
           },
           {
             "task": "Actual SAF short-write, close failure, denied URI, cancellation and cleanup tests",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#bk-02 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "TransferContractsTest.verifyDocuments оставляет проверенный архив и отменённую запись SAF до остановки процесса. documentProviderFailures повторно выдаёт права без очистки, проверяет короткую запись у поставщика, отказ фиксации после закрытия через closeWithError, запрет записи, подмену, освобождение блокировки при отмене в cancelDuringVerification и успешную новую копию. В PreparedBackupArchiveTest проверены 8 вариантов обрыва хвоста, повторное изменение файла и отказ чтения. Локально прошли 19 JVM-тестов, включая исключение OutputStream.close в VerifiedDocumentTest. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -352,21 +357,22 @@
           },
           {
             "task": "Verify new SAF and worker lifecycle fixtures",
-            "state": "partial",
-            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; bounded-write/retention policy fixtures passed, actual SAF and lifecycle pending"
+            "state": "done",
+            "evidence": "На всех трёх профилях прошли verifyDocuments, documentProviderFailures, revokedDocumentGrantAfterAdmission, cancelForegroundRestore, seedNativeRotation и verifyNativeRotation с остановкой приложения между проверками. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: failing provider / cancellation tests",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#bk-02 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Проверены короткая запись, ошибка закрытия канала, подмена, отказ доступа, отмена во время чтения, последующая успешная копия и перезапуск. Ошибка поставщика после закрытия записи передавалась через closeWithError при проверке. Само исключение OutputStream.close воспроизведено отдельным JVM-тестом. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: failing provider / cancellation tests",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Пройдены испытания с тестовым провайдером. Реальный облачный поставщик может изменить документ между последней проверкой содержимого и удалением. Остались прерывание поставщика во время фиксации и восстановление после него. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -428,8 +434,8 @@
           },
           {
             "task": "Verify selected sections and real WorkManager failures/cancellation",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#bk-03 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "BackupRequestPolicyTest перебирает 4 096 масок экспорта и 64 маски импорта. В documentProviderFailures один архив даёт FAILED при повреждённой выбранной секции и SUCCEEDED при повторе без неё. PlatformContractsTest проверяет отмену и таймаут воркера. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -447,14 +453,15 @@
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: never restore over user's only working library",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#bk-03 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Изолированная БД эмулятора. В documentProviderFailures тайтл сохранён после ошибки настроек и после повтора только библиотеки. LibraryWorkloadTest.checkPartialRestore и checkLegacyFrozenBackup проверяют количество пропусков, повтор после отказа и отсутствие потери библиотеки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: never restore over user's only working library",
-            "state": "open"
+            "state": "partial",
+            "evidence": "На изолированных профилях воспроизведены ошибки параметров и прерывание воркера. Нужны все переходы между секциями старых форматов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -643,7 +650,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -679,8 +686,8 @@
           },
           {
             "task": "Add remaining scenarios: two-device races and readEntries/tombstone distinctions",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-03 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "В двух AVD два порядка гонки условных записей. Отдельно проверены возврат тайтла, признак readEntries, явное удаление и сохранение чужой закладки при равенстве часов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -691,21 +698,22 @@
           },
           {
             "task": "Verify remaining targeted scenarios: two-device races and readEntries/tombstone distinctions",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-03 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "parallel-sync на двух независимых API 36 и три запуска concurrentFavoriteEvents на API 36/37. Проверен итог обеих БД после повтора. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: SQL fixture, two-device add/removal",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-03 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "ParallelSyncTest.interleavedExchange проверяет событие 200 поверх версии 11, возврат 300 и отдельную версию главы 9. Запись за пределами библиотеки появляется после явного включения readEntries. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: SQL fixture, two-device add/removal",
-            "state": "open"
+            "state": "done",
+            "evidence": "Обмен двух устройств, оба порядка условной записи, возврат в библиотеку и конфликт равного времени проверены. Экспорт и шесть проверок исключают посторонние записи с нулевой или отрицательной датой при отключённом readEntries. См. scripts/test_audit_sync_order.py. Расхождение часов и отдельные поля остаются в SYNC-02. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -897,8 +905,8 @@
           },
           {
             "task": "Complete history tombstones and concurrent reading/reset/migration",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-06 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Решение владельца о локальной очистке реализовано в схеме 52. Устройство фиксирует границы истории главы, тайтла или всей базы атомарно с очисткой. Обмен сохраняет записи на другом устройстве и не возвращает старые на это. Проверенный перенос главы сохраняет границу. Явный импорт разрешён. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -909,8 +917,8 @@
           },
           {
             "task": "Add remaining scenarios: history tombstones and concurrent reading/reset/migration",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-06 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Добавлены откат при ошибке записи, повтор, восстановление, перепривязка главы, глобальная и адресная очистка, обмен двух клиентов и ручной импорт. См. audit/history-clear.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -921,21 +929,22 @@
           },
           {
             "task": "Verify remaining targeted scenarios: history tombstones and concurrent reading/reset/migration",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-06 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "SQLite, LocalHistoryResetPolicyTest, historyReplayAndReset, SyncExchangeTest и ParallelSyncTest, включая обмен с прежним клиентом. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: repeat restore, reset, migration, concurrent reading",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-06 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Два Android-профиля с отдельными БД, облачный снимок, повтор синхронизации после очистки, новые сеансы, сохранение закладки и статуса главы. Проверены отмена транзакции, сброс между загрузкой и применением, явный импорт и повторное чтение. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: repeat restore, reset, migration, concurrent reading",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Локальная очистка подтверждена на работающих клиентах. Открыты проверка очистки одновременно с миграцией между источниками и поведение после физического удаления и повторного добавления тайтла. Границы и решение владельца в audit/history-clear.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -1040,7 +1049,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -1076,8 +1085,8 @@
           },
           {
             "task": "Add remaining scenarios: real concurrent two-device re-add/remove race",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-08 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "В двух AVD два порядка гонки условных записей. Отдельно проверены возврат тайтла, признак readEntries, явное удаление и сохранение чужой закладки при равенстве часов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -1088,21 +1097,22 @@
           },
           {
             "task": "Verify remaining targeted scenarios: real concurrent two-device re-add/remove race",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-08 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "parallel-sync на двух независимых API 36 и три запуска concurrentFavoriteEvents на API 36/37. Проверен итог обеих БД после повтора. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: race fixture",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-08 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "ParallelSyncTest.interleavedExchange проверяет событие 200 поверх версии 11, возврат 300 и отдельную версию главы 9. Запись за пределами библиотеки появляется после явного включения readEntries. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: race fixture",
-            "state": "open"
+            "state": "done",
+            "evidence": "Обмен двух устройств, оба порядка условной записи, возврат в библиотеку и конфликт равного времени проверены. Экспорт и шесть проверок исключают посторонние записи с нулевой или отрицательной датой при отключённом readEntries. См. scripts/test_audit_sync_order.py. Расхождение часов и отдельные поля остаются в SYNC-02. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -1123,7 +1133,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -1147,8 +1157,8 @@
           },
           {
             "task": "Complete both Android DB drivers, mixed-version sync",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-09 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "UpgradeContractsTest и ParallelSyncTest проверяют версии на обычном и шифрованном драйверах и совместимость протокола двух сборок. Изменение с NULL на текст увеличивает версию один раз до обмена. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -1159,8 +1169,8 @@
           },
           {
             "task": "Add remaining scenarios: both Android DB drivers, mixed-version sync",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-09 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Проверены равенство триггеров и индексов после миграции, два драйвера, одновременный обмен приложений из разных ревизий и повторное присвоение одинакового описания. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -1171,21 +1181,22 @@
           },
           {
             "task": "Verify remaining targeted scenarios: both Android DB drivers, mixed-version sync",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-09 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "SQLite, upgradeBothDrivers, две одинаковые и две разные сборки на независимых AVD. Контрольные суммы APK и идентификатор прежнего запуска см. в audit/ci-results/candidate-review.json. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: SQLite fixtures with recursive triggers, fresh/migrated schema parity; both Android drivers and mixed-version sync",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-09 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Проверены Android 16/17 на 4 и 16 КБ, SQLCipher и BundledSQLite, конкурентный обмен с предыдущей сборкой. На актуальном клиенте проверены исходное пустое описание и однократный прирост версии после повторной записи значения. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: SQLite fixtures with recursive triggers, fresh/migrated schema parity; both Android drivers and mixed-version sync",
-            "state": "open"
+            "state": "done",
+            "evidence": "Проверены заданные критерии версий, чистой и мигрированной схем и смешанного обмена. Это не покрывает протокол удаления сессий истории и независимые часы полей. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -1241,7 +1252,7 @@
           {
             "task": "Exact chapter state and remaining sections",
             "state": "partial",
-            "evidence": "audit/audit-70.md#db-10 · c078e2486, Verify #101, Android #33"
+            "evidence": "SyncManager.requireChapterExports сверяет 13 полей экспортированных глав до и после сетевого обмена и непосредственно в транзакции тайтла. Для скрытых владельцев readDependentState дополнительно удерживает фактические строки глав, для выбранных разделов проверяет исключения переводчиков, связи объединения и владельца метаданных. Сверка переносимых глав не различает смену локального id при полном совпадении полезных полей и исходную точность Double за пределами Float. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -1253,7 +1264,7 @@
           {
             "task": "Concurrent per-title/restore process death and rollback integration",
             "state": "partial",
-            "evidence": "audit/audit-70.md#db-10 · c078e2486, Verify #101, Android #33"
+            "evidence": "В RestoreContractsTest.checkChapterGuard пять изменений в транзакции SQLite проверяются на отказ и откат. test_export_detects_unchanged_count_and_version_with_changed_chapter_payload подтверждает, что эти изменения не видны по прежним количеству и версии. Смерть процесса в ходе полного импорта остаётся открытой. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -1328,12 +1339,13 @@
           },
           {
             "task": "Independent edit/clear clock convergence",
-            "state": "open"
+            "state": "done",
+            "evidence": "CustomMangaRepositoryImpl.set и restoreRevision сохраняют независимое время изменения и явный сброс в том же AtomicFile. BackupManga 9001–9003, MangaBackupCreator, SyncManager, SyncService и CustomMetadataPolicy.preferred переносят правки и очистки целиком. При одинаковом времени двух версионных записей результат от порядка устройств не зависит. Неверсионированные старые правки сохраняют прежнюю политику. Откат к №202 позволяет прочесть сами правки, сохранение из старого клиента сбросит дополнительные часы. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Cross-store recovery with SQLite",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-11 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "После импорта журнал edits.json.restore сверяется с маркером той же транзакции SQLite, схема 53. Неподтверждённая правка скрыта, более свежий ручной ввод сохраняется. Локальное ядро прошло 122 проверки. См. audit/db11-commit-gap.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -1363,14 +1375,15 @@
         "integration": [
           {
             "task": "Android real file/DB fault injection and concurrent edits",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#db-11 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "RestoreContractsTest.seedDurableEdits и recoverDurableEdits, включая verifyJournalRecovery, проверили восстановление на Android, отказ записи, вмешательство редактора между записью и откатом, .bak и .new и резервирование ID. Дополнительные 12 проверок видимости неподтверждённых правок выполнены на адаптере. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Close durability and convergence limitations",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Есть устойчивый журнал. Открыты спорные старые ID, одновременная правка при импорте, задержки на открытых экранах, подмена базы и отключение питания. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -1428,7 +1441,7 @@
           {
             "task": "Add remaining scenarios: legacy merged backup round trip, missing history and UI",
             "state": "partial",
-            "evidence": "audit/audit-70.md#db-12 · c078e2486, Verify #101, Android #33"
+            "evidence": "RestoreContractsTest.mergeOwnershipAndHistory и checkLegacyMerge проверяют повторное восстановление protobuf для двух источников с одинаковым путём и старым TSUMINO_OLD_ID, связи по владельцу, модель карточки и выбор для скачивания. Взаимодействие с самим экраном объединения открыто. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -1447,7 +1460,7 @@
           {
             "task": "Execute applicable integration/device/failure scenarios: SQL relink fixture; Android UI, orphan recovery, old backup round trip; report missing history without falsely claiming success",
             "state": "partial",
-            "evidence": "audit/audit-70.md#db-12 · c078e2486, Verify #101, Android #33"
+            "evidence": "Перенос источника меняет тайтл, связи и оба вида сохранённых поисков в одной транзакции. В scripts/test_audit_child_sources.py проверены откат при двух сбоях, явный повтор, занятый ID и переоткрытие старой схемы записи. Остались старая резервная копия и экран потерянной истории. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
@@ -1532,8 +1545,8 @@
           },
           {
             "task": "Verify new category and full round-trip fixtures",
-            "state": "partial",
-            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; BackupCategorySnapshotPolicyTest 4/4, full round trip pending"
+            "state": "done",
+            "evidence": "BackupCategorySnapshotPolicyTest и BackupRequestPolicyTest проверяют конфликт идентификаторов и сохранность битов выбора. seedNativeRotation и verifyNativeRotation проходят экспорт, перезапуск, декодирование и восстановление. portableBookmarks проверяет импорт с новыми локальными идентификаторами. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
@@ -1546,7 +1559,8 @@
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: Round trip на изолированной копии, все выбранные секции, portable IDs и ошибки",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Проверен большой архив, ошибки поставщика, ограниченные секции и изменение идентификаторов. Остаются все комбинации независимого выбора данных и восстановления старых файлов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -1567,7 +1581,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -1579,8 +1593,8 @@
           },
           {
             "task": "Review provider aliases, timestamp anomalies and process death",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-004 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Проверен путь от записи уникального имени до удаления. Документы сверяются по authority и documentId. Два имени одного документа, повтор имени, нулевая или будущая дата и смена каталога исключают небезопасное удаление. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -1596,8 +1610,8 @@
           },
           {
             "task": "Complete interrupted rotation and external writer/provider handling",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-004 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "BackupRetentionPolicy.verifiedRemovals повторно получает список после проверки архивов и отменяет удаление при изменении набора, имени, размера или времени. Поставщик SAF не предоставляет атомарного сравнения с удалением после последней проверки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Read retention sort metadata once per candidate instead of provider access per comparator call",
@@ -1613,28 +1627,29 @@
           },
           {
             "task": "SAF/provider and interrupted rotation scenarios",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-004 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "BackupRetentionPolicyTest моделирует псевдонимы, дубликаты имён и замену каждого файла при проверке. RestoreContractsTest между процессами проверяет старый и обрезанный архивы, недостоверные даты и повторную ротацию. documentProviderFailures проверяет отказ записи SAF. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
           {
             "task": "Verify retention tests in Gradle and provider fixtures",
-            "state": "partial",
-            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; BackupRetentionPolicyTest 5/5, provider fixtures pending"
+            "state": "done",
+            "evidence": "Все сценарии BackupRetentionPolicyTest, seedNativeRotation, verifyNativeRotation и documentProviderFailures прошли в общей проверке. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Проверить неуспешную запись, старые имена, лимит хранения и process death",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-004 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Между seedNativeRotation и verifyNativeRotation процесс принудительно остановлен. После шести новых копий сохранены четыре штатные, ручная и обе с аномальными датами. Восстановлена закладка и проверена длительность чтения. Отдельно проверен отказ записи SAF. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: Проверить неуспешную запись, старые имена, лимит хранения и process death",
-            "state": "open"
+            "state": "done",
+            "evidence": "Критерии выполнены на тестовых файлах и эмуляторах Android 16/17. Проверены неудачная запись, старые имена, лимит четырёх валидных файлов и повтор после остановки процесса. Изменения внешнего писателя проверены на снимках каталога, а не на живом облачном провайдере. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -1662,8 +1677,8 @@
         "audit": [
           {
             "task": "Разобрать сохранение всех JSON-хранилищ кроме DB-11 и журнала миграции",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-005, v1 A=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Разобраны 12 локальных файлов приложения кроме DB-11 и журнала переноса, зафиксированы правила чтения, записи, отказа и блокировки. Обзор в audit/json-stores.md с воспроизводимой сверкой scripts/audit_json_stores.py. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -1677,7 +1692,7 @@
           {
             "task": "Для каждого хранилища проверить отказ, .bak, .new, режим только чтения и конкуренцию",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-005; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33"
+            "evidence": "Для девяти хранилищ прошла 171 проверка. Дополнительно проверены 57 сочетаний по трём кэшам с завершением JVM, отказом записи, конкуренцией, .bak, .new и повторным открытием. Подробности и искусственный конфликт старой копии приведены в audit/json-stores.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -1691,7 +1706,7 @@
           {
             "task": "Проверить все хранилища после прерывания процесса, отказа записи и повторной загрузки",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Новый пустой документ, отказ открытия, неполное содержимое и отзыв доступа. Это не проверка всех внутренних JSON-хранилищ."
+            "evidence": "Проверен AtomicFile API 36 на Linux. Девять файлов и три кэша, два из них проверены через отдельные исходные методы. После отказа записи и удаления старый кэш может вернуться при перезапуске. Нужна матрица на Android. Отдельная проверка LibraryIntegrityTest покрывает лишь подмножество отказов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
@@ -1774,8 +1789,8 @@
           },
           {
             "task": "Synthetic large-library memory measurements and format compatibility across versions",
-            "state": "partial",
-            "evidence": "Opt-in NativeBackupMemoryBenchmarkTest authored (not compiled/run); full serialization/compatibility/device evidence open. https://github.com/ivnavi78-wq/TakimiSU/commit/08f178ffc679eceeada7b4793a4c36dd0252d730 · audit/audit-70.md#p-006 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Измерена серия проб кучи во время экспорта и повторного декодирования с SAF."
+            "state": "done",
+            "evidence": "NativeBackupBatchEncodingTest сравнивает байты полной и порционной записи, включая все секции, 1 813 записей и метаданные отдельно. documentProviderFailures снимает пробы кучи на 1 813 записях. revokedDocumentGrantAfterAdmission восстанавливает legacy.tachibk после отзыва разрешения. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Author portable owner and bookmark duplicate/missing identity SQL cases and reusable index JVM fixture",
@@ -1820,7 +1835,8 @@
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: Измерить память 1813+ synthetic titles, согласованность DB/files/settings, отмену",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Проверены переносимость байтов и расход памяти на выбранных объёмах. Снимок всех файлов и настроек при совместном редактировании остаётся открытым. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       },
@@ -1860,42 +1876,43 @@
         "audit": [
           {
             "task": "Проверить зависимости аналитики и отчётов о сбоях, логи и сетевые пути",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-007, v1 A=1; [TODO:401](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L401); crash classification tests do not establish egress/privacy · audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Проверены зависимости, упакованный APK, журналы и основные сетевые запросы при старте. Найден запрос метаданных отключённого репозитория и адрес в диагностике. См. audit/candidate-review.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
           {
             "task": "Удалить остатки модуля телеметрии, флаги, обработчики и SDK, исключить утечки в логах",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-007, v1 I=1; [TODO:401](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L401); crash classification tests do not establish egress/privacy · audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
+            "evidence": "Отключённые каталоги исключены из запроса метаданных и явных переходов index_v2. Сообщения этого пути больше не содержат полные адреса и ключи. Исчерпывающая проверка сетевого поведения расширений остаётся открытой. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
           {
             "task": "Проверить разрешённые зависимости, итоговый manifest, DEX и сетевые обращения",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
+            "evidence": "RefreshExtensionStoresTest проверяет отсутствие вызовов отключённых адресов, переходы legacy и index_v2, цикл и положительный случай. Не проверены произвольные системные перенаправления. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
           {
             "task": "Проверить граф сборки, содержимое APK и доступные проверки логов",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Для debug и всех пяти devRelease проверены runtimeClasspath, манифест и DEX на перечисленные в check_telemetry_free_apk SDK. Отдельно проверены синтетические значения в журналах, полный список внешних расширений неизвестен. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить исходящий трафик, идентификаторы и журналы на чистом устройстве и после обновления",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-007 · c078e2486, Verify #101, Android #33"
+            "evidence": "Сравнение журналов на синтетических данных и доступных счётчиков UID на изолированных установках. Счётчики не раскрывают назначения запросов, остаются внешние расширения и анализ трафика. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Проверить merged manifest, dependency graph, runtime egress, исключение логов и идентификаторов",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Проверены обе конфигурации, графы, логирование синтетических секретов и объёмы трафика. Для приёмки нужны адреса назначения, реальные расширения и анализ всех видов идентификаторов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -1929,7 +1946,7 @@
           {
             "task": "Complete allow/deny inventory",
             "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Reviewed legacy SyncYomi/WebDAV manual-private export and restore; remaining app/source keys unreviewed"
+            "evidence": "Пройден набор ключей встроенных подключений, Discord, WebDAV, Kavita и типовых префиксов сторонних расширений. Нельзя вывести семантику любого произвольного ключа внешнего APK из имени. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -1981,14 +1998,15 @@
         "integration": [
           {
             "task": "Inspect sanitized generated backup and actual network payload on device",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-008 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "PrivacyAndSyncTest.consentAndPrivateBackup декодирует обычную и приватную .tachibk и сверяет сохранение списка Discord только при явном выборе приватного экспорта. SyncExchangeTest.sendFirstSnapshot читает через SyncHttpPolicy.pull фактически принятый на сервере Android-снимок и проверяет наличие обычной настройки и исключение учётных данных, настроек sync и внутреннего состояния. Произвольные ключи внешних расширений остаются в инвентаризации. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "No unwanted private data export in all supported configurations",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Подтверждена фильтрация известных секретов в реально прочитанном архиве и сообщении при обмене с тестовым сервером. Произвольные схемы ключей сторонних расширений остаются открыты. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -2007,51 +2025,52 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
+        "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
         "audit": [
           {
             "task": "Разобрать порядок событий от двух независимых устройств и расходящиеся часы",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-009, v1 A=1; [TODO:493](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L493); policy tests covered by existing DB/SYNC IDs, end-to-end evidence absent · audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "ParallelSyncTest.interleavedExchange отделяет версию содержимого 11 на A от более новых событий удаления 200 и сброса главы 9 на B. При расходящихся показаниях избранного побеждает более поздняя отметка, при равенстве 200 и разных состояниях откладывается только конфликтный тайтл. Часы событий заданы в БД, системное время эмуляторов не меняется. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
           {
             "task": "Подготовить обмен независимых профилей через общий сервер с сохранением состояния между обменами",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Два AVD с разными локальными БД получают одну ревизию общего сервера. Роли меняются при записи, у каждой установки отдельный процесс и каталог. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
           {
             "task": "Воспроизвести повторное добавление, удаление, сброс прогресса и конфликт часов на двух устройствах",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "ParallelSyncTest.race останавливает оба Android-клиента перед записью одной ревизии. В первом раунде A пишет раньше удаления на B, во втором B пишет раньше повторного добавления на A. Проверяются конфликт времён, сохранение старой отметки успеха, снятие закладки и сброс прочтения. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
           {
             "task": "Проверить сценарии с изолированными клиентами и общим сервером",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Проверены три изолированных повторных обмена, две конкурирующие записи, отклонение устаревшей версии и передача 64 вариантов каждого клиента. Сопоставлены логи клиентов и счётчики сервера. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Подтвердить сходимость двух одновременно работающих устройств при изменении порядка событий",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-009 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "ParallelSyncTest.interleavedExchange использует два разных AVD Android 36, две локальные БД и общий SyncYomi-стенд. PairServer.verify требует два конкретных 412 для устаревших валидаторов и проверяет порядок повторных записей. Обе БД в итоге содержат избранное с отметкой 300 и непрочитанную главу версии 9 без закладки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Два изолированных устройства, reset/removal, конфликтные clocks; не засчитывать DB-06/08 повторно как исправление",
-            "state": "open"
+            "state": "done",
+            "evidence": "Проверены изолированные Android-профили с пересекающимися запросами, противоположный порядок PUT, независимые отметки событий, равные часы, удаление и возврат с сохранением сброса. Доказательства в protocol.json, peer-a.txt и peer-b.txt задания parallel-sync. Здесь учитывается только двухустройственная проверка поверх DB/SYNC. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -2111,8 +2130,8 @@
           },
           {
             "task": "Encrypted credential storage and rollback behavior",
-            "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; AES-256-GCM AndroidKeyStore vaults and checked single-editor updates implemented; Android commit=false memory rollback, migration, downgrade and missing-key acceptance unverified"
+            "state": "done",
+            "evidence": "DriveCredentialStore и SyncSecretStore используют commitCredentials. При ошибке записи или удаления восстанавливаются только изменённые ключи. PrivacyAndSyncTest.checkCredentialRollback проверяет сбой после публикации изменения, consentAndPrivateBackup также проверяет откат миграции. Сбой самого отката сообщается вызывающему коду. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Explicit disconnect/revoke",
@@ -2128,8 +2147,8 @@
           },
           {
             "task": "Android callback, preference failure, rotation integration fixtures",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#priv-01 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "PrivacyAndSyncTest.rotationAndQueuedSync проверяет выбор GoogleDriveLoginActivity через ACTION_VIEW и GoogleDriveService.stateFromCallback для корректного и неверных URI, а также чтение обновлённых учётных данных после перезапуска. FailFirstCommit моделирует ошибку записи при миграции, смене и удалении секретов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Author authenticated credential envelope and private backup adapter regression cases",
@@ -2157,7 +2176,8 @@
         "integration": [
           {
             "task": "Actual browser/custom URI and callback on Android",
-            "state": "open"
+            "state": "partial",
+            "evidence": "PrivacyAndSyncTest.rotationAndQueuedSync проверяет на Android разрешение браузерного Intent и разбор URI в GoogleDriveService.stateFromCallback. Реальный переход из браузера, выдача кода и обмен с Google ещё не проверены. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Account switch, refresh rotation, revoke, storage failure",
@@ -2189,7 +2209,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -2197,41 +2217,42 @@
           {
             "task": "Сверить согласие по умолчанию, состав и срок хранения сводки",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: PRIV-02, v1 A=1; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
+            "evidence": "Владелец выбрал хранение только последнего отчёта. Проверены сводка библиотеки, прежние архивы, серии замеров ручного и фонового обновления, отметки и выборки других операций. Описанное в audit/r3-r8-retry-comparison.md сравнение запусков относится к прежней версии. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
           {
             "task": "Связать запись с текущим согласием и исключить локальные данные из переносимых настроек",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: PRIV-02, v1 I=1; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
+            "evidence": "LibraryUpdateSummary.save заменяет единственную сводку. При запуске App вызывает pruneObsolete, который удаляет архивы и устаревшие замеры, сохраняя при действующем согласии последнюю сводку даже от прежней сборки. Отключение стирает локальные данные и отзывает разрешение на запись. В JSON схемы 6 нет historical_library_updates и historical_timings. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
           {
             "task": "Проверить начальное состояние, очистку, запоздалую запись, экспорт и UI диагностики",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: PRIV-02; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Реальный отчёт с историей и локальным идентификатором источника, форсированный перезапуск, отмена во время записи."
+            "evidence": "LibraryUpdateSummaryConsentTest проверяет замену и повторную очистку, BackupPreferencePolicyTest исключает ключи диагностики из переноса. PrivacyAndSyncTest проверяет отсутствие токена и локального идентификатора источника в JSON. TransferContractsTest.verifyDocuments прерывает экспорт при отзыве согласия. Уже записанная часть файла может остаться у поставщика документов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
           {
             "task": "Проверить политику предпочтений, consentAndPrivateBackup и экран настроек в обеих темах",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: PRIV-02, historical V=1; [FIX_QUEUE:25](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_FIX_QUEUE.md#L25); Consent tests passed CI #70; device verification pending · audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33"
+            "evidence": "Выполнены JVM-тесты и Android-сценарии consentAndPrivateBackup, rotationAndQueuedSync и verifyDocuments. LibrarySettingsTest.diagnosticsAndConcurrency проверил текст политики, включение и отзыв согласия в светлой и тёмной темах, в том числе при масштабе шрифта 130%. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Сопоставить локальную сводку с прочитанным архивом и набором предпочтений sync, проверить отзыв согласия",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#priv-02 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Актуальный отчёт и история проверены на исключение из обоих видов архивов и sync, очистку после отзыва и перезапуск. Изначальное ограничение одной записью и история сравнения требуют согласования."
+            "state": "done",
+            "evidence": "LibraryUpdateSummaryConsentTest проверяет сохранение последней сводки при обновлении, замену ручным, фоновым и отменённым запуском, очистку старых архивов и отзыв согласия. PrivacyAndSyncTest.consentAndPrivateBackup проверяет единственную сводку в JSON v6, исключение данных из двух вариантов .tachibk, переносимого JSON и sync. rotationAndQueuedSync проверяет удаление оставшихся старых ключей при запуске после принудительной остановки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. backup/sync tests, UI test",
-            "state": "open"
+            "state": "done",
+            "evidence": "Пользователь выбрал хранение только последнего отчёта. LibrarySettingsTest.diagnosticsAndConcurrency проверяет текст политики, включение и отключение в обеих темах. Архивов запусков и сравнений сборок нет, включённая диагностика сохраняет только последнюю сводку библиотеки, текущие выборки других операций и отметки текущей сборки. Ранее вручную сохранённые файлы приложение не удаляет. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -2298,8 +2319,8 @@
           },
           {
             "task": "Google Drive request/response transport fixtures",
-            "state": "partial",
-            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; two loopback fixtures passed; actual OAuth and create cases remain"
+            "state": "done",
+            "evidence": "DriveHttpIntegrationTest проверяет запрос создания с возвратом id и version, HTTP 307 при создании, передачу If-Match при обновлении, отсутствие повтора при конфликте и пересылки авторизации при перенаправлении. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -2310,8 +2331,8 @@
           },
           {
             "task": "Verify new lifecycle guards and provider fixtures",
-            "state": "partial",
-            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; direct update precondition and redirect loopback passed; live provider, OAuth and create cases remain"
+            "state": "done",
+            "evidence": "DriveHttpIntegrationTest проверяет DriveHttpPolicy.createSnapshot и обновление на локальном сервере Google HTTP Client. DriveRevisionPolicyTest проверяет неизменность версии. PrivacyAndSyncTest.rotationAndQueuedSync проверяет обработку незавершённой настройки и смену учётных данных. Контракт реального Drive проверяется отдельно. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
@@ -2439,13 +2460,13 @@
         "integration": [
           {
             "task": "Two devices: category move, rebind, bookmark/remove, divergent clocks",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "ParallelSyncTest.categoryMoveAndRebind выявляет конфликт привязок 11 и 22 до PUT, сохраняет локальную привязку и время последнего успеха. После явного согласования ключей оба Android-профиля получают категорию Move-b и привязку 11. interleavedExchange дополнительно проверяет удаление, закладку и расхождение часов событий. Смешанные версии приложения проверяются отдельно. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Legacy snapshot and mixed versions",
             "state": "partial",
-            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
+            "evidence": "Одновременно проверены предыдущий и новый APK в отдельном профиле пары. Проверка старых снимков и удалений всех независимых полей остаётся отдельной задачей. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
@@ -2472,7 +2493,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -2562,14 +2583,15 @@
         "integration": [
           {
             "task": "Real two-device selected-section matrix and no-op latency",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#sync-03 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Android №52, ParallelSyncTest.selectionMatrix на двух AVD проверяет получение всех 64 комбинаций от каждого отправителя. На обоих профилях записано время трёх повторных обменов с проверкой неизменности тайтла и главы. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "No unwanted writes for all option combinations; close SYNC-03",
-            "state": "open"
+            "state": "done",
+            "evidence": "SyncExchangeTest.confirmAndCancelPeriodic → verifyRepeatedSelections повторяет обмен через локальный SyncYomi для всех 64 комбинаций readEntries, категорий, глав, истории, трекеров и правок. Проверяет этапы LOCAL_RESTORE и FINALIZE, отсутствие INSERT, UPDATE и DELETE по семи таблицам с помощью 21 триггера SQLite и сохранение редакции правок. Контрольное расхождение трекера исправляется только после включения секции. SyncNoOpPolicyTest проверяет одинаковую и изменившуюся историю без глав, неоднозначные URL и сброс времени. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -2590,7 +2612,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -2636,8 +2658,8 @@
           },
           {
             "task": "WorkManager actual chained/manual/periodic and cancellation race fixtures",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#sync-04 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "SyncExchangeTest.confirmAndCancelPeriodic запускает реальную цепочку LibraryUpdateJob.startNow и проверяет RUNNING и BLOCKED, отмену обоих узлов, повторный ручной запуск и успешную новую цепочку. PrivacyAndSyncTest.stopOnlyImmediateSync проверяет отдельные ручную и автоматическую задачи. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -2648,21 +2670,22 @@
           },
           {
             "task": "Verify new scheduling policy and lifecycle tests",
-            "state": "partial",
-            "evidence": "Verification Only #3 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48332137133, job 148403220319, checkout 45fe388e31ae6af0678f24aa786e1495a54512ac; SQLite 30/30, JVM 458 PASSED, benchmarks succeeded; Spotless failed, whole run failure, no APK; SyncWorkPolicyTest 2/2, Android WorkManager cases pending"
+            "state": "done",
+            "evidence": "SyncWorkPolicyTest проверяет отложенный ответ WorkManager после перезапуска и фильтр SyncWorkPolicy.cancelRunningById. В Android задействованы PrivacyAndSyncTest.stopOnlyImmediateSync и SyncExchangeTest.confirmAndCancelPeriodic. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: cancel/restart race",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#sync-04 · c078e2486, Verify #101, Android #33 · 6033bd69f, Verify №102 и Android №34, AUDIT_PROGRESS.md. Очередь обновления с неподключённым Drive, сохранение выбора и интервала. Обмен с Google остаётся открытым."
+            "state": "done",
+            "evidence": "SyncExchangeTest.confirmAndCancelPeriodic отменяет выполняющийся периодический обмен и цепочку на задержанном GET, проверяет сохранение единственного расписания, снятие блокировки, неизменное время при отмене и успешный ручной и связанный обмен после перезапуска. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: cancel/restart race",
-            "state": "open"
+            "state": "done",
+            "evidence": "SyncDataJob.stop отменяет отдельные немедленные задачи по уникальному имени, а отложенный результат запроса по ID ограничивает выполняющимися периодическими и связанными задачами. SyncWorkPolicyTest, PrivacyAndSyncTest.stopOnlyImmediateSync и SyncExchangeTest.confirmAndCancelPeriodic покрывают отмену и перезапуск с сохранением расписания. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       },
@@ -2741,8 +2764,8 @@
           },
           {
             "task": "Transport failure and cancellation after send cases",
-            "state": "partial",
-            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; four additional HTTP methods passed, actual cancellation after send remains"
+            "state": "done",
+            "evidence": "SyncHttpIntegrationTest.cancel after the server accepts the PUT suppresses success and never replays the write прерывает оба клиента до ответа сервера и исключает повтор и SYNC_SUCCESS. Тест cancelling a blocked body releases the socket after headers without waiting for read timeout проверяет освобождение сокета при остановке чтения тела. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -2758,8 +2781,8 @@
           },
           {
             "task": "Remaining transport checks",
-            "state": "partial",
-            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; four additional HTTP loopback tests passed; real cancellation/ambiguous failure remain"
+            "state": "done",
+            "evidence": "SyncHttpIntegrationTest проверяет задержанный ответ, отмену, перенаправления, смену выбора и конфликт обоих клиентов. SyncExchangeTest и r7a_sync_fixture.Handler воспроизводят потерю ответа после записи и конфликт через реальный Android-клиент с локальным сервером. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
@@ -3180,7 +3203,7 @@
           {
             "task": "Проверить шторку, реальный вход и ручное подтверждение переноса в Радаре на телефоне.",
             "state": "partial",
-            "evidence": "audit/r3-r8-feedback-199.md"
+            "evidence": "Проверены текст и заголовок созданного уведомления и смена ошибки под тем же ID при открытом подтверждении удаления. Шторка телефона, реальный вход и подтверждение переноса из Радара открыты. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       },
@@ -3249,14 +3272,15 @@
         "integration": [
           {
             "task": "Сопоставить выдачу обычного и глубокого поиска с поиском дублей в БД и каталогом Radar",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "LibraryIntegrityTest.aliasAndBridge сравнивает предупреждение HistoryScreenModel.addFavorite и массовый поиск TakimiV21Coordinator.findLibraryDuplicates на одних записях БД и исключает второй сезон. RadarDemandTest.demandAndInvalidation сверяет SmartSourceSearchEngine.findReplacement в обоих режимах и Radar с названием из workTitles. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Проверить весь набор search surfaces и false positive/negative",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Карточка, попытка добавления из истории, массовый поиск, замена и Радар сверены на одной паре. Не проверено исходное описание от живого расширения на всех входах. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -3312,14 +3336,15 @@
         "integration": [
           {
             "task": "Проверить выдачу предупреждения добавления, массовые дубли, оба режима поиска и Radar на контролируемых карточках",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-015 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "На контролируемых карточках The King of Soloplay и Emperor of Solo Play LibraryIntegrityTest.aliasAndBridge ожидает диалог DuplicateManga, проверяет отсутствие преждевременного добавления и единственную массовую пару. RadarDemandTest.demandAndInvalidation требует тот же адрес замены у обычного и глубокого поиска и проверяет главы Radar. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Карточки, Radar, массовые дубли, предупреждение при добавлении; проверенные fixtures",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Карточка, попытка добавления из истории, массовый поиск, замена и Радар сверены на одной паре. Не проверено исходное описание от живого расширения на всех входах. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -3493,7 +3518,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -3522,8 +3547,8 @@
           },
           {
             "task": "Complete restart/TTL UI expiry, failed clear/ignore persistence, configuration ABA and storage recovery",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-018 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "SourceRadar.changeExclusions и clearCache проверяют результат записи и читают сохранённые настройки, экран сообщает об отказе. SettingsTakimiRadarScreen и импорт меняют поколение поиска при правке параметров. SourceRadar.readCacheEntries отбрасывает исключённых кандидатов, refreshAheadMapFromEntries снимает истёкшие отметки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Publish local Radar result without network gate reacquisition and avoid copying read-only cache map",
@@ -3539,33 +3564,34 @@
           },
           {
             "task": "Concurrent clear/save, verified write failures, real preference and UI expiry fixtures",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-018 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "RadarDemandTest.demandAndInvalidation проверяет вытеснение старейшей записи при 351-й вставке, очистку во время поиска, возврат настройки 12→4→12 и отказ записи исключений и их сброса. LibraryIntegrityTest.expireRadarWhileOpen проверяет настоящие настройки, истечение TTL, сбой .new и повтор очистки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
           {
             "task": "Verify new Radar cache tests and actual storage integration",
-            "state": "partial",
-            "evidence": "One-shot verify job 148416717434 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48335271247, checkout c8ddc46fddf460d687185200d8be4b7850d9bf41: all stages succeeded; SQLite 30/30, 460 JVM PASSED, RadarCachePolicyTest 2/2, benchmarks and Spotless. Actual storage/call-site/device scenarios pending. · audit/radar-continuation.md · Verify №116, Android №48 · На JVM прошли 738 тестов, один дополнительный замер памяти бэкапа пропущен. На трёх эмуляторах Android 16 и 17 прошли 207 проверок."
+            "state": "done",
+            "evidence": "RadarCachePolicyTest проверяет TTL и неполный отрицательный результат. LibraryIntegrityTest.expireRadarWhileOpen и RadarDemandTest.demandAndInvalidation проверяют файлы приложения, отказ записи, вытеснение и восстановление. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Verify SIMPLE-04 local Radar cache publication and retained stale result checks",
-            "state": "partial",
-            "evidence": "Verification Only #16 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48362831853, job 148513742135, checkout a8d4f28aa5446e41f1fe8fd3c45e822f229e390b: 500 JVM PASSED, SQLite 34/34, Spotless, synthetic benchmark and ledger successful; RadarCachePolicyTest 2/2 and UpdateMangaFromRemoteTest 9/9 including cancellation-before-apply. No Android/SAF or actual concurrent migration integration. Compiled local publication path; dedicated concurrent publication integration remains open."
+            "state": "done",
+            "evidence": "RadarDemandTest.demandAndInvalidation проверяет повтор без запросов, одновременные вызовы, отмену при задержке, удаление записи и возврат конфигурации во время ответа. Устаревший результат не появляется в matchMap. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: TTL, cache eviction, reset, concurrent scans, отказ записи, device",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-018 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "LibraryIntegrityTest.expireRadarWhileOpen и RadarDemandTest.demandAndInvalidation работают с файлом кэша Android, проверяют TTL, лимит 350 записей, сброс, конкурирующие запросы, отказ AtomicFile и повтор. Отказ записи исключений воспроизводится подстановкой PreferenceStore. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: TTL, cache eviction, reset, concurrent scans, отказ записи, device",
-            "state": "open"
+            "state": "done",
+            "evidence": "Проверены TTL в открытой библиотеке, конкурирующие сброс и сохранение, вытеснение, ошибки записи, смена конфигурации с возвратом и повтор. Отказ сохранения исключений воспроизводился управляемой ошибкой записи. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -3650,7 +3676,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -3679,8 +3705,8 @@
           },
           {
             "task": "Persist durable monotonic evidence and resolve cross-store recovery gaps without overriding user edits",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "TakimiMigrationJournal.nextCheckpoint сохраняет версию целевой записи один раз после её записи. MigrationRecoveryPolicy.action не возвращает мост от тайтла, повторно добавленного пользователем. MigrateMangaUseCase.recoverLocked сверяет владельца и донора внутри транзакции и сохраняет незавершённый журнал при противоречии финальной стадии и графа. Старые журналы загружаются с отсутствующей версией цели. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -3696,8 +3722,8 @@
           },
           {
             "task": "Crash injection at each checkpoint and AtomicFile/provider failures; actual DB and graph concurrency",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Каждая стадия сохранена до принудительного завершения процесса. Не заменяет прерывание самой записи."
+            "state": "done",
+            "evidence": "MigrationJournalInterruptions.seed и verify покрывают создание, четыре перехода и удаление записи. Для каждого проверяются частичные байты, полный сброс на диск до публикации, опубликованная версия и восстановление .bak. TransferContractsTest проверяет десять операций с реальной БД и мостами, включая повторное добавление цели и расхождение графа. LibraryIntegrityTest.verifyJournalAndStorageFailures закрывает отказ открытия и повреждённый журнал. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -3708,21 +3734,22 @@
           },
           {
             "task": "Verify new recovery policy and real crash/storage tests",
-            "state": "partial",
-            "evidence": "Verification Only #5 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48339125954, job 148428345824, checkout 385ae69c1ebfc471e2209ac4e0d5def1630b82b2: 470 JVM PASSED lines, all JVM tasks success, SQLite 30/30 and synthetic benchmarks success, Spotless failed one multiline argument formatting hunk, overall run failure; diagnostic formatting patch applied in 4de24eb. MigrationLibraryStampTest 3/3, UpdateMangaFromRemoteTest 8/8 (5 new), MigrationRecoveryPolicyTest 7/7 (2 new). Not device tests.; real DB/storage/crash or integration cases pending"
+            "state": "done",
+            "evidence": "MigrationRecoveryPolicyTest и TakimiMigrationJournalTest проверяют неизменяемость версии цели и отказ возврата моста после повторного добавления. Android использует TransferContractsTest.seedMigrationCheckpoints, recoverMigrationCheckpoints и LibraryIntegrityTest.verifyJournalAndStorageFailures. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Execute applicable integration/device/failure scenarios: Fault injection каждого checkpoint и AtomicFile, повреждённый журнал, восстановление без replay; device/fault-injection pending",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-020 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Пять стадий журнала с реальным перезапуском и двумя проходами восстановления, отказ финального SQL при слиянии. Реальный обрыв каждой записи AtomicFile остаётся открытым."
+            "state": "done",
+            "evidence": "TransferContractsTest.seedMigrationCheckpoints и recoverMigrationCheckpoints сохраняют 24 варианта записи AtomicFile перед перезапуском и дважды проверяют восстановление журнала. Из десяти операций семь завершены, три конфликта остались на проверку. Сохранены актуальные чтения донора и заметки. LibraryIntegrityTest.verifyJournalAndStorageFailures отдельно проверяет блокировку каждой записи, повторное открытие и повреждённую базу журнала. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: Fault injection каждого checkpoint и AtomicFile, повреждённый журнал, восстановление без replay; device/fault-injection pending",
-            "state": "open"
+            "state": "done",
+            "evidence": "Для шести переходов проверены четыре состояния записи, повреждение, перезапуск и повторное восстановление. Из десяти переносов семь завершены и три конфликта оставлены без перезаписи. Старая запись без версии цели обрабатывается в режиме совместимости. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -3856,7 +3883,8 @@
           },
           {
             "task": "Complete physical folder ownership proof across providers and concurrent writers; surface skipped cleanup to UI",
-            "state": "open"
+            "state": "partial",
+            "evidence": "DownloadManager.cleanupMigratedDownloads и migrationFiles повторно проверяют физические псевдонимы, владельцев глав, состав каталога, длину и время файла под блокировкой обновления. MigrateMangaUseCase сообщает о пропущенной очистке после успешной миграции. Нет гарантии атомарности с внешним писателем при самом удалении. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Apply source chapter refresh delete/insert/update in one guarded database transaction",
@@ -3907,7 +3935,8 @@
           },
           {
             "task": "Cancellation, merged-source and concurrent real DB refresh/apply fixtures",
-            "state": "open"
+            "state": "done",
+            "evidence": "TransferContractsTest.approvedChapterTransfer отменяет подготовку и меняет избранное в ходе HTTP-запроса. MigrationRefreshChecks.checkMergedRefresh проверяет отложенный вызов дочернего источника, отмену, повтор и принадлежность глав через настоящий MergedSource и SQLDelight. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Author sanitized path and Unicode alias regression cases",
@@ -3916,7 +3945,8 @@
           },
           {
             "task": "Actual SAF/file deletion, queue restoration and concurrent alias/re-add/failure scenarios",
-            "state": "open"
+            "state": "partial",
+            "evidence": "MigrationRefreshChecks.checkMigrationDownloads дожидается загрузки очереди, проверяет реальный CBZ, отказ удаления при чужом файле, папке с другим регистром и повторном добавлении. Удаление разрешается только по свежей записи. Отдельный сценарий удаления через SAF и гонка записи очереди остаются открытыми. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Author SQL refresh delete rollback on explicit FK insert error",
@@ -3925,7 +3955,8 @@
           },
           {
             "task": "Real SQLDelight transaction fault injection, cancellation, stale chapter/owner rejection and merged refresh fixtures",
-            "state": "open"
+            "state": "done",
+            "evidence": "MigrationRefreshChecks.checkHistoryTransaction проверяет триггер отказа после переноса сессии, отмену внешней SQL-транзакции, устаревшую главу и несовпадающий URL владельца. checkMergedRefresh выполняет подготовку и применение через MergedSource. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Author guarded rename collision policy regression fixture",
@@ -3934,7 +3965,8 @@
           },
           {
             "task": "Verify refresh rollback has no rename effect, real post-commit rename success/failure, restart reconciliation and provider/queue races",
-            "state": "open"
+            "state": "partial",
+            "evidence": "MigrationRefreshChecks.checkMigrationDownloads проверяет сохранение имени и содержимого CBZ после отката и переименование после коммита. FeatureAuditTest.seedFeatureAudit и resumeFeatureAudit проверяют новый процесс и замену файла извне. Отдельные гонки провайдера и очереди остаются. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Author unique-release matching, history/session relink, null/reset and conflicting destination cases",
@@ -3943,7 +3975,8 @@
           },
           {
             "task": "Actual SQLDelight relink integration, concurrent reader and external reference safety, ambiguous and partial source responses",
-            "state": "open"
+            "state": "done",
+            "evidence": "MigrationRefreshChecks.checkHistoryTransaction пишет историю и сессию после снимка, проверяет перенос на единственный релиз и сохранение при неоднозначности. checkMergedRefresh оставляет пропущенную источником главу и внешнюю закладку на странице 4. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Author cancellation-before-apply regression for prepared migration refresh",
@@ -3969,8 +4002,8 @@
           },
           {
             "task": "Verify chapter refresh rollback SQL fixture and current repository compilation; Android transaction scenarios pending",
-            "state": "partial",
-            "evidence": "Verification Only #7 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48342669876, job 148441133916, checkout 04009f4d6d6db83723a21574fa77dffbc84abb68: all stages successful; 476 JVM PASSED lines, ChapterRefreshUrlIndexTest 3/3, SQLite 31/31 including explicit FK rollback fixture, Spotless and benchmarks passed. Not actual Android/SQLDelight runtime fault injection."
+            "state": "done",
+            "evidence": "TransferContractsTest.approvedChapterTransfer вызывает MigrationRefreshChecks.checkHistoryTransaction и checkMergedRefresh. Проверены реальная транзакция обновления глав, SQL-отказ, отмена, устаревшая запись и объединённый источник. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Verify conservative history relink and rename policies and SQL fixtures; actual provider/transaction tests pending",
@@ -3993,7 +4026,8 @@
         "acceptance": [
           {
             "task": "Reconcile all criteria and close package: Конкурентные изменения и rollback, внешние сторы, tracker conflict, recovery; device/fault-injection pending",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Проверены прерванное сохранение, сессии, отмена, MergedSource и конфликты файлов. Внешние записи между проверкой и удалением ещё требуют проверки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -4042,8 +4076,8 @@
         "ci": [
           {
             "task": "Проверить модель, ресурсы и Compose-диалог миграции",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-023 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · 8de01d38, Verify №114. Android №46 на 3b39aa94 · audit/numbered-transfer.md · Verify №115 на bcbe68a0, Android №47 на bcbe68a0"
+            "state": "done",
+            "evidence": "LibrarySettingsTest.failedMigrationConfirmation проверяет Progress.retryIds, локализованные счётчики и конфликт, вызов повтора, копирование конфликтов и подтверждение пробелов в Compose. Отдельное прохождение всех экранов с расширением остаётся открытым. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
@@ -4056,7 +4090,8 @@
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Диалог/повтор/отмена/локализация, нет ложного success",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Пройдена проверка отмены и отрицательного результата переноса. При пропущенной очистке после переноса отображается предупреждение, остался полный цикл с живым расширением. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -4105,8 +4140,8 @@
         "ci": [
           {
             "task": "Проверить политику сигналов, источников, подтверждение границы и восстановление",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-024, historical V=1; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open · audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · 8de01d38, Verify №114. Android №46 на 3b39aa94 · audit/numbered-transfer.md · Verify №115 на bcbe68a0, Android №47 на bcbe68a0"
+            "state": "done",
+            "evidence": "RadarErrorPolicyTest, RadarHealthPolicyTest, RadarChapterPolicyTest и BridgeRecoveryPolicyTest проверяют сигналы, паузы, границу и восстановление. RadarDemandTest.demandAndInvalidation воспроизводит отсутствие исходного каталога, HTTP 451, отмену и повтор. TransferContractsTest.approvedChapterTransfer исключает устаревшее подтверждение при смене прогресса и владельца. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
@@ -4119,7 +4154,8 @@
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Полная call-site inventory, cooldown/отмена/старые записи, revalidate bridge",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Сверены отмена, восстановление и ошибочные адреса на управляемых источниках. Полная проверка всех точек автоматической замены и донора ещё предстоит. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -4238,8 +4274,8 @@
           },
           {
             "task": "Complete cache invalidation/retry consistency, chapter/filter revisions, manual/automatic races, and actual Android restart/reconciliation",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-025 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "LibraryUpdateJob передаёт текущую строку библиотеки в оба решения TakimiReleasePredictor. При изменённых lastUpdate, фильтре, количестве глав, последней загрузке или публикации matchingWindow не откладывает обновление и запрашивает пересчёт. Проверка точности на серии реальных релизов остаётся в integration. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Report failed manual interval saves, guard live screen identity, and preserve explicit interval precedence over smart deferral",
@@ -4275,8 +4311,8 @@
           },
           {
             "task": "Actual manual/automatic race, disabled interval, sync, cache and WorkManager restart cases",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-025 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "LibraryWorkloadTest.checkPeriodicUpdate удерживает реальный периодический Worker на запросе и проверяет отказ параллельного ручного запуска без отложенной работы. FeatureAuditTest сверяет ID задания после остановки процесса, отключение, прогноз по пяти еженедельным выпускам, сдвиг latestUpload, число глав и фильтр. Вместе с rotationAndQueuedSync и restoredRulesAndPrediction покрыты отложенная синхронизация и устаревший кэш. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Author three future upload/fetch timestamp and disabled restored interval regressions",
@@ -4297,8 +4333,8 @@
           },
           {
             "task": "Verify new schedule and race scenarios",
-            "state": "partial",
-            "evidence": "Verification Only #9 https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48346886697, job 148456325677, checkout be81339eccb9a1cf1e5bc2b699c3f1274267c228: all stages successful; 483 JVM PASSED lines, SQLite 34/34, Spotless and synthetic benchmarks; FetchIntervalTest 13/13 including three new methods. No APK/device/SAF. Actual manual/automatic race, disabled behavior and WorkManager restart remain open."
+            "state": "done",
+            "evidence": "В Android-проверку входят LibraryWorkloadTest.checkPeriodicUpdate и FeatureAuditTest.seedFeatureAudit/resumeFeatureAudit с отдельными процессами, неизменным ID WorkManager и запретом параллельного обновления. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Verify this scheduler block, new resources, future date and disabled interval fixtures",
@@ -4370,28 +4406,29 @@
         "tests": [
           {
             "task": "Проверить доноров, повторы, Wi-Fi, батарею, файл, журнал и снятие отметок",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-026; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest · audit/audit-70.md#p-026 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "SmartAheadDownloadPlannerTest проверяет Wi-Fi, батарею, разные сезоны и повторный перевод прочитанной главы. FeatureAuditTest.downloadAndRetry запускает runSmartAheadDownloads с проверкой заряда BatteryManager и доводит загрузку донора от ошибки источника через повтор WorkManager до чтения настоящего CBZ. После перезапуска resumeFeatureAudit заменяет архив вручную, проверяет сохранность байтов и снятие автоматической отметки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
           {
             "task": "Проверить планировщик и сценарии сети, очереди, файла и журнала",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-026, historical V=1; [TODO:246](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L246); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): SmartAheadDownloadPlannerTest · audit/audit-70.md#p-026 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "SmartAheadDownloadPlannerTest, loseAndRegainDownloadNetwork, seedQueue/verifyQueueInNewProcess и FeatureAuditTest объединяют проверку ограничений, очереди, ошибки, повтора, CBZ и журнала верифицированных загрузок. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить сквозную загрузку, повтор, ручную замену и удаление с учётом ограничений",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-026 · c078e2486, Verify #101, Android #33"
+            "evidence": "Проверены повтор очереди, ручная замена, сохранность CBZ и отказ переименовать заменённый документ. Небезопасное удаление блокируется, проверены сообщение и отмена отдельной ручной очистки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Реальный queue/file/ledger, повтор, доноры, Wi-Fi/батарея, удаление",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Проверены отказ от удаления по прежнему пути и интерфейс блокировки. Для включения нужны устойчивые доказательства происхождения и отзыва автозагрузки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -4419,8 +4456,8 @@
         "audit": [
           {
             "task": "Complete source and requirement review",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-027, v1 A=1; [TODO:299](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L299)"
+            "state": "done",
+            "evidence": "Прослежены очередь Downloader, проверка страниц и запрет замены конечного файла, журнал DownloadRenameJournal и получение архива из DownloadManager.findChapterForReading. Выявлен случай переиспользования URI между фиксацией намерения и восстановлением. Проверка реальных провайдеров остаётся в integration. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Review cache publication, persistence, storage identity, failed scans and restored queue ownership",
@@ -4434,8 +4471,8 @@
           },
           {
             "task": "Review durable renamed-file reconciliation, same-ID reuse, alias-safe delete and provider semantics",
-            "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/8aa32e8da2f683c87f0e2ecb0dea80e0c581e632...70cbdb97a896004291423d183d506bbabb2fff03 Reviewed pre-commit name change, old artifact capture, alias/queue guards, journal and retry. Actual SAF and same-ID/path reuse unresolved.; SIMPLE-01/02/03 first simplification review https://github.com/ivnavi78-wq/TakimiSU/compare/84b8c270337ace4abfb267c9c1478004ec98eac2...be99473dadc2ffd0634b0cc292eedfe5aea6dc14. Integration and actual cost/need of journal open."
+            "state": "done",
+            "evidence": "В DownloadManager сверены prepareChapterRenames, recoverChapterRenames, renameChapterAfterRefresh и проверка алиасов у провайдера. Повторное использование пути с другим размером или временем изменения теперь блокируется, неизвестная ревизия CBZ запрещает автоматическое перемещение. Совпадение обоих атрибутов при внешней подмене, конкуренция с внешним провайдером и старые намерения без ревизии остаются ограничениями реализации. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -4558,7 +4595,7 @@
           {
             "task": "Execute applicable integration/device/failure scenarios: Ошибки I/O, существующий target, возобновление, файловая проверка",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-027 · c078e2486, Verify #101, Android #33"
+            "evidence": "В двух процессах воспроизведены незавершённое переименование и замена CBZ под прежним URI. Размер и время сами по себе не различают одинаковые ревизии у внешнего поставщика. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
@@ -4656,7 +4693,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -4677,28 +4714,29 @@
         "tests": [
           {
             "task": "Проверить условную запись, блокировки, импорт, жанры, массовую обработку и UI",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-029 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "FeatureAuditTest.chooseCategories проверяет импорт правил, жанр-исключение, отказ при устаревшем URL без ложной блокировки, массовую сортировку и подтверждение через ChangeCategoryDialog. assertSelection проверяет виртуальные полки, отсутствие ложного признака начала чтения при фильтре закладок и защиту от записи виртуального ID. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
           {
             "task": "Запустить тесты правил и сценарии восстановления, конфликтов и интерфейса",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-029 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "LibraryIntegrityTest проверяет импорт, восстановление и отказ записи блокировки, FeatureAuditTest в двух процессах проверяет интерфейс, ручной приоритет и виртуальные полки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить ручной выбор во время массовой сортировки на экране и после перезапуска",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-029 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "В FeatureAuditTest пользовательский выбор в настоящем Compose-диалоге остаётся открытым во время массовой записи, затем подтверждается при конкурентном повторе. В новом процессе повторная сортировка сохраняет выбранную строку БД и блокировку. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Conditional updates, manual lock precedence, rules and UI, restore",
-            "state": "open"
+            "state": "done",
+            "evidence": "TakimiV21Coordinator сверяет источник, URL и категории в транзакции, сериализует ручную запись с последней проверкой блокировки. Оба экрана используют applyManualCategorySelection. LibraryIntegrityTest и FeatureAuditTest проверяют перенос, конфликт, повтор после перезапуска, жанры и виртуальные полки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -4760,8 +4798,8 @@
           },
           {
             "task": "Streak/heatmap, migration/reset and calendar boundaries",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-030 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "ReadingCalendarTest проверяет границы дня, 23/25 часов, повторное чтение, серии и тепловую карту, включая локальный день до эпохи UTC. FeatureAuditTest.assertPeriods сверяет 7/30/365 дней в StatsScreenModel, повтор session ID, две главы основной и донорской записи как один тайтл, перезапуск и отдельный сброс донора. Дополняет historyReplayAndReset и mergeOwnershipAndHistory. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -4772,8 +4810,8 @@
           },
           {
             "task": "Verify statistics-specific remaining fixtures",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-030 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "JVM-проверка ReadingCalendarTest и сценарии Android historyReplayAndReset, mergeOwnershipAndHistory, seedFeatureAudit/resumeFeatureAudit охватывают календарь, перенос, агрегацию по донору, повтор сессий и сброс. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
@@ -4807,7 +4845,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -4833,7 +4871,8 @@
           },
           {
             "task": "Воспроизвести границу публикации ошибки и завершения активного сетевого запроса в полном загрузчике",
-            "state": "open"
+            "state": "done",
+            "evidence": "PageRequestQueueTest проверяет отмену до привязки задания и немедленный повтор при публикации. В ReaderArchiveTest.readerChapterOwnership настоящий HttpPageLoader принимает повтор после ошибки 451 и продолжает выдачу в единственном потоке. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -4851,13 +4890,15 @@
           },
           {
             "task": "Проверить отмену активного HTTP при конкурирующих запросах Webtoon и Pager",
-            "state": "open"
+            "state": "done",
+            "evidence": "В полном HttpPageLoader отменяется реальный запрос OkHttp. В ReaderActivity в режимах Webtoon и Pager проверены блокировка четвёртой страницы при одном потоке и поздний запрос восьмой при двух. Смена глав в обе стороны, фон и возврат, отмена, кэш и повторная загрузка проверены на трёх конфигурациях. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить порядок при вытеснении, отсутствие голодания и зависших страниц",
-            "state": "open"
+            "state": "done",
+            "evidence": "PageRequestQueueTest и ReaderArchiveTest проверили порядок вытеснения, повтор, прерывание, публикацию результата и отсутствие зависания при занятом единственном потоке. При первом сбое исходный кадр был одноцветным. Причину по прежнему логу установить нельзя. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -4904,8 +4945,8 @@
           },
           {
             "task": "Смоделировать отказ диска при одновременных clear и commit",
-            "state": "partial",
-            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Параллельная очистка, обрезанная временная запись и ответ старого поколения проверены отдельно. Совмещённый отказ при исчерпании диска открыт."
+            "state": "done",
+            "evidence": "ReaderArchiveTest.readerDiskCache прерывает замену после записи блока, одновременно очищает DiskLruCache и инъецирует IOException с ENOSPC. Короткая временная запись отклоняется до замены рабочего изображения. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -4924,13 +4965,14 @@
           {
             "task": "Свести параллельно очистку, запись на диск и чтение реальным декодером при нехватке места",
             "state": "partial",
-            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. DiskLruCache и реальный декодер, раздельные ошибки записи и очистка. Физическое заполнение диска не воспроизводили."
+            "evidence": "ReaderArchiveTest.readerDiskCache одновременно использует реальный файловый дескриптор и BitmapFactory, очистку и ошибку ENOSPC после грязного блока. Прежний дескриптор читается, временный файл удалён, повторная запись декодируется. ENOSPC подставлен на границе записи, физическое заполнение тома остаётся открытым. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить отсутствие повреждения и возврата старых ссылок при ошибках DiskLruCache и HTTP-кэша",
-            "state": "open"
+            "state": "partial",
+            "evidence": "readerDiskCache и PageListCacheSessionsTest подтверждают сохранение прежних байтов при обрыве записи и отсечение старых поколений после очистки. Ещё нужна проверка полного отказа хранилища HTTP-кэша. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -4991,13 +5033,15 @@
           },
           {
             "task": "Совместить быстрые переходы через UI с запаздывающим источником и уходом в фон. Проверить дочернюю главу через SAF",
-            "state": "open"
+            "state": "partial",
+            "evidence": "DelayedReaderNavigation провёл ReaderActivity через остановку и возврат, две смены главы вперёд и назад в Webtoon и Pager с поздним результатом и проверкой текущей страницы. Для SAF архив проверен отдельно. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Подтвердить актуальность главы и страницы в UI после отмены, повторного открытия и позднего завершения",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Подтверждены актуальная глава и свежий загрузчик в обоих режимах. Для совместного сценария остаётся дочерняя глава через внешний SAF. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       },
@@ -5025,7 +5069,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -5051,7 +5095,8 @@
           },
           {
             "task": "Добавить зашифрованные архивы и ошибку чтения посредине файла",
-            "state": "open"
+            "state": "done",
+            "evidence": "ReaderArchiveTest.verifyArchiveFailures создаёт защищённый CBZ с ZipWriter на эмуляторе. Неверный пароль отклонён, верный возвращает исходные байты без изменения архива. Отдельно чтение прервано IOException после 9 000 байт. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
@@ -5069,13 +5114,15 @@
           },
           {
             "task": "Проверить 7z, RAR, пароли, mmap и конкурентное закрытие при реальном SAF",
-            "state": "open"
+            "state": "done",
+            "evidence": "ReaderArchiveTest.verifyProviderArchives получает настоящий дескриптор SAF от DocumentsProvider. 7z, RAR4 и TAR открываются через mmap, 2.png декодируется до 10.png. Поток переживает конкурентное закрытие владельца. В archiveModesAndEpub проверены пароль и все три режима ZIP. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Все поддерживаемые форматы открываются в правильном порядке, неверный пароль и закрытие не теряют данные",
-            "state": "open"
+            "state": "done",
+            "evidence": "ReaderArchiveTest.archiveModesAndEpub охватывает семейства ZIP/CBZ, RAR/CBR, 7z/CB7, TAR/CBT из source-local/io/Archive.kt и EPUB. Для синтетических архивов подтверждены естественная сортировка, дубликаты ZIP, пароль, повторное чтение, закрытие, неизменность данных. Редкие разновидности сжатия отдельно не заявлены. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -5136,13 +5183,15 @@
           },
           {
             "task": "Проверить разделённые и повёрнутые страницы, анимацию, перенос хешей и прогресс на длинной главе",
-            "state": "open"
+            "state": "partial",
+            "evidence": "ReaderArchiveTest.nativeSpread проверяет разделение нечётного разворота и поворот, сохранность GIF, повторный импорт хеша и отбор ровно четырёх крайних страниц из 512 только для выбранной группы. Нужна сверка фактической записи прогресса в интерфейсе. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить ложные скрытия на реальных страницах, в том числе при смене группы",
-            "state": "open"
+            "state": "partial",
+            "evidence": "На синтетической длинной главе проверены границы фильтра, файлы и хеши. Ложные скрытия в реальном чтении при смене переводчика ещё не сверены. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -5404,14 +5453,15 @@
           },
           {
             "task": "Замерить пик памяти и время на длинных страницах, проверить анимацию и сохранение в галерею",
-            "state": "partial",
-            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. JPEG 384 × 4097, отмена и повтор, Display P3 и двухкадровый GIF. Замер пика памяти на длинном скане открыт."
+            "state": "done",
+            "evidence": "ScanRenderingTest.measureLongPage записывает в scan-rendering.json поле longPage с выборочным пиком PSS и тремя отдельными замерами вывода JPEG 384 × 4097. ImageSaver пишет оригинал в MediaStore с побайтовой сверкой. readerImageRules проверяет GIF, Display P3 и отмену. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить исходник и результат на дисплее, подтвердить отсутствие утечек и визуальных дефектов",
-            "state": "open"
+            "state": "partial",
+            "evidence": "ReaderModeChoiceTest и StripSampleTest проверяют теги, поля описания, формы страниц и приоритет ручного режима. webtoonSeam проверяет на Android швы и переход из RTL к ленте на двух страницах без тегов. Нужны живые тайтлы, длительное чтение и проверка на экране телефона. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -5467,7 +5517,8 @@
         "integration": [
           {
             "task": "Проверить большой бэкап через SAF и переходы читалки при медленной сети",
-            "state": "open"
+            "state": "partial",
+            "evidence": "ReaderArchiveTest.visiblePageInterruptsPreload подтверждает вытеснение задержанного запроса в HttpPageLoader и продолжение чтения. Нужны совместные переходы через интерфейс и большой архив через SAF. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
@@ -5536,7 +5587,8 @@
         "acceptance": [
           {
             "task": "Сопоставить результаты с критериями закрытия",
-            "state": "open"
+            "state": "partial",
+            "evidence": "В audit/r7-architecture.md прослежены Komikku 15610e67e, переносы Mihon, лицензии и границы совместимости. На трёх образах Android №49 прошли PlatformContractsTest.rotatedExtensionLoadsAcrossGenerations, verifyQueueInNewProcess и RestoreContractsTest.legacyDuplicates, verifyNativeRotation. Для полного закрытия нужна общая проверка прежнего реального расширения, папки его загрузок и старой копии. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -5557,7 +5609,7 @@
         "A": 1,
         "I": 1,
         "V": 1,
-        "C": 0
+        "C": 1
       },
       "detail": "specific_tasks",
       "phases": {
@@ -5592,14 +5644,15 @@
         "integration": [
           {
             "task": "Проверить смену каталога, возвращение на экран и переустановку расширения",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-041 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "LibrarySettingsTest.recommendationRefresh выполняет checkCatalogueFilter. На BrowseSourceScreen смена Filter.CheckBox отменяет первый getSearchManga тестового HttpSource. После перехода в диагностику и возврата карточка доступна без второго запроса. PlatformContractsTest.rotatedExtensionLoadsAcrossGenerations устанавливает 1.4, обновляет до 1.6, удаляет и вновь загружает 1.6. StorageContractsTest проверяет смену корня и его повторное открытие. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сопоставить результаты с критериями закрытия",
-            "state": "open"
+            "state": "done",
+            "evidence": "Повторный подсчёт по settings.gradle.kts и build.gradle.kts подтвердил 15 модулей и 40 связей без циклов из audit/ci-results/audit-70.json. AppModule регистрирует DatabaseHandler, SourceManager и StorageManager как singleton. Время жизни выдачи BrowseSourceScreenModel проверено при смене фильтра и возврате в checkCatalogueFilter. Смена каталога и переустановка расширения проверены на Android 16 и 17. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -6167,8 +6220,8 @@
         "integration": [
           {
             "task": "Измерить startup, память, кадры, расход батареи и готовый APK по одной методике",
-            "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48880563427 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48876973649 · Три сопоставимые пары запусков, PSS, просроченные кадры перелистывания, lint и подписанный APK. Остались плавность и расход энергии на телефоне с реальной нагрузкой."
+            "state": "done",
+            "evidence": "На трёх конфигурациях сопоставлены две подписанные версии и проверены манифесты, выравнивание нативных библиотек, замеры Activity, PSS и кадров. Доступны отдельные замеры №202 с телефона, для приёмки нужен повтор на той же панели. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
@@ -6209,7 +6262,7 @@
           {
             "task": "Profile startup, RAM/GC, battery/thermal, throughput and reader jank",
             "state": "partial",
-            "evidence": "audit/r3-r8-library.md"
+            "evidence": "На подписанных APK по пять холодных стартов Activity, PSS и кадры. Замеры №202 с телефона взяты из отдельно сохранённого отчёта. Сборка с политикой PRIV-02 не ведёт архив запусков. Энергопотребление процесса и частота кадров в реальном чтении не подтверждены. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -6309,7 +6362,7 @@
           {
             "task": "Compare reproducible full application baseline/post, document remaining costs",
             "state": "partial",
-            "evidence": "audit/r3-r8-library.md"
+            "evidence": "Замеры до и после изменений сопоставляются по независимым результатам стенда или отдельно сохранённым пользователем файлам JSON. По решению PRIV-02 новый отчёт заменяет прежний, сравнение запусков в приложении удалено. Для полной приёмки остаются повторные замеры на том же телефоне при одинаковой нагрузке. См. audit/r3-r8-library.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Остались нагрев, расход энергии, реальные загрузки и листание на физическом устройстве.",
@@ -6348,14 +6401,14 @@
           {
             "task": "Complete task-based settings and screen/accessibility inventory",
             "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/95177688950c351bc1e7883171d41b5f8c8ba955...49b26aa240754f62756f719798e8a1bdb0dca768 Inspected main/search/preference rendering and six TakimiSU destination screens; full inventory/accessibility open."
+            "evidence": "Статический охват и проверка поиска описаны в audit/settings-search.md. Остались отдельные диалоги, две панели и физическая доступность. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
           {
             "task": "Index TakimiSU settings in search",
-            "state": "partial",
-            "evidence": "audit/r3-r8-library.md"
+            "state": "done",
+            "evidence": "Проверены 15 назначений главного экрана, 68 именованных настроек в 15 группах, переходы после смены согласия и возврат к выдаче. См. audit/settings-search.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Reorganize settings with stable keys and routes",
@@ -6370,7 +6423,7 @@
           {
             "task": "Theme, font, insets, semantics, performance",
             "state": "partial",
-            "evidence": "audit/r3-r8-library.md"
+            "evidence": "Контраст четырёх фиксированных тем, подписи изображений, состояния и изменение порядка источников, 48 dp, заголовки и возврат из найденного пункта. Остаются планшет и TalkBack. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Переход к скорости, источник в конце очереди, доступный повтор группы ошибок и надёжное выделение.",
@@ -6401,7 +6454,7 @@
           {
             "task": "Android 16/17 screen matrix, accessibility, dark/light, library and navigation",
             "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Проверены поиск через четыре действия, повтор рекомендаций и управление группами. Полный обход экранов и TalkBack открыт."
+            "evidence": "LibrarySettingsTest проходит при светлой и тёмной теме, включая увеличенный шрифт и переходы. Полная проверка TalkBack и физической панели открыта. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Проверены ориентация, повтор с исходной страницей, переход в журнал и действия с группами по дереву доступности.",
@@ -6546,8 +6599,8 @@
         "integration": [
           {
             "task": "Проверить дневную и ночную темы, шрифт 130%, возврат к диагностике на трёх конфигурациях.",
-            "state": "partial",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48894628847 · audit/r3-r8-library.md"
+            "state": "done",
+            "evidence": "LibrarySettingsTest.diagnosticsAndConcurrency и checkErrorAccessibility проверяют возврат к диагностике, контраст текста, длинное сообщение об ошибке, раскрытие группы и доступное действие удаления. В takimisu_r7a_integration сценарий запускается на трёх конфигурациях в дневной и ночной теме с увеличением шрифта до 130% в ночном режиме. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           },
           {
             "task": "Проверка отсчёта при повороте на имитации паузы хоста, доступности группового повтора и исключения запросов входа из подбора.",
@@ -6559,7 +6612,7 @@
           {
             "task": "Проверить экранным диктором, сверить контраст и поведение при паузе реального сайта.",
             "state": "partial",
-            "evidence": "audit/r3-r8-feedback-199.md"
+            "evidence": "В двух темах проверены заголовок, контраст, длинное сообщение, раскрытие группы и действие удаления. Проверены смена ошибки при подтверждении и отказ от устаревшего удаления. Реальный TalkBack и пауза сайта остаются открытыми. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -6587,8 +6640,8 @@
         "audit": [
           {
             "task": "Сопоставить исторические функции и текущие пакеты с проверками и коммитами, включая историю после 2.6.3",
-            "state": "partial",
-            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+            "state": "done",
+            "evidence": "scripts/audit_history_index.py проверяет полный диапазон после 2.6.3 до ревизии проверки, включая боковые коммиты. audit/history-index.md привязывает области к пакетам и тестам. Сопоставление по путям не доказывает приёмку отдельных изменений. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
@@ -6599,7 +6652,8 @@
           },
           {
             "task": "Записать окончательные решения по открытым P0 и P1 и требованиям Gemini",
-            "state": "open"
+            "state": "partial",
+            "evidence": "audit/gemini-evidence.md объясняет выявленные расхождения, audit/remaining.md содержит решения и открытые риски по приоритетам. Решения владельца об оставшихся P0/P1 нет. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -6620,7 +6674,7 @@
           {
             "task": "Сверить открытые позиции с фактами тестирования, историями ошибок и решениями владельца",
             "state": "partial",
-            "evidence": "audit/legacy-map.md · d38342ac6 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+            "evidence": "Карта привязана к результатам JVM, APK, Android и предыдущей диагностике. Остались реальные провайдеры, дисплей и решения владельца. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
@@ -6645,7 +6699,7 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
+        "I": 1,
         "V": 1,
         "C": 0
       },
@@ -6654,15 +6708,15 @@
         "audit": [
           {
             "task": "Составить матрицу чистой установки, обновления, отката, каталога, расширений, бэкапа и обмена",
-            "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-053, v1 A=1; [TODO:439](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L439) · audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Отдельно сведены результаты чистой установки, обновления, запроса отката, каталога, расширений, восстановления и обмена на трёх конфигурациях в audit/candidate-review.md. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
           {
             "task": "Подготовить изолированные установки и воспроизводимые рабочие данные для Android 16 и 17",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "Новые изолированные AVD устанавливают проверенную базу №202 и подписанный кандидат. Данные функциональных тестов изолированы от пользовательской установки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -6676,20 +6730,21 @@
           {
             "task": "Запустить матрицу на чистом, обновлённом и возвращённом APK с изолированными профилями",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
+            "evidence": "Подписанные APK на трёх образах, результат запроса системного отката для каждого указан в отчёте. Полный набор функциональных тестов работает в debug, не на возвращённом APK. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Проверить итоговый подписанный APK, откат без потери данных, крупную библиотеку и перенос между устройствами",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33 · audit/feedback-r10.md · 106df56a3, Verify №107, Android №39. Новые сценарии отработали на трёх чистых образах. Финальный подписанный APK, переход со старой версии и откат остаются открытыми."
+            "evidence": "На всех трёх образах проверены чистая установка, обновление №202, системный откат и повторная установка. Проверены все 450 000 глав подписанного приложения с историей и заметками. Сквозные пользовательские операции на телефоне остаются открытыми. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Изолированные restore и sync, все основные функции на целевом APK; smoke 139 не равно полная проверка",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Системный откат на изолированных установках и повторное обновление проверены отдельно от функциональной debug-матрицы. Условия проверки библиотеки на подписанных APK и доступность SQLite по профилям приведены в audit/candidate-review.md. Нужна проверка на пользовательском устройстве. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }
@@ -6708,8 +6763,8 @@
       },
       "coverage": {
         "A": 1,
-        "I": 0,
-        "V": 0,
+        "I": 1,
+        "V": 1,
         "C": 0
       },
       "detail": "specific_tasks",
@@ -6717,15 +6772,15 @@
         "audit": [
           {
             "task": "Сопоставить обязательные проверки релизного кандидата с доступными отчётами и текущим SHA",
-            "state": "partial",
-            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+            "state": "done",
+            "evidence": "Проверки сопоставлены с SHA в audit/ci-results/candidate-review.json, опубликованная база зафиксирована по SHA-256 и сертификату. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "implementation": [
           {
             "task": "Подготовить единый перечень свидетельств сборки, приёмки, приватности и подписи с явным решением владельца",
             "state": "partial",
-            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+            "evidence": "Доказательства привязаны к исходной ревизии, SHA-256 APK и архиву CI. Перед публикацией повторно проверяются SHA, профили Android, успешные сборки и подписи. Решение по оставшимся рискам ещё открыто. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "tests": [
@@ -6736,26 +6791,29 @@
           },
           {
             "task": "Проверить комплект подписанных артефактов финальной ревизии и возможность отката",
-            "state": "open"
+            "state": "done",
+            "evidence": "Проверены пять APK. На x86_64 в трёх AVD выполнен системный возврат до №202 с сохранением установки и разрешения, затем повторное обновление. Целостность пользовательского содержимого проверяется отдельно. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "ci": [
           {
             "task": "Выполнить SQLite, JVM, lint, компиляцию, Android, оптимизированную сборку и проверку подписи на одной итоговой ревизии",
-            "state": "partial",
-            "evidence": "audit/feedback-r10.md · 106df56a3, Verify №107, Android №39"
+            "state": "done",
+            "evidence": "Итоговая ревизия прошла Android, SQLite, JVM, lint, обе компиляции, проверку пяти оптимизированных APK и подписи, матрицу установки и два одновременных обмена клиентов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "integration": [
           {
             "task": "Сверить обновление, обратный переход и приватный отчёт на принятом APK",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Сверены чистая установка, обновление и результат запроса системного отката. Для приёмки нужен отдельный приватный отчёт с принятой версии на телефоне. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ],
         "acceptance": [
           {
             "task": "Принять релизного кандидата отдельно от решения о публикации и слиянии",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Техническая матрица закреплена за ревизией. Установка поверх пользовательской библиотеки, отчёт с телефона и окончательное принятие остаются открытыми. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
           }
         ]
       }

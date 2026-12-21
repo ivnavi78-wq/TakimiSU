@@ -1,0 +1,1964 @@
+{
+  "sha": "baadc7658857b11908e4e0f4fb65b84b5ed590c7",
+  "readerRevision": "908b9e5b3311665f84289977abc6556302838f97",
+  "readerRun": 50795036073,
+  "pairRevision": "baadc7658857b11908e4e0f4fb65b84b5ed590c7",
+  "pairRun": 50812365708,
+  "buildNumber": 126,
+  "buildRun": 50812365710,
+  "androidNumber": 59,
+  "androidRun": 50812365708,
+  "base": 202,
+  "candidate": 208,
+  "apkSha256": {
+    "arm64-v8a": "9986f3ed5b62c3d648aee88ddfc70dfc156be097607d0a89ec16d1f0c4d6364c",
+    "armeabi-v7a": "ca4d8643bf0b300453567b76bcc4ca5bb8f8e2b9131e72340e50a024c3c55dd2",
+    "x86": "de5d9a73a03ed05c77989eff4c6303adfc6387076882d9c2c5178afda93de0c4",
+    "x86_64": "0a1aabd0ebb0ed6c3fa5ab310d31e9c8727fd9e8a0719688ad849bc1684f141d",
+    "universal": "a38ad76b3dc50ce64c781fa3cfb18200136ab6787edbe34da741cb858bdddc08"
+  },
+  "signerSha256": "6b7ed90b63e71209606b5769246c2d9cae7309241a654ec88aea71c7816dc5b9",
+  "databaseTests": 57,
+  "historyTests": 4,
+  "optimizedTelemetryChecks": 5,
+  "jvm": {
+    "tests": 823,
+    "skipped": 0,
+    "errors": 0,
+    "failures": 0
+  },
+  "devices": [
+    {
+      "scale": [
+        "12-21 13:57:19.755 11511 11529 I R3-queue: full mode=2 scale chapters=450000 history=27323 setup_ms=21557",
+        "12-21 14:03:55.849 11511 11529 I R3-queue: full mode=2 scale verified=450000 corrected=1805 history=27323 sessions=27323 setup_ms=21557 work_ms=395399 verify_ms=695 total_ms=417651"
+      ],
+      "api": 36,
+      "pageBytes": 4096,
+      "sha256": "12f6389419fe92eefce333d17f19131bd051d1049f2398c50a947067b5e2caa7",
+      "passed": 71,
+      "failed": [],
+      "cases": [
+        "seedQueue",
+        "verifyQueueInNewProcess",
+        "searchEntryPoints",
+        "decodeReaderFormats",
+        "archiveModesAndEpub",
+        "readerDiskCache",
+        "readerChapterOwnership",
+        "nativeSpread",
+        "selectedPageDecodeFailure",
+        "galleryReplacementSurvivesSourceFailure",
+        "rotateLocalReader",
+        "seedMarathonQueue",
+        "marathonQueueAfterRestart",
+        "readerImageRules",
+        "cruiseLocalReader",
+        "readerCooldownSurvivesRotation",
+        "webViewRecoversAfterRendererExit",
+        "rotatedExtensionLoadsAcrossGenerations",
+        "tlsToLocalSource",
+        "loseAndRegainDownloadNetwork",
+        "cancelForegroundRestore",
+        "revokedDocumentGrantAfterAdmission",
+        "systemTimeoutForegroundRestore",
+        "seedNativeRotation",
+        "verifyNativeRotation",
+        "restoreEditAndExchange",
+        "interruptAndReenter",
+        "legacyDuplicates",
+        "mergeOwnershipAndHistory",
+        "concurrentFavoriteEvents",
+        "historyReplayAndReset",
+        "seedDurableEdits",
+        "recoverDurableEdits",
+        "upgradeBothDrivers",
+        "aliasAndBridge",
+        "retireBridgeAndSeedRules",
+        "restoredRulesAndPrediction",
+        "journalAndRadarEvidence",
+        "verifyJournalAndStorageFailures",
+        "expireRadarWhileOpen",
+        "competingShelfChanges",
+        "consentAndPrivateBackup",
+        "rotationAndQueuedSync",
+        "stopOnlyImmediateSync",
+        "failedMigrationConfirmation",
+        "recommendationRefresh",
+        "debugTools",
+        "compactReaderControls",
+        "idleReaderStatus",
+        "webtoonSeam",
+        "demandAndInvalidation",
+        "switchStorageRoots",
+        "reopenStorageRoot",
+        "sendFirstSnapshot",
+        "removeFromSecondProfile",
+        "replayAndReAdd",
+        "confirmAndCancelPeriodic",
+        "verifyDocuments",
+        "documentProviderFailures",
+        "portableBookmarks",
+        "mergeNotesAndBookmarks",
+        "approvedChapterTransfer",
+        "seedMigrationCheckpoints",
+        "recoverMigrationCheckpoints",
+        "seedFeatureAudit",
+        "resumeFeatureAudit",
+        "compareScanRendering",
+        "settings-night-yes",
+        "settings-night-no",
+        "library-workload",
+        "full-library"
+      ],
+      "documents": {
+        "heapStartKiB": 7656,
+        "heapHighKiB": 9476,
+        "heapAfterKiB": 9396,
+        "samples": 53,
+        "favorites": 1813,
+        "chapters": 1812,
+        "pssKiB": 189484,
+        "verifiedMs": 839
+      },
+      "db": {
+        "plain": {
+          "ms": 363,
+          "before": 3402,
+          "after": 3887,
+          "pageBytes": 4096
+        },
+        "cipher": {
+          "ms": 1857,
+          "before": 3424,
+          "after": 3953,
+          "pageBytes": 4096
+        }
+      },
+      "privacy": [
+        {
+          "rows": 578,
+          "markers": 11
+        },
+        {
+          "rows": 356,
+          "markers": 11
+        },
+        {
+          "rows": 378,
+          "markers": 11
+        },
+        {
+          "rows": 482,
+          "markers": 11
+        },
+        {
+          "rows": 550,
+          "markers": 11
+        },
+        {
+          "rows": 510,
+          "markers": 11
+        },
+        {
+          "rows": 1520,
+          "markers": 11
+        }
+      ],
+      "manualSyntheticRun": {
+        "configured": 2,
+        "elapsedMs": 394041,
+        "successful": 1805,
+        "queued": 1805,
+        "reached70Ms": 200096,
+        "remaining": 541,
+        "sourcesRemaining": 2,
+        "largestQueue": 445,
+        "tailMs": 193927
+      },
+      "longPage": {
+        "width": 384,
+        "height": 4097,
+        "pssSamples": 11,
+        "pssStartKiB": 213476,
+        "pssMaxKiB": 221667,
+        "displayUs": [
+          16911,
+          16987,
+          16649
+        ],
+        "galleryOriginal": true
+      }
+    },
+    {
+      "scale": [
+        "12-21 13:52:58.642 11190 11206 I R3-queue: full mode=2 scale chapters=450000 history=27323 setup_ms=12406",
+        "12-21 13:59:31.916 11190 11206 I R3-queue: full mode=2 scale verified=450000 corrected=1805 history=27323 sessions=27323 setup_ms=12406 work_ms=392980 verify_ms=294 total_ms=405680"
+      ],
+      "api": 37,
+      "pageBytes": 4096,
+      "sha256": "0ee5f08059924076c64b8a86ed82a57e455c3ce9465d8f141cea846920b54bc5",
+      "passed": 71,
+      "failed": [],
+      "cases": [
+        "seedQueue",
+        "verifyQueueInNewProcess",
+        "searchEntryPoints",
+        "decodeReaderFormats",
+        "archiveModesAndEpub",
+        "readerDiskCache",
+        "readerChapterOwnership",
+        "nativeSpread",
+        "selectedPageDecodeFailure",
+        "galleryReplacementSurvivesSourceFailure",
+        "rotateLocalReader",
+        "seedMarathonQueue",
+        "marathonQueueAfterRestart",
+        "readerImageRules",
+        "cruiseLocalReader",
+        "readerCooldownSurvivesRotation",
+        "webViewRecoversAfterRendererExit",
+        "rotatedExtensionLoadsAcrossGenerations",
+        "tlsToLocalSource",
+        "loseAndRegainDownloadNetwork",
+        "cancelForegroundRestore",
+        "revokedDocumentGrantAfterAdmission",
+        "systemTimeoutForegroundRestore",
+        "seedNativeRotation",
+        "verifyNativeRotation",
+        "restoreEditAndExchange",
+        "interruptAndReenter",
+        "legacyDuplicates",
+        "mergeOwnershipAndHistory",
+        "concurrentFavoriteEvents",
+        "historyReplayAndReset",
+        "seedDurableEdits",
+        "recoverDurableEdits",
+        "upgradeBothDrivers",
+        "aliasAndBridge",
+        "retireBridgeAndSeedRules",
+        "restoredRulesAndPrediction",
+        "journalAndRadarEvidence",
+        "verifyJournalAndStorageFailures",
+        "expireRadarWhileOpen",
+        "competingShelfChanges",
+        "consentAndPrivateBackup",
+        "rotationAndQueuedSync",
+        "stopOnlyImmediateSync",
+        "failedMigrationConfirmation",
+        "recommendationRefresh",
+        "debugTools",
+        "compactReaderControls",
+        "idleReaderStatus",
+        "webtoonSeam",
+        "demandAndInvalidation",
+        "switchStorageRoots",
+        "reopenStorageRoot",
+        "sendFirstSnapshot",
+        "removeFromSecondProfile",
+        "replayAndReAdd",
+        "confirmAndCancelPeriodic",
+        "verifyDocuments",
+        "documentProviderFailures",
+        "portableBookmarks",
+        "mergeNotesAndBookmarks",
+        "approvedChapterTransfer",
+        "seedMigrationCheckpoints",
+        "recoverMigrationCheckpoints",
+        "seedFeatureAudit",
+        "resumeFeatureAudit",
+        "compareScanRendering",
+        "settings-night-yes",
+        "settings-night-no",
+        "library-workload",
+        "full-library"
+      ],
+      "documents": {
+        "heapStartKiB": 8184,
+        "heapHighKiB": 9168,
+        "heapAfterKiB": 8696,
+        "samples": 35,
+        "favorites": 1813,
+        "chapters": 1812,
+        "pssKiB": 195109,
+        "verifiedMs": 544
+      },
+      "db": {
+        "plain": {
+          "ms": 289,
+          "before": 3402,
+          "after": 3887,
+          "pageBytes": 4096
+        },
+        "cipher": {
+          "ms": 1432,
+          "before": 3424,
+          "after": 3953,
+          "pageBytes": 4096
+        }
+      },
+      "privacy": [
+        {
+          "rows": 331,
+          "markers": 11
+        },
+        {
+          "rows": 302,
+          "markers": 11
+        },
+        {
+          "rows": 335,
+          "markers": 11
+        },
+        {
+          "rows": 238,
+          "markers": 11
+        },
+        {
+          "rows": 389,
+          "markers": 11
+        },
+        {
+          "rows": 367,
+          "markers": 11
+        },
+        {
+          "rows": 1204,
+          "markers": 11
+        }
+      ],
+      "manualSyntheticRun": {
+        "configured": 2,
+        "elapsedMs": 391975,
+        "successful": 1805,
+        "queued": 1805,
+        "reached70Ms": 199425,
+        "remaining": 541,
+        "sourcesRemaining": 2,
+        "largestQueue": 444,
+        "tailMs": 192537
+      },
+      "longPage": {
+        "width": 384,
+        "height": 4097,
+        "pssSamples": 11,
+        "pssStartKiB": 215672,
+        "pssMaxKiB": 223871,
+        "displayUs": [
+          10269,
+          10729,
+          12480
+        ],
+        "galleryOriginal": true
+      }
+    },
+    {
+      "scale": [
+        "12-21 13:53:51.339 11291 11307 I R3-queue: full mode=0 scale chapters=450000 history=27323 setup_ms=12309",
+        "12-21 13:58:42.732 11291 11307 I R3-queue: full mode=0 scale verified=450000 corrected=1805 history=27323 sessions=27323 setup_ms=12309 work_ms=290917 verify_ms=476 total_ms=303702"
+      ],
+      "api": 37,
+      "pageBytes": 16384,
+      "sha256": "36f76e84e66d836e613d72ab7183574d3b3d808aef1c0b56bc6ad06f4338fc0b",
+      "passed": 71,
+      "failed": [],
+      "cases": [
+        "seedQueue",
+        "verifyQueueInNewProcess",
+        "searchEntryPoints",
+        "decodeReaderFormats",
+        "archiveModesAndEpub",
+        "readerDiskCache",
+        "readerChapterOwnership",
+        "nativeSpread",
+        "selectedPageDecodeFailure",
+        "galleryReplacementSurvivesSourceFailure",
+        "rotateLocalReader",
+        "seedMarathonQueue",
+        "marathonQueueAfterRestart",
+        "readerImageRules",
+        "cruiseLocalReader",
+        "readerCooldownSurvivesRotation",
+        "webViewRecoversAfterRendererExit",
+        "rotatedExtensionLoadsAcrossGenerations",
+        "tlsToLocalSource",
+        "loseAndRegainDownloadNetwork",
+        "cancelForegroundRestore",
+        "revokedDocumentGrantAfterAdmission",
+        "systemTimeoutForegroundRestore",
+        "seedNativeRotation",
+        "verifyNativeRotation",
+        "restoreEditAndExchange",
+        "interruptAndReenter",
+        "legacyDuplicates",
+        "mergeOwnershipAndHistory",
+        "concurrentFavoriteEvents",
+        "historyReplayAndReset",
+        "seedDurableEdits",
+        "recoverDurableEdits",
+        "upgradeBothDrivers",
+        "aliasAndBridge",
+        "retireBridgeAndSeedRules",
+        "restoredRulesAndPrediction",
+        "journalAndRadarEvidence",
+        "verifyJournalAndStorageFailures",
+        "expireRadarWhileOpen",
+        "competingShelfChanges",
+        "consentAndPrivateBackup",
+        "rotationAndQueuedSync",
+        "stopOnlyImmediateSync",
+        "failedMigrationConfirmation",
+        "recommendationRefresh",
+        "debugTools",
+        "compactReaderControls",
+        "idleReaderStatus",
+        "webtoonSeam",
+        "demandAndInvalidation",
+        "switchStorageRoots",
+        "reopenStorageRoot",
+        "sendFirstSnapshot",
+        "removeFromSecondProfile",
+        "replayAndReAdd",
+        "confirmAndCancelPeriodic",
+        "verifyDocuments",
+        "documentProviderFailures",
+        "portableBookmarks",
+        "mergeNotesAndBookmarks",
+        "approvedChapterTransfer",
+        "seedMigrationCheckpoints",
+        "recoverMigrationCheckpoints",
+        "seedFeatureAudit",
+        "resumeFeatureAudit",
+        "compareScanRendering",
+        "settings-night-yes",
+        "settings-night-no",
+        "library-workload",
+        "full-library"
+      ],
+      "documents": {
+        "heapStartKiB": 7720,
+        "heapHighKiB": 9544,
+        "heapAfterKiB": 8312,
+        "samples": 54,
+        "favorites": 1813,
+        "chapters": 1812,
+        "pssKiB": 199099,
+        "verifiedMs": 833
+      },
+      "db": {
+        "plain": {
+          "ms": 323,
+          "before": 3402,
+          "after": 3887,
+          "pageBytes": 4096
+        },
+        "cipher": {
+          "ms": 1801,
+          "before": 3424,
+          "after": 3953,
+          "pageBytes": 4096
+        }
+      },
+      "privacy": [
+        {
+          "rows": 324,
+          "markers": 11
+        },
+        {
+          "rows": 286,
+          "markers": 11
+        },
+        {
+          "rows": 189,
+          "markers": 11
+        },
+        {
+          "rows": 319,
+          "markers": 11
+        },
+        {
+          "rows": 371,
+          "markers": 11
+        },
+        {
+          "rows": 360,
+          "markers": 11
+        },
+        {
+          "rows": 1219,
+          "markers": 11
+        }
+      ],
+      "manualSyntheticRun": {
+        "configured": 0,
+        "elapsedMs": 289866,
+        "successful": 1805,
+        "queued": 1805,
+        "reached70Ms": 166138,
+        "remaining": 541,
+        "sourcesRemaining": 2,
+        "largestQueue": 392,
+        "tailMs": 123719,
+        "extraWorkerTitles": 288
+      },
+      "longPage": {
+        "width": 384,
+        "height": 4097,
+        "pssSamples": 11,
+        "pssStartKiB": 222973,
+        "pssMaxKiB": 231116,
+        "displayUs": [
+          14770,
+          14326,
+          14001
+        ],
+        "galleryOriginal": true
+      }
+    }
+  ],
+  "signed": [
+    {
+      "api": 36,
+      "pageBytes": 4096,
+      "base": 202,
+      "candidate": 208,
+      "upgraded": true,
+      "revision": "baadc7658857b11908e4e0f4fb65b84b5ed590c7",
+      "upgradePrivacy": {
+        "uidTraffic": {
+          "rows": 2,
+          "rxBytes": 2935482,
+          "txBytes": 17460
+        },
+        "logLines": 1017,
+        "credentialPattern": false
+      },
+      "clean": true,
+      "cleanPrivacy": {
+        "uidTraffic": {
+          "rows": 1,
+          "rxBytes": 25093,
+          "txBytes": 1746
+        },
+        "logLines": 78,
+        "credentialPattern": false
+      },
+      "library": {
+        "available": true,
+        "checked": [
+          "seed",
+          "baseline",
+          "upgraded",
+          "rollback",
+          "reinstalled"
+        ],
+        "titles": 1805,
+        "chapters": 450000,
+        "history": 1805
+      },
+      "permissionRetained": true,
+      "rollbackRequested": true,
+      "rollback": "verified-install-and-permission",
+      "measurements": {
+        "202": {
+          "samples": [
+            {
+              "cold_activity_ms": 3255,
+              "pss_kib": 78263,
+              "rendered_frames": 6,
+              "janky_frames": 6
+            },
+            {
+              "cold_activity_ms": 8349,
+              "pss_kib": 74949,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7631,
+              "pss_kib": 75013,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7542,
+              "pss_kib": 69520,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8150,
+              "pss_kib": 68701,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 7631,
+          "median_pss_kib": 74949
+        },
+        "208": {
+          "samples": [
+            {
+              "cold_activity_ms": 6760,
+              "pss_kib": 86692,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 1535,
+              "pss_kib": 69025,
+              "rendered_frames": 3,
+              "janky_frames": 3
+            },
+            {
+              "cold_activity_ms": 6377,
+              "pss_kib": 70472,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 2536,
+              "pss_kib": 69765,
+              "rendered_frames": 3,
+              "janky_frames": 3
+            },
+            {
+              "cold_activity_ms": 6262,
+              "pss_kib": 69009,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 6262,
+          "median_pss_kib": 69765
+        }
+      },
+      "sha256": "488b1a0e5ab3aa05d49446c16ffca4faabd130e024ded0b56e345b5283654ce0"
+    },
+    {
+      "api": 37,
+      "pageBytes": 4096,
+      "base": 202,
+      "candidate": 208,
+      "upgraded": true,
+      "revision": "baadc7658857b11908e4e0f4fb65b84b5ed590c7",
+      "upgradePrivacy": {
+        "uidTraffic": {
+          "rows": 2,
+          "rxBytes": 2935450,
+          "txBytes": 20363
+        },
+        "logLines": 1012,
+        "credentialPattern": false
+      },
+      "clean": true,
+      "cleanPrivacy": {
+        "uidTraffic": {
+          "rows": 1,
+          "rxBytes": 25215,
+          "txBytes": 1917
+        },
+        "logLines": 80,
+        "credentialPattern": false
+      },
+      "library": {
+        "available": true,
+        "checked": [
+          "seed",
+          "baseline",
+          "upgraded",
+          "rollback",
+          "reinstalled"
+        ],
+        "titles": 1805,
+        "chapters": 450000,
+        "history": 1805
+      },
+      "permissionRetained": true,
+      "rollbackRequested": true,
+      "rollback": "verified-install-and-permission",
+      "measurements": {
+        "202": {
+          "samples": [
+            {
+              "cold_activity_ms": 8806,
+              "pss_kib": 72294,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8704,
+              "pss_kib": 72670,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8651,
+              "pss_kib": 72671,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7586,
+              "pss_kib": 72528,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8112,
+              "pss_kib": 72955,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 8651,
+          "median_pss_kib": 72670
+        },
+        "208": {
+          "samples": [
+            {
+              "cold_activity_ms": 4889,
+              "pss_kib": 87373,
+              "rendered_frames": 6,
+              "janky_frames": 5
+            },
+            {
+              "cold_activity_ms": 3932,
+              "pss_kib": 75922,
+              "rendered_frames": 8,
+              "janky_frames": 7
+            },
+            {
+              "cold_activity_ms": 3158,
+              "pss_kib": 73584,
+              "rendered_frames": 6,
+              "janky_frames": 6
+            },
+            {
+              "cold_activity_ms": 3147,
+              "pss_kib": 74862,
+              "rendered_frames": 6,
+              "janky_frames": 6
+            },
+            {
+              "cold_activity_ms": 3277,
+              "pss_kib": 72398,
+              "rendered_frames": 3,
+              "janky_frames": 3
+            }
+          ],
+          "median_cold_activity_ms": 3277,
+          "median_pss_kib": 74862
+        }
+      },
+      "sha256": "8c7ae1c030b0b9565de4b6353d68249c9c09c058af4e697c9262bc9e571d3d6e"
+    },
+    {
+      "api": 37,
+      "pageBytes": 16384,
+      "base": 202,
+      "candidate": 208,
+      "upgraded": true,
+      "revision": "baadc7658857b11908e4e0f4fb65b84b5ed590c7",
+      "upgradePrivacy": {
+        "uidTraffic": {
+          "rows": 1,
+          "rxBytes": 2930798,
+          "txBytes": 13747
+        },
+        "logLines": 1023,
+        "credentialPattern": false
+      },
+      "clean": true,
+      "cleanPrivacy": {
+        "uidTraffic": {
+          "rows": 1,
+          "rxBytes": 25094,
+          "txBytes": 2282
+        },
+        "logLines": 78,
+        "credentialPattern": false
+      },
+      "library": {
+        "available": true,
+        "checked": [
+          "seed",
+          "baseline",
+          "upgraded",
+          "rollback",
+          "reinstalled"
+        ],
+        "titles": 1805,
+        "chapters": 450000,
+        "history": 1805
+      },
+      "permissionRetained": true,
+      "rollbackRequested": true,
+      "rollback": "verified-install-and-permission",
+      "measurements": {
+        "202": {
+          "samples": [
+            {
+              "cold_activity_ms": 8863,
+              "pss_kib": 77373,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7834,
+              "pss_kib": 73059,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 8144,
+              "pss_kib": 73137,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 6860,
+              "pss_kib": 73444,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            },
+            {
+              "cold_activity_ms": 7731,
+              "pss_kib": 75098,
+              "rendered_frames": 1,
+              "janky_frames": 1
+            }
+          ],
+          "median_cold_activity_ms": 7834,
+          "median_pss_kib": 73444
+        },
+        "208": {
+          "samples": [
+            {
+              "cold_activity_ms": 2756,
+              "pss_kib": 75868,
+              "rendered_frames": 3,
+              "janky_frames": 2
+            },
+            {
+              "cold_activity_ms": 2514,
+              "pss_kib": 77092,
+              "rendered_frames": 3,
+              "janky_frames": 3
+            },
+            {
+              "cold_activity_ms": 2398,
+              "pss_kib": 76891,
+              "rendered_frames": 3,
+              "janky_frames": 3
+            },
+            {
+              "cold_activity_ms": 2578,
+              "pss_kib": 76899,
+              "rendered_frames": 3,
+              "janky_frames": 3
+            },
+            {
+              "cold_activity_ms": 1471,
+              "pss_kib": 77839,
+              "rendered_frames": 5,
+              "janky_frames": 4
+            }
+          ],
+          "median_cold_activity_ms": 2514,
+          "median_pss_kib": 76899
+        }
+      },
+      "sha256": "14742c9bf47c61c86f4c45e339b057107277f0dbe41a223b9121c630ed9c8b6d"
+    }
+  ],
+  "jvmModules": {
+    "domain": {
+      "tests": 158,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "core/common": {
+      "tests": 27,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "app": {
+      "tests": 638,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    }
+  },
+  "suites": {
+    "AmoledColorSchemeTest": 3,
+    "AndroidCookieJarTest": 3,
+    "AutomaticWorkPolicyTest": 1,
+    "BackupCategorySnapshotPolicyTest": 5,
+    "BackupHistoryChapterIdentityTest": 4,
+    "BackupPreferencePolicyTest": 8,
+    "BackupRequestPolicyTest": 5,
+    "BackupRetentionPolicyTest": 8,
+    "BannerRuleTest": 4,
+    "BoundedBackupPayloadTest": 14,
+    "BridgeRecoveryPolicyTest": 5,
+    "BridgeReleasesTest": 6,
+    "CataloguePagePersistenceTest": 1,
+    "ChapterHistoryRelinkPolicyTest": 3,
+    "ChapterMatchingTest": 6,
+    "ChapterMigrationPlanTest": 22,
+    "ChapterRecognitionTest": 34,
+    "ChapterRefreshUrlIndexTest": 3,
+    "ChapterRequestPolicyTest": 3,
+    "CoverCacheWriteTest": 3,
+    "CrashCategoryTest": 3,
+    "CustomMetadataPolicyTest": 7,
+    "DiscordAccountsTest": 8,
+    "DiscordWebSocketLifecycleTest": 2,
+    "DownloadProgressTest": 3,
+    "DownloadProviderTest": 3,
+    "DownloadRenameJournalTest": 7,
+    "DownloadStoreTest": 6,
+    "DriveAuthorizationAttemptsTest": 7,
+    "DriveHttpIntegrationTest": 4,
+    "DriveRevisionPolicyTest": 6,
+    "DriveTokenCipherTest": 4,
+    "ExtensionMatchingTest": 6,
+    "ExtensionStoreTest": 13,
+    "FetchIntervalTest": 19,
+    "GetApplicationReleaseTest": 8,
+    "GetChaptersByMangaIdTest": 2,
+    "GetMangaStrictTest": 2,
+    "GetNextChaptersTest": 25,
+    "HostCooldownInterceptorTest": 4,
+    "InFlightRequestsTest": 4,
+    "LibraryCallCancellationTest": 2,
+    "LibraryErrorSelectionTest": 4,
+    "LibraryExporterTest": 3,
+    "LibraryFetchTimingsTest": 2,
+    "LibraryFlagsTest": 5,
+    "LibrarySearchIndexTest": 4,
+    "LibraryShelfInputsTest": 1,
+    "LibrarySourcePhaseTimingsTest": 6,
+    "LibrarySourceWorkersTest": 7,
+    "LibraryUpdateGroupSelectionTest": 4,
+    "LibraryUpdateLiveProgressTest": 10,
+    "LibraryUpdatePowerTest": 2,
+    "LibraryUpdateSelectionStoreTest": 7,
+    "LibraryUpdateSummaryConsentTest": 9,
+    "LibraryUpdateSummaryTest": 5,
+    "LocalHistoryResetPolicyTest": 4,
+    "MangaCoverEditTest": 2,
+    "MangaCoverMetadataTest": 3,
+    "MangaDexAuthInterceptorTest": 20,
+    "MangaDexLoginHelperTest": 9,
+    "MangaDexUserAgentInterceptorTest": 3,
+    "ManualChapterRestorePolicyTest": 2,
+    "MarathonQueueTest": 3,
+    "MdListTest": 1,
+    "MergedChapterPriorityTest": 1,
+    "MigrationDownloadCleanupPolicyTest": 4,
+    "MigrationLibraryStampTest": 3,
+    "MigrationNotesTest": 1,
+    "MigrationRecoveryPolicyTest": 9,
+    "MigrationSearchTest": 3,
+    "MigratorTest": 6,
+    "MissingChaptersTest": 6,
+    "MyAnimeListLoginTest": 6,
+    "NativeBackupBatchEncodingTest": 4,
+    "NativeBackupMemoryBenchmarkTest": 2,
+    "NativeBackupReaderTest": 4,
+    "NetworkSummaryInterceptorTest": 2,
+    "PageBufferTest": 4,
+    "PageListCacheSessionsTest": 5,
+    "PageListRecoveryTest": 2,
+    "PageRequestQueueTest": 14,
+    "PortableBookmarkPolicyTest": 5,
+    "PortablePayloadTest": 6,
+    "PortableSnapshotPolicyTest": 12,
+    "PreferenceScreenSearchTest": 2,
+    "PreparedBackupArchiveTest": 5,
+    "RadarCachePolicyTest": 2,
+    "RadarChapterPolicyTest": 11,
+    "RadarErrorPolicyTest": 8,
+    "RadarHealthPolicyTest": 8,
+    "RadarIdentityPolicyTest": 3,
+    "RadarSourceBatchesTest": 3,
+    "ReaderChapterOwnershipTest": 10,
+    "ReaderCooldownTest": 3,
+    "ReaderModeChoiceTest": 6,
+    "ReaderMotionTest": 6,
+    "ReaderTimerTest": 4,
+    "ReadingActivityBucketsTest": 3,
+    "ReadingCalendarTest": 3,
+    "RefreshExtensionStoresTest": 3,
+    "RemoteMetadataChangeTest": 2,
+    "RepairEvidenceTest": 15,
+    "RestoreConflictPolicyTest": 6,
+    "RestoreLibraryStatePolicyTest": 2,
+    "RestoreMutationGateTest": 3,
+    "RxCoroutineBridgeTest": 2,
+    "ScreenSerializationTest": 2,
+    "SetMangaCategoriesStrictTest": 2,
+    "SettingsSearchRankingTest": 7,
+    "SettingsSectionNavigationTest": 2,
+    "ShouldUpdateDbChapterTest": 2,
+    "SmartAheadDownloadPlannerTest": 5,
+    "SourceFailureSignalTest": 11,
+    "StoragePreferencesTest": 1,
+    "StripSampleTest": 4,
+    "SyncApplyPolicyTest": 4,
+    "SyncAvailabilityTest": 2,
+    "SyncChapterRestorePolicyTest": 7,
+    "SyncCredentialBackupTest": 2,
+    "SyncEndpointPolicyTest": 4,
+    "SyncEntrySelectionTest": 1,
+    "SyncHttpIntegrationTest": 16,
+    "SyncMergePolicyTest": 10,
+    "SyncNoOpPolicyTest": 8,
+    "SyncRemovalPolicyTest": 3,
+    "SyncServiceMergeTest": 11,
+    "SyncSnapshotPolicyTest": 14,
+    "SyncWorkPolicyTest": 4,
+    "TakimiLibraryAuditTest": 9,
+    "TakimiMigrationJournalTest": 11,
+    "TakimiReleasePredictorTest": 7,
+    "TakimiTitleEngineTest": 3,
+    "TakimiUpdateAcceleratorTest": 7,
+    "Tester": 1,
+    "TimeRangeTest": 3,
+    "TrackMigrationPolicyTest": 4,
+    "TrackerRestorePolicyTest": 6,
+    "UpdateMangaFromRemoteTest": 12,
+    "VerifiedDocumentTest": 3,
+    "VerifiedPayloadWriterTest": 6,
+    "WebViewCompletionTest": 11,
+    "WebtoonPageBoundsTest": 2,
+    "WorkIdentityIntegrationTest": 5
+  },
+  "largeArchive": {
+    "sha256": "e1a1e332fcbab329ec1a1b0784dc405707ccc9f846e33691cf75a91cb90bc0bc",
+    "success": true,
+    "log": [
+      "start titles=1805 chapters=450000 heap_limit_kib=589824",
+      "begin=seed",
+      "stage=seed elapsed_ms=10416 heap_sample_max_kib=7176 pss_end_kib=199141",
+      "begin=export",
+      "stage=export elapsed_ms=34354 heap_sample_max_kib=41673 pss_end_kib=217943",
+      "archive_bytes=4340559",
+      "begin=stage_input",
+      "stage=stage_input elapsed_ms=199 heap_sample_max_kib=17673 pss_end_kib=211547",
+      "payload_bytes=32514527",
+      "begin=decode",
+      "stage=decode elapsed_ms=4270 heap_sample_max_kib=104553 pss_end_kib=293093",
+      "begin=verify_archive",
+      "stage=verify_archive elapsed_ms=5069 heap_sample_max_kib=112057 pss_end_kib=313980",
+      "begin=clear_seed",
+      "stage=clear_seed elapsed_ms=1290 heap_sample_max_kib=93577 pss_end_kib=285520",
+      "begin=restore",
+      "restore_counts={favorites_attempted=1805, favorites_restored=1805, errors_total=0}",
+      "stage=restore elapsed_ms=54390 heap_sample_max_kib=110123 pss_end_kib=302276",
+      "begin=verify_library",
+      "stage=verify_library elapsed_ms=8782 heap_sample_max_kib=106553 pss_end_kib=213260",
+      "PASS titles=1805 chapters=450000 history=1805 archive_bytes=4340559 elapsed_ms=119168"
+    ]
+  },
+  "pair": {
+    "sha256": "d421c5a33114a56c2401d62762210d6d8a512cae8286d2e782bb8d8a9967f4be",
+    "protocol": {
+      "passed": true,
+      "writes": [
+        [
+          "a",
+          "*",
+          204
+        ],
+        [
+          "a",
+          "\"1\"",
+          204
+        ],
+        [
+          "b",
+          "\"1\"",
+          412
+        ],
+        [
+          "b",
+          "\"2\"",
+          204
+        ],
+        [
+          "a",
+          "\"3\"",
+          204
+        ],
+        [
+          "a",
+          "\"4\"",
+          204
+        ],
+        [
+          "b",
+          "\"5\"",
+          204
+        ],
+        [
+          "b",
+          "\"6\"",
+          204
+        ],
+        [
+          "a",
+          "\"6\"",
+          412
+        ],
+        [
+          "a",
+          "\"7\"",
+          204
+        ],
+        [
+          "b",
+          "\"8\"",
+          204
+        ],
+        [
+          "a",
+          "\"9\"",
+          204
+        ],
+        [
+          "b",
+          "\"10\"",
+          204
+        ],
+        [
+          "a",
+          "\"11\"",
+          204
+        ],
+        [
+          "b",
+          "\"12\"",
+          204
+        ],
+        [
+          "a",
+          "\"13\"",
+          204
+        ],
+        [
+          "b",
+          "\"14\"",
+          204
+        ],
+        [
+          "a",
+          "\"15\"",
+          204
+        ],
+        [
+          "b",
+          "\"16\"",
+          204
+        ],
+        [
+          "a",
+          "\"17\"",
+          204
+        ]
+      ],
+      "published": 128,
+      "downloaded": 128,
+      "version": 18
+    },
+    "previous": "",
+    "apkSha256": [
+      "f447a3fedfb0e7c289547f5e707edeb7f727c02cb279372d7ace32743ae8bb88",
+      "5516d88d8fa5fc1c93d4d7c2b03f2f76e9f0d62a1b2ad5bb1cc7cbbd41cd5cb4",
+      "f447a3fedfb0e7c289547f5e707edeb7f727c02cb279372d7ace32743ae8bb88",
+      "5516d88d8fa5fc1c93d4d7c2b03f2f76e9f0d62a1b2ad5bb1cc7cbbd41cd5cb4"
+    ],
+    "elapsed": [
+      "peer=a masks=64 repeat_ms=160,171,226",
+      "peer=b masks=64 repeat_ms=1016,732,1289"
+    ]
+  },
+  "mixed": {
+    "sha256": "4b2d6fe47ac5194cedc53e640e5145dec55405aa77aed761d1918e067bb2e48c",
+    "protocol": {
+      "passed": true,
+      "writes": [
+        [
+          "a",
+          "*",
+          204
+        ],
+        [
+          "a",
+          "\"1\"",
+          204
+        ],
+        [
+          "b",
+          "\"1\"",
+          412
+        ],
+        [
+          "b",
+          "\"2\"",
+          204
+        ],
+        [
+          "a",
+          "\"3\"",
+          204
+        ],
+        [
+          "a",
+          "\"4\"",
+          204
+        ],
+        [
+          "b",
+          "\"5\"",
+          204
+        ],
+        [
+          "b",
+          "\"6\"",
+          204
+        ],
+        [
+          "a",
+          "\"6\"",
+          412
+        ],
+        [
+          "a",
+          "\"7\"",
+          204
+        ],
+        [
+          "b",
+          "\"8\"",
+          204
+        ],
+        [
+          "a",
+          "\"9\"",
+          204
+        ],
+        [
+          "b",
+          "\"10\"",
+          204
+        ],
+        [
+          "a",
+          "\"11\"",
+          204
+        ],
+        [
+          "b",
+          "\"12\"",
+          204
+        ],
+        [
+          "a",
+          "\"13\"",
+          204
+        ],
+        [
+          "b",
+          "\"14\"",
+          204
+        ],
+        [
+          "a",
+          "\"15\"",
+          204
+        ],
+        [
+          "b",
+          "\"16\"",
+          204
+        ],
+        [
+          "a",
+          "\"17\"",
+          204
+        ]
+      ],
+      "published": 128,
+      "downloaded": 128,
+      "version": 18
+    },
+    "previous": "50790488266 c49faefe264efd54f93e60da298d8f46806bdb7e",
+    "apkSha256": [
+      "f447a3fedfb0e7c289547f5e707edeb7f727c02cb279372d7ace32743ae8bb88",
+      "5516d88d8fa5fc1c93d4d7c2b03f2f76e9f0d62a1b2ad5bb1cc7cbbd41cd5cb4",
+      "95f65371b366a530dc4c839878441b06aaa9c377192a94dae7edbabdc009c664",
+      "9d886af8bd065f4c17190b558eb3d5a9056128639868d169320180ca9ddb633a"
+    ],
+    "elapsed": [
+      "peer=a masks=64 repeat_ms=205,141,124",
+      "peer=b masks=64 repeat_ms=1434,2534,957"
+    ]
+  },
+  "jvmSha256": "07df2ee6eb7586c78a35d7f9a31317a3476d63668269878b6c36bb4a8ad3dfa1",
+  "largeBackup": [
+    {
+      "titles": "1805",
+      "chapters": "450000",
+      "batch_size": "32",
+      "max_heap_bytes": "536870912"
+    },
+    {
+      "stage": "prepare",
+      "elapsed_ms": "950",
+      "heap_start_bytes": "34710720",
+      "heap_peak_sampled_bytes": "235233856"
+    },
+    {
+      "stage": "write",
+      "elapsed_ms": "32",
+      "heap_start_bytes": "44566592",
+      "heap_peak_sampled_bytes": "45099816"
+    },
+    {
+      "payload_bytes": "61659189",
+      "gzip_bytes": "9759530",
+      "limit_bytes": "134217728"
+    },
+    {
+      "stage": "verify",
+      "elapsed_ms": "332",
+      "heap_start_bytes": "44577552",
+      "heap_peak_sampled_bytes": "145461616"
+    },
+    {
+      "stage": "decode",
+      "elapsed_ms": "388",
+      "heap_start_bytes": "34707280",
+      "heap_peak_sampled_bytes": "226596688"
+    },
+    {
+      "stage": "integrity",
+      "elapsed_ms": "377",
+      "heap_start_bytes": "184116280",
+      "heap_peak_sampled_bytes": "292329656"
+    },
+    {
+      "verified_titles": "1805",
+      "verified_chapters": "450000",
+      "read": "299394",
+      "bookmarks": "26472",
+      "positions": "1805",
+      "min_chapters": "1",
+      "max_chapters": "498",
+      "max_url_chars": "229"
+    }
+  ],
+  "backupBenchmark": [
+    {
+      "mode": "batch",
+      "titles": "2000",
+      "chapters_per_title": "32",
+      "max_heap_bytes": "536870912"
+    },
+    {
+      "stage": "encode",
+      "elapsed_ms": "103",
+      "heap_start_bytes": "34609768",
+      "heap_peak_sampled_bytes": "77077096"
+    },
+    {
+      "payload_bytes": "2670806",
+      "sha256": "4afef90584d9f9df0551da43c541358276e2b7018c9fba255816997f5a138c7d"
+    },
+    {
+      "stage": "decode",
+      "elapsed_ms": "156",
+      "heap_start_bytes": "37799960",
+      "heap_peak_sampled_bytes": "78170136"
+    }
+  ],
+  "lintSha256": "a8c487859245abede0ee1a216be5e6b7398d467271f41d5424d297a11f717c31",
+  "lint": {
+    "Warning": 165
+  },
+  "lintChecks": {
+    "AppLinkWarning": 4,
+    "SelectedPhotoAccess": 1,
+    "VectorRaster": 1,
+    "AndroidGradlePluginVersion": 2,
+    "GradleDependency": 17,
+    "NewerVersionAvailable": 42,
+    "ModifierParameter": 4,
+    "LogNotTimber": 42,
+    "TrustAllX509TrustManager": 2,
+    "DataExtractionRules": 1,
+    "NotifyDataSetChanged": 1,
+    "VectorPath": 2,
+    "UnusedResources": 25,
+    "IconMissingDensityFolder": 1,
+    "ButtonStyle": 2,
+    "ViewConstructor": 1,
+    "UseKtx": 10,
+    "ClickableViewAccessibility": 4,
+    "SetTextI18n": 3
+  },
+  "readerChecks": [
+    {
+      "api": 36,
+      "pageBytes": 4096,
+      "sha256": "2dd545489ba0c50adc9d18fce7014428cd5211c58412ae6501a2e9fa78c5a90b",
+      "passed": true
+    },
+    {
+      "api": 37,
+      "pageBytes": 4096,
+      "sha256": "e53593792aaa9fd49183ce4e1fcc51bcc5bcb93de66ec63d31c9a14b4202c97f",
+      "passed": true
+    },
+    {
+      "api": 37,
+      "pageBytes": 16384,
+      "sha256": "7f2eeb69e91c25181c6f3be29a255a9d19fca8f14d10bd58b165ce9f3ef7db25",
+      "passed": true
+    }
+  ],
+  "archiveDigest": "cdb938f918214fe2b55bee5871d7adda9cf53e86a554b7ba6a272f949fa944fa",
+  "promotionRun": 50817910603,
+  "promotionSha": "00bdb814131e4a87d79404ecf0d76f241e5bcd29",
+  "publishedTag": "takimi-dev-208",
+  "publishedDigestsMatch": true,
+  "preliminary207": {
+    "sha": "52c8dcdef3b923033fdd3f68e8446e86f98ada55",
+    "buildRun": 50806826393,
+    "androidRun": 50806826285,
+    "candidate": 207,
+    "databaseTests": 57,
+    "jvm": {
+      "tests": 821,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "lint": {
+      "Warning": 165
+    },
+    "jvmSha256": "97dca000d176642d3201e6aea952b9350512929048be8dce3fe3d7697199f295",
+    "devices": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "passed": 71,
+        "failed": [],
+        "sha256": "1d0f81bec0fb4906c150bbae05f1edab15d8aef590245f2185e657c4b30f7f80"
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "passed": 71,
+        "failed": [],
+        "sha256": "6b7b686e000df2305f2fecacbd4683257ca085fdc0a3bdc5fb6add638fe4c19a"
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "passed": 70,
+        "failed": [
+          "readerChapterOwnership"
+        ],
+        "sha256": "8da00f44577c017d2ea35b849479e6ab829f5f21de81c71224a2373b8790fa35"
+      }
+    ]
+  },
+  "preliminary205": {
+    "sha": "7f8cca761581bc34175d8738822e6e202dbf6f55",
+    "buildRun": 50795783139,
+    "androidRun": 50795782891,
+    "candidate": 205,
+    "databaseTests": 52,
+    "jvm": {
+      "tests": 800,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "lint": {
+      "Warning": 165
+    },
+    "jvmSha256": "526b112a0f7a58726057a8ccd61f21ba890528a80dd92db2397391da7fed632f",
+    "devices": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "passed": 70,
+        "failed": [
+          "settings-night-no"
+        ],
+        "sha256": "7fb9888425ec3c491c00e0dab2509aca88527d1b8df2c6eb6aafd2abc5d4b1ca"
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "passed": 69,
+        "failed": [
+          "settings-night-yes",
+          "settings-night-no"
+        ],
+        "sha256": "d431dbddd24382cc746eee1dbec1f6318c33f912ead23245aaa3a572fad66fd8"
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "passed": 69,
+        "failed": [
+          "settings-night-yes",
+          "settings-night-no"
+        ],
+        "sha256": "70c53f1c66be01e5f89440450278dd04a3a65439dbafea457976fde8ae37e710"
+      }
+    ],
+    "signed": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "sha256": "4220fdf5a10dcc8eed7cf1febe8727981902f60a5c292bd064a82b2bd6f2a73d",
+        "rollback": "verified-install-and-permission"
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "sha256": "6275a260168747bc15224a99029e4f27d857aafbb3e6a8ce8d160a3331529a1b",
+        "rollback": "interrupted during adb unroot"
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "sha256": "e5cefc2ea391e7bdd18ced782e3098f4c26dc270026c43f5a2df2d6153be9d6e",
+        "rollback": "interrupted during adb unroot"
+      }
+    ]
+  },
+  "previousCandidate": {
+    "sha": "a07a0972c74ddeab318af71fec9645d1a1006710",
+    "buildRun": 50786670955,
+    "androidRun": 50786670957,
+    "candidate": 203,
+    "databaseTests": 50,
+    "jvm": {
+      "tests": 785,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "lint": {
+      "Warning": 177
+    },
+    "jvmSha256": "4f545985d6a6538c2d2ea78b778db6e565b84f3a8c20496a9d08610081e65d85",
+    "apkSha256": {
+      "arm64-v8a": "eba19a0d331727945ed9cc0749124048ec9116de5dad3783f2797350de14f3d1",
+      "armeabi-v7a": "3ef80a4245ccc34eee2895fd5a6f2df14d2a3b54599b7076f66380877aa51c70",
+      "x86": "e7651ed2bb459e7963875ba7153c1602e4d1872b33f2019ac5418728a1dd691c",
+      "x86_64": "a12d9f8fdcf5e700a5f335336401791959a234cebfb0956f8d6670ae82a5898b",
+      "universal": "65b1e92b93bb1a6867e3c75057057ec6f6d89ed4547ebe6416a0943ca1092a24"
+    },
+    "backupBenchmark": [
+      {
+        "mode": "batch",
+        "titles": "2000",
+        "chapters_per_title": "32",
+        "max_heap_bytes": "536870912"
+      },
+      {
+        "stage": "encode",
+        "elapsed_ms": "130",
+        "heap_start_bytes": "31936024",
+        "heap_peak_sampled_bytes": "83316248"
+      },
+      {
+        "payload_bytes": "2670806",
+        "sha256": "4afef90584d9f9df0551da43c541358276e2b7018c9fba255816997f5a138c7d"
+      },
+      {
+        "stage": "decode",
+        "elapsed_ms": "86",
+        "heap_start_bytes": "35184416",
+        "heap_peak_sampled_bytes": "83894224"
+      }
+    ],
+    "devices": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "sha256": "c0498d5f04d9362169b099490c76221d7bd3ce51ef54358845acd4086527efa3",
+        "passed": 71,
+        "manualSyntheticRun": {
+          "configured": 2,
+          "elapsedMs": 387929,
+          "successful": 1805,
+          "queued": 1805,
+          "reached70Ms": 198152,
+          "remaining": 541,
+          "sourcesRemaining": 2,
+          "largestQueue": 442,
+          "tailMs": 189764
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "sha256": "e436807cba5ab99b67311e109ab65d77812b557ceb87257cd39045f176d38c3c",
+        "passed": 71,
+        "manualSyntheticRun": {
+          "configured": 2,
+          "elapsedMs": 387522,
+          "successful": 1805,
+          "queued": 1805,
+          "reached70Ms": 197986,
+          "remaining": 541,
+          "sourcesRemaining": 2,
+          "largestQueue": 441,
+          "tailMs": 189522
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "sha256": "6cc75890aaa95f6322ed2bc09bd6a4d9bf26acf502de54a2d6a115cae8fa675d",
+        "passed": 71,
+        "manualSyntheticRun": {
+          "configured": 0,
+          "elapsedMs": 278249,
+          "successful": 1805,
+          "queued": 1805,
+          "reached70Ms": 162362,
+          "remaining": 541,
+          "sourcesRemaining": 2,
+          "largestQueue": 387,
+          "tailMs": 115873,
+          "extraWorkerTitles": 292
+        }
+      }
+    ],
+    "signed": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "sha256": "1848fab4e1bae66002333f6c0b155d2541e3c6e75cd3a8e5a28966f55fc16277",
+        "rollback": "verified-install-and-permission",
+        "clean": true,
+        "upgraded": true,
+        "permissionRetained": true
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "sha256": "0c508d7cafbca668c486755f63a522f4f2cac7f3a83c6f5be8d7ec9af23ab27c",
+        "rollback": "verified-install-and-permission",
+        "clean": true,
+        "upgraded": true,
+        "permissionRetained": true
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "sha256": "c1dc3203102b21b5af06f52ae31d3343527382448ff23e33aee74e61a8dc2032",
+        "rollback": "verified-install-and-permission",
+        "clean": true,
+        "upgraded": true,
+        "permissionRetained": true
+      }
+    ]
+  },
+  "intermediateCandidate": {
+    "sha": "c49faefe264efd54f93e60da298d8f46806bdb7e",
+    "buildRun": 50790488413,
+    "androidRun": 50790488266,
+    "candidate": 204,
+    "databaseTests": 52,
+    "jvm": {
+      "tests": 794,
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    "lint": {
+      "Warning": 165
+    },
+    "jvmSha256": "92a7d948338370020c3a177b514e7438a25e4179c6f860a87650bd72c283055e",
+    "apkSha256": {
+      "arm64-v8a": "9778a37bc9d944d41e5330266ee47a0109f0e68ce92754de97bf613c53fb925c",
+      "armeabi-v7a": "6298cf5ca94cecf7c38926545c26a763a4e8ae840b386fc97a1ac26004dbe10e",
+      "x86": "d8941e4f5f64ac147b8a8ed09ed96a85e4142daeace2eb5e8099ab1b642e3b8b",
+      "x86_64": "1e98df7bda350660855e5f0d5d5451377cfd36c4af1c8857805525f4b9b088ef",
+      "universal": "49b899b9bdb778a128d32298c1d0f7f80e355b315efb9fd7ec690f2b5142c87c"
+    },
+    "readerRun": 50793664935,
+    "readerRevision": "3093ab1f72a4e40a6d04ba1ea0aabc31a030efcd",
+    "readerChecks": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "sha256": "247098ae2a7a9f6db5b14820b2767479a2280ea0aac3f1fee1dc90b3b62c49ef",
+        "passed": true
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "sha256": "d7397bbbe1e2cddd66231b984e444b7f24e0bfe231f806cdf838d08a218d0cb4",
+        "passed": true
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "sha256": "5e3c1efd716190c2db8bfae5cd6d92e90136e2401e7089073cc091ea64a923ca",
+        "passed": true
+      }
+    ],
+    "pairRun": 50792120263,
+    "pairRevision": "30829fae327d1526a3023cf1270bd21074690a8d",
+    "pair": {
+      "sha256": "8eb52ffbcd92908a4c2b4ccd9aed7625d5ee08cdaf45b45a4562b77d10c4ba03",
+      "protocol": {
+        "passed": true,
+        "writes": [
+          [
+            "a",
+            "*",
+            204
+          ],
+          [
+            "a",
+            "\"1\"",
+            204
+          ],
+          [
+            "b",
+            "\"1\"",
+            412
+          ],
+          [
+            "b",
+            "\"2\"",
+            204
+          ],
+          [
+            "a",
+            "\"3\"",
+            204
+          ],
+          [
+            "a",
+            "\"4\"",
+            204
+          ],
+          [
+            "b",
+            "\"5\"",
+            204
+          ],
+          [
+            "b",
+            "\"6\"",
+            204
+          ],
+          [
+            "a",
+            "\"6\"",
+            412
+          ],
+          [
+            "a",
+            "\"7\"",
+            204
+          ],
+          [
+            "b",
+            "\"8\"",
+            204
+          ],
+          [
+            "a",
+            "\"9\"",
+            204
+          ],
+          [
+            "b",
+            "\"10\"",
+            204
+          ],
+          [
+            "a",
+            "\"11\"",
+            204
+          ],
+          [
+            "b",
+            "\"12\"",
+            204
+          ],
+          [
+            "a",
+            "\"13\"",
+            204
+          ],
+          [
+            "b",
+            "\"14\"",
+            204
+          ],
+          [
+            "a",
+            "\"15\"",
+            204
+          ],
+          [
+            "b",
+            "\"16\"",
+            204
+          ],
+          [
+            "a",
+            "\"17\"",
+            204
+          ]
+        ],
+        "published": 128,
+        "downloaded": 128,
+        "version": 18
+      },
+      "elapsed": [
+        "peer=a masks=64 repeat_ms=140,168,126",
+        "peer=b masks=64 repeat_ms=1973,1459,517"
+      ]
+    },
+    "devices": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "sha256": "e13801253820c2b0558e7c8f5163d3dd98988ac054dd1ca2db799d1def26cbfb",
+        "passed": 70,
+        "failed": [
+          "readerChapterOwnership"
+        ],
+        "manualSyntheticRun": {
+          "configured": 2,
+          "elapsedMs": 387988,
+          "successful": 1805,
+          "queued": 1805,
+          "reached70Ms": 198158,
+          "remaining": 541,
+          "sourcesRemaining": 2,
+          "largestQueue": 442,
+          "tailMs": 189815
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "sha256": "9391c49df0620a50238f61600eaef15d1bd385c9283437ab5c40648104da6608",
+        "passed": 70,
+        "failed": [
+          "readerChapterOwnership"
+        ],
+        "manualSyntheticRun": {
+          "configured": 2,
+          "elapsedMs": 387582,
+          "successful": 1805,
+          "queued": 1805,
+          "reached70Ms": 197989,
+          "remaining": 541,
+          "sourcesRemaining": 2,
+          "largestQueue": 441,
+          "tailMs": 189575
+        }
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "sha256": "0e148634fe1862425c854f84e94edb4efafdc1e14141a9476cb1bc64ebf27418",
+        "passed": 70,
+        "failed": [
+          "readerChapterOwnership"
+        ],
+        "manualSyntheticRun": {
+          "configured": 0,
+          "elapsedMs": 278218,
+          "successful": 1805,
+          "queued": 1805,
+          "reached70Ms": 162344,
+          "remaining": 541,
+          "sourcesRemaining": 2,
+          "largestQueue": 387,
+          "tailMs": 115864,
+          "extraWorkerTitles": 270
+        }
+      }
+    ],
+    "signed": [
+      {
+        "api": 36,
+        "pageBytes": 4096,
+        "sha256": "6b859b1f046e40820c6b005b79119ae82116380245d924d217e2e7bb72a814f1",
+        "rollback": "verified-install-and-permission",
+        "clean": true,
+        "upgraded": true,
+        "permissionRetained": true
+      },
+      {
+        "api": 37,
+        "pageBytes": 4096,
+        "sha256": "5d923d2f945aba9e34aef7e1225a9d67ac02fbfa2d19e23ec408bcc26ad2e5cb",
+        "rollback": "verified-install-and-permission",
+        "clean": true,
+        "upgraded": true,
+        "permissionRetained": true
+      },
+      {
+        "api": 37,
+        "pageBytes": 16384,
+        "sha256": "b5dbd1217e44acb0ff58ef2314eac886e1e0ecf870a0b9f4c6c5754f6e49c0f0",
+        "rollback": "verified-install-and-permission",
+        "clean": true,
+        "upgraded": true,
+        "permissionRetained": true
+      }
+    ]
+  },
+  "audit": {
+    "priorScore": "74.9%",
+    "score": "87,1%",
+    "core": "87,3%",
+    "accepted": 34,
+    "closedInThisReview": [
+      "DB-03",
+      "DB-08",
+      "DB-09",
+      "P-004",
+      "P-009",
+      "PRIV-02",
+      "SYNC-03",
+      "SYNC-04",
+      "P-018",
+      "P-020",
+      "P-029",
+      "P-031",
+      "P-034",
+      "P-041"
+    ],
+    "remaining": {
+      "P1": 24,
+      "P0": 16,
+      "P2": 11
+    },
+    "updatedTasks": 185
+  }
+}

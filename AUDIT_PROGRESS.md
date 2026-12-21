@@ -1,5 +1,11 @@
 # TakimiSU — единый реестр прогресса аудита
 
+## Проверка кандидата №208 · 21 декабря 2026 года
+
+[Срез №208](audit/candidate-review.md) · [реестр незакрытых пакетов](audit/remaining.md) · [Build №126](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/50812365710) · [Android №59](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/50812365708)
+
+Прогресс по этапам вырос с 74,9% до **87,1%**. Основной план без условного R10 — 87,3%. Принято **34 из 85** пакетов, ранее 20. В работе 51, включая 16 с приоритетом P0, 24 с P1 и 11 с P2. Приняты по проверенным критериям DB-03, DB-08, DB-09, P-004, P-009, PRIV-02, SYNC-03, SYNC-04, P-018, P-020, P-029, P-031, P-034, P-041. Состав и веса фаз не менялись. Подробнее в [машинном отчёте](audit/ci-results/candidate-review.json).
+
 ## Исправления по диагностике №202 · 21 декабря 2026 года
 
 [Исправления по диагностике №202](audit/feedback-202-fixes.md) · [`9d641c57c`](https://github.com/ivnavi78-wq/TakimiSU/commit/9d641c57cf0728f2f16b88e7eeb40e3e6f2bcf0e) · [Verify №117](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/50778893310) · [Android №49](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/50778893426). На JVM прошли 754 теста, пропущен один отдельный замер памяти резервной копии. На трёх эмуляторах Android 16 и 17 прошли 207 проверок. В [тестовом канале](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-202) остаётся №202. Исправления доступны в ветке `fix/build187-feedback`. Проверка на телефоне с реальными источниками открыта. [Отчёты](audit/ci-results/feedback-202-fixes.json). Полный план — 74,9%, основная часть — 74,8%. Принято 20 из 85 пакетов.

@@ -847,25 +847,126 @@ class RestoreSqlTest(unittest.TestCase):
         after = self.db.execute(query("history", "getSyncHistoryByMangaIds").replace(":mangaIds", "(?,?)"), (1, 2)).fetchall()
         self.assertNotEqual(before, after)
 
+    # KMK --> DB-09. Reinstall only the objects replaced by 50.sqm on the fixture tables.
+    @staticmethod
+    def install_pre_50_objects(db):
+        db.execute("DROP INDEX idx_mangas_url_source")
+        db.execute("DROP INDEX idx_chapters_manga_url")
+        for migration, kind, names in (
+            (13, "INDEX", ("mangas_url_index", "chapters_manga_id_index")),
+            (28, "TRIGGER", ("update_last_modified_at_mangas", "update_last_modified_at_chapters")),
+            (31, "TRIGGER", ("update_manga_version",)),
+        ):
+            sql = (SQL.parent / f"migrations/{migration}.sqm").read_text(encoding="utf-8")
+            for name in names:
+                if kind == "TRIGGER":
+                    db.execute(f"DROP TRIGGER {name}")
+                end = r"\nEND;" if kind == "TRIGGER" else ";"
+                db.execute(re.search(rf"CREATE {kind} {name}\b.*?{end}", sql, re.DOTALL).group())
+
+    def version_db(self, layout, recursive):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        self.db.backup(db)
+        db.execute("PRAGMA foreign_keys = ON")
+        db.execute(f"PRAGMA recursive_triggers = {int(recursive)}")
+        self.assertEqual(db.execute("PRAGMA recursive_triggers").fetchone(), (int(recursive),))
+        if layout != "fresh":
+            self.install_pre_50_objects(db)
+            if layout == "migrated":
+                db.executescript((SQL.parent / "migrations/50.sqm").read_text(encoding="utf-8"))
+        return db
+
+    def test_legacy_version_trigger_limits(self):
+        db = self.version_db("legacy", True)
+        for table, change in (("mangas", "description='x'"), ("chapters", "read=1")):
+            before = db.execute(f"SELECT * FROM {table}").fetchall()
+            with self.assertRaisesRegex(sqlite3.OperationalError, "too many levels of trigger recursion|triggers nested too deep"):
+                db.execute(f"UPDATE {table} SET {change}, is_syncing=0 WHERE _id=1")
+            self.assertEqual(db.execute(f"SELECT * FROM {table}").fetchall(), before)
+
+    WRITABLE_LAYOUTS = (("legacy", False), ("migrated", False), ("migrated", True),
+                        ("fresh", False), ("fresh", True))
+
     def test_null_description_updates_increment_version_once(self):
-        self.clear_flags(1)
-        for value, expected in [("fixture description", 8), ("fixture description", 8),
-                                (None, 9), (None, 9)]:
-            self.db.execute("UPDATE mangas SET description=? WHERE _id=1", (value,))
-            self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(),
-                             (expected,))
-        self.db.execute("UPDATE mangas SET description='sync', is_syncing=1 WHERE _id=1")
-        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (9,))
+        for layout, recursive in self.WRITABLE_LAYOUTS:
+            with self.subTest(layout=layout, recursive=recursive):
+                db = self.version_db(layout, recursive)
+                expected = (7, 7, 8, 8, 8) if layout == "legacy" else (8, 8, 9, 10, 10)
+                for value, version in zip(("x", "x", "y", None, None), expected):
+                    db.execute("UPDATE mangas SET description=?, is_syncing=0 WHERE _id=1", (value,))
+                    self.assertEqual(db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (version,))
+                db.execute("UPDATE mangas SET description='sync', is_syncing=1 WHERE _id=1")
+                self.assertEqual(db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (expected[-1],))
+
+    def test_partial_update_treats_null_description_as_omitted(self):
+        # The shared partial SQL update cannot express an explicit description removal.
+        update = query("mangas", "update")
+        args = dict.fromkeys(re.findall(r":(\w+)", update))
+        args.update(mangaId=1, version=10, isSyncing=1)
+        for layout, recursive in self.WRITABLE_LAYOUTS:
+            with self.subTest(layout=layout, recursive=recursive):
+                db = self.version_db(layout, recursive)
+                db.execute("UPDATE mangas SET description='keep', version=9 WHERE _id=1")
+                for _ in range(2):
+                    db.execute(update, args)
+                    db.execute(query("mangas", "resetIsSyncingForManga"), {"mangaId": 1})
+                    row = db.execute("SELECT description,version,is_syncing FROM mangas WHERE _id=1").fetchone()
+                    self.assertEqual(row, ("keep", 10, 0))
 
     def test_recursive_triggers_terminate_without_extra_version_changes(self):
-        self.db.execute("PRAGMA recursive_triggers = ON")
-        self.clear_flags(1)
-        self.db.execute("UPDATE chapters SET last_page_read=8 WHERE _id=1")
-        self.assertEqual(self.db.execute("SELECT version FROM chapters WHERE _id=1").fetchone(), (8,))
-        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (8,))
-        self.db.execute("UPDATE mangas SET favorite=0 WHERE _id=1")
-        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (9,))
-        self.assertGreater(self.db.execute("SELECT favorite_modified_at FROM mangas WHERE _id=1").fetchone()[0], 0)
+        for layout in ("fresh", "migrated"):
+            for recursive in (False, True):
+                with self.subTest(layout=layout, recursive=recursive):
+                    db = self.version_db(layout, recursive)
+                    db.execute("UPDATE mangas SET favorite=0, description='x', is_syncing=0 WHERE _id=1")
+                    self.assertGreater(db.execute("SELECT favorite_modified_at FROM mangas WHERE _id=1").fetchone()[0], 0)
+                    versions = "SELECT m.version,c.version FROM mangas m JOIN chapters c ON c.manga_id=m._id WHERE m._id=1"
+                    self.assertEqual(db.execute(versions).fetchone(), (8, 7))
+                    db.execute("UPDATE chapters SET last_page_read=8, bookmark=1, read=1, is_syncing=0 WHERE _id=1")
+                    self.assertEqual(db.execute(versions).fetchone(), (9, 8))
+                    db.execute("UPDATE mangas SET is_syncing=1 WHERE _id=1")
+                    db.execute("UPDATE chapters SET last_page_read=9 WHERE _id=1")
+                    self.assertEqual(db.execute(versions).fetchone(), (9, 9))
+
+    def test_mixed_trigger_layouts_apply_and_replay_selected_sync_rows(self):
+        # Exercise SQL writes after winner selection, without emulating a Kotlin client or transport.
+        projection = """SELECT m.description,m.version,c.last_page_read,c.version,m.is_syncing,c.is_syncing
+                        FROM mangas m JOIN chapters c ON c.manga_id=m._id WHERE m._id=1"""
+        update = query("mangas", "update")
+        def transfer(source, target, expected):
+            source.commit()
+            row = source.execute(projection).fetchone()
+            self.assertEqual(row, expected)
+            description, version, page, chapter_version, _, _ = row
+            args = dict.fromkeys(re.findall(r":(\w+)", update))
+            args.update(mangaId=1, description=description, version=version, isSyncing=1)
+            for _ in range(2):
+                with target:
+                    target.execute(update, args)
+                    target.execute(query("chapters", "updateSyncChapterState"), dict(
+                        chapterId=1, name="fixture", scanlator=None, chapterNumber=1, read=0, bookmark=0,
+                        lastPageRead=page, sourceOrder=1, dateUpload=0, version=chapter_version, memo=b"{}"))
+                    for table in ("mangas", "chapters"):
+                        target.execute(query(table, "resetIsSyncingForManga"), {"mangaId": 1})
+                self.assertEqual(target.execute(projection).fetchone(), expected)
+            self.assertEqual(target.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertEqual(target.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+
+        for left in self.WRITABLE_LAYOUTS:
+            for right in self.WRITABLE_LAYOUTS:
+                with self.subTest(left=left, right=right):
+                    a, b = self.version_db(*left), self.version_db(*right)
+                    a.execute("UPDATE mangas SET description='first', is_syncing=0 WHERE _id=1")
+                    a.execute("UPDATE chapters SET last_page_read=8, is_syncing=0 WHERE _id=1")
+                    version = 8 if left[0] == "legacy" else 9
+                    transfer(a, b, ("first", version, 8, 8, 0, 0))
+                    b.execute("UPDATE mangas SET description='next' WHERE _id=1")
+                    b.execute("UPDATE chapters SET last_page_read=9 WHERE _id=1")
+                    transfer(b, a, ("next", version + 2, 9, 9, 0, 0))
+                    a.execute("UPDATE chapters SET last_page_read=10 WHERE _id=1")
+                    transfer(a, b, ("next", version + 3, 10, 10, 0, 0))
+    # KMK <--
 
     def test_migration_50_preserves_legacy_data_and_matches_fresh_schema(self):
         self.init_history()
@@ -884,31 +985,7 @@ class RestoreSqlTest(unittest.TestCase):
             ).fetchall()
 
         expected_schema = schema_objects()
-        self.db.executescript("""
-            DROP INDEX idx_mangas_url_source;
-            CREATE INDEX mangas_url_index ON mangas(url);
-            DROP INDEX idx_chapters_manga_url;
-            CREATE INDEX chapters_manga_id_index ON chapters(manga_id);
-
-            DROP TRIGGER update_manga_version;
-            CREATE TRIGGER update_manga_version AFTER UPDATE ON mangas
-            BEGIN
-                UPDATE mangas SET version = version + 1
-                WHERE _id = new._id AND new.is_syncing = 0 AND (
-                    new.url != old.url OR new.description != old.description OR new.favorite != old.favorite
-                );
-            END;
-            DROP TRIGGER update_last_modified_at_mangas;
-            CREATE TRIGGER update_last_modified_at_mangas AFTER UPDATE ON mangas
-            FOR EACH ROW BEGIN
-                UPDATE mangas SET last_modified_at = strftime('%s', 'now') WHERE _id = new._id;
-            END;
-            DROP TRIGGER update_last_modified_at_chapters;
-            CREATE TRIGGER update_last_modified_at_chapters AFTER UPDATE ON chapters
-            FOR EACH ROW BEGIN
-                UPDATE chapters SET last_modified_at = strftime('%s', 'now') WHERE _id = new._id;
-            END;
-        """)
+        self.install_pre_50_objects(self.db)
         before = snapshot()
         migration = ROOT / "data/src/main/sqldelight/tachiyomi/migrations/50.sqm"
         self.db.executescript("BEGIN;\n" + migration.read_text(encoding="utf-8") + "\nCOMMIT;")
@@ -992,4 +1069,8 @@ class RestoreSqlTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    # KMK --> Include the SQL checks in both existing CI entry points.
+    from test_audit_child_sources import ChildSourcesTest
+    from test_audit_sync_order import SyncOrderTest
+    # KMK <--
     unittest.main()
