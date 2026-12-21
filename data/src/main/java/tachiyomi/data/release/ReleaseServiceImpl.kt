@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.network.parseAs
 import kotlinx.serialization.json.Json
 import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.domain.release.model.Release
+import tachiyomi.domain.release.model.selectDevApk
 import tachiyomi.domain.release.service.ReleaseService
 
 class ReleaseServiceImpl(
@@ -74,6 +75,11 @@ class ReleaseServiceImpl(
     // KMK <--
 
     private fun getDownloadLink(release: GithubRelease, isFoss: Boolean): String? {
+        // KMK --> Unknown APK names, test fixtures and partial uploads are not universal builds.
+        if (release.version.startsWith("takimi-dev-")) {
+            return selectDevApk(release.assets.map { it.name to it.downloadLink }, Build.SUPPORTED_ABIS.asList())
+        }
+        // KMK <--
         val map = release.assets
             .filter { it.name.endsWith(".apk", ignoreCase = true) }
             .associate { asset ->

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.release.model.Release
+import tachiyomi.domain.release.model.selectDevApk
 import tachiyomi.domain.release.service.ReleaseService
 import java.time.Instant
 
@@ -183,6 +184,38 @@ class GetApplicationReleaseTest {
         )
         (result as GetApplicationRelease.Result.NewUpdate).release.version shouldBe "takimi-dev-105"
     }
+
+    // KMK -->
+    @Test
+    fun `device ABI uses an exact candidate or an unambiguous universal APK`() {
+        fun asset(abi: String) = "TakimiSU-dev-$abi.apk" to "https://example.invalid/$abi"
+        val variants = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        val common = asset("universal")
+        val assets = variants.map(::asset).reversed() + common + ("test.apk" to "wrong")
+        for (abi in variants) selectDevApk(assets, listOf(abi)) shouldBe asset(abi).second
+        selectDevApk(assets, listOf("arm64-v8a", "armeabi-v7a")) shouldBe asset("arm64-v8a").second
+        selectDevApk(assets + asset("x86"), listOf("x86")) shouldBe common.second
+        selectDevApk(assets, listOf("other")) shouldBe common.second
+        selectDevApk(assets - common, listOf("other")) shouldBe null
+        selectDevApk(listOf(asset("x86_64"), asset("x86-test")), listOf("x86")) shouldBe null
+        selectDevApk(listOf("TakimiSU-dev-x86.apk" to ""), listOf("x86")) shouldBe null
+    }
+
+    @Test
+    fun `manual check and notes agree on the newest installable test revision`() = runTest {
+        every { preference.get() } returns Instant.now().toEpochMilli()
+        every { preference.set(any()) }.answers { }
+        val args = GetApplicationRelease.Arguments(false, false, 0, "1.14.2", "test", forceCheck = true, devVersionCode = 202)
+        coEvery { releaseService.releaseNotes(any()) } returns listOf("202", "204", "203", "4294967296").map {
+            Release("takimi-dev-$it", "", "", "$it.apk", preRelease = true)
+        }
+        val update = getApplicationRelease.await(args) as GetApplicationRelease.Result.NewUpdate
+        val notes = getApplicationRelease.awaitReleaseNotes(args) as GetApplicationRelease.Result.NewUpdate
+        update.release.version shouldBe "takimi-dev-204"
+        update.release.downloadLink shouldBe notes.release.downloadLink
+        getApplicationRelease.await(args.copy(devVersionCode = 204)) shouldBe GetApplicationRelease.Result.NoNewUpdate
+    }
+    // KMK <--
 
     @Test
     fun `Dev channel never offers equal or older version codes`() = runTest {

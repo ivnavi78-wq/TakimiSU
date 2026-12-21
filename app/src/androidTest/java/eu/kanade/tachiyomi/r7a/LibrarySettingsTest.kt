@@ -8,6 +8,7 @@ import androidx.paging.PagingSource
 import androidx.test.platform.app.InstrumentationRegistry
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.Navigator
+import eu.kanade.presentation.more.settings.screen.SettingsSearchScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiBackupScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiDiagnosticsScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiLibraryScreen
@@ -20,9 +21,15 @@ import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.r7a.FixtureUi.tap
 import eu.kanade.tachiyomi.r7a.FixtureUi.visible
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.MetadataMangasPage
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
+import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreenModel
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
@@ -33,7 +40,12 @@ import exh.recs.BrowseRecommendsScreenModel
 import exh.recs.batch.RankedSearchResults
 import exh.recs.sources.StaticResultPagingSource
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mihon.feature.migration.list.MigrationListScreenModel.Dialog.Progress
 import mihon.feature.migration.list.MigrationListScreenModel.TransferResult
 import mihon.feature.migration.list.components.MigrationProgressDialog
@@ -46,11 +58,13 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.ChapterMovePlan
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.atomic.AtomicInteger
 
 // KMK -->
 internal object FixtureUi {
@@ -156,14 +170,24 @@ class LibrarySettingsTest {
         val activity = instrumentation.startActivitySync(intent) as MainActivity
         try {
             lateinit var navigator: Navigator
+            lateinit var catalogue: BrowseSourceScreenModel
             lateinit var model: BrowseRecommendsScreenModel
             instrumentation.runOnMainSync {
                 activity.setComposeContent {
                     Navigator(BrowseRecommendsScreen(missing, true)) {
                         navigator = it
-                        model = it.lastItem.rememberScreenModel(tag = "paging-check") { BrowseRecommendsScreenModel(merged) }
                         val screen = it.lastItem
-                        it.saveableState("transition", screen) { screen.Content() }
+                        if (screen is BrowseRecommendsScreen) {
+                            model = screen.rememberScreenModel(tag = "paging-check") { BrowseRecommendsScreenModel(merged) }
+                        }
+                        it.saveableState("transition", screen) {
+                            // KMK --> Share the actual screen's untagged model with the filter action below.
+                            if (screen is BrowseSourceScreen) {
+                                catalogue = screen.rememberScreenModel { BrowseSourceScreenModel(screen.sourceId, "audit") }
+                            }
+                            // KMK <--
+                            screen.Content()
+                        }
                     }
                 }
             }
@@ -200,11 +224,76 @@ class LibrarySettingsTest {
             visible("Volume-53")
             instrumentation.uiAutomation.clearCache()
             visible("Shelf B")
+            checkCatalogueFilter(navigator) { catalogue }
             // KMK <--
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
     }
+
+    // KMK -->
+    private class CompletedFilter(enabled: Boolean = false) : Filter.CheckBox("Completed", enabled)
+
+    private fun checkCatalogueFilter(navigator: Navigator, model: () -> BrowseSourceScreenModel) = runBlocking {
+        val manager = Injekt.get<SourceManager>()
+        withTimeout(30_000) { manager.isInitialized.first { it } }
+        val field = manager.javaClass.getDeclaredField("sourcesMapFlow").apply { isAccessible = true }
+
+        @Suppress("UNCHECKED_CAST")
+        val registry = field.get(manager) as MutableStateFlow<Map<Long, Source>>
+        val before = registry.value
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val results = AtomicInteger()
+        val source = object : HttpSource() {
+            override val name = "Filtered catalogue"
+            override val lang = "en"
+            override val baseUrl = "https://catalogue.invalid"
+            override val supportsLatest = false
+            override fun getFilterList() = FilterList(CompletedFilter())
+
+            override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
+                check(page == 1 && query == "audit")
+                if (!(filters.single() as CompletedFilter).state) {
+                    started.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+                results.incrementAndGet()
+                return MangasPage(
+                    listOf(
+                        SManga.create().apply {
+                            url = "/filtered"
+                            title = "Completed-53"
+                        },
+                    ),
+                    false,
+                )
+            }
+        }
+        try {
+            registry.value = before + (source.id to source)
+            instrumentation.runOnMainSync { navigator.push(BrowseSourceScreen(source.id, "audit")) }
+            withTimeout(20_000) { started.await() }
+            instrumentation.runOnMainSync { model().search(filters = FilterList(CompletedFilter(true))) }
+            withTimeout(20_000) { cancelled.await() }
+            visible("Completed-53")
+            instrumentation.runOnMainSync { navigator.push(SettingsTakimiDiagnosticsScreen) }
+            visible(context.stringResource(KMR.strings.takimi_diagnostics_disabled))
+            instrumentation.runOnMainSync { navigator.pop() }
+            instrumentation.uiAutomation.clearCache()
+            visible("Completed-53")
+            assertEquals(1, results.get())
+            instrumentation.runOnMainSync { navigator.pop() }
+            visible("Shelf B")
+        } finally {
+            registry.value = before
+        }
+    }
+    // KMK <--
 
     @Test
     fun failedMigrationConfirmation() {
@@ -300,6 +389,38 @@ class LibrarySettingsTest {
                     }
                 }
             }
+            // KMK --> Exercise accessible settings search from the diagnostics page in both font configurations.
+            visible("Включить диагностику")
+            instrumentation.runOnMainSync { navigator.push(SettingsSearchScreen()) }
+            val query = "старые привязки"
+            val automation = instrumentation.uiAutomation
+            val until = SystemClock.elapsedRealtime() + 15_000
+            var entered = false
+            while (!entered && SystemClock.elapsedRealtime() < until) {
+                val nodes = ArrayDeque<AccessibilityNodeInfo>()
+                automation.rootInActiveWindow?.let(nodes::addLast)
+                while (nodes.isNotEmpty()) {
+                    val node = nodes.removeFirst()
+                    if (node.isEditable && node.isVisibleToUser) {
+                        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query) }
+                        entered = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                        break
+                    }
+                    repeat(node.childCount) { i -> node.getChild(i)?.let(nodes::addLast) }
+                }
+                if (!entered) {
+                    automation.clearCache()
+                    SystemClock.sleep(150)
+                }
+            }
+            check(entered)
+            val label = context.stringResource(KMR.strings.takimi_freeze_review)
+            check(FixtureUi.clickable(label).isEnabled)
+            tap(context.stringResource(KMR.strings.takimi_settings_clear_query))
+            visible(context.stringResource(MR.strings.action_search_settings))
+            instrumentation.runOnMainSync { navigator.pop() }
+            visible("Диагностика выключена")
+            // KMK <--
             tap("Включить диагностику")
             visible("Диагностика включена")
             // KMK -->

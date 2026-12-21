@@ -4,7 +4,11 @@ private val settingsSearchDashes = Regex("\\p{Pd}+")
 private val settingsSearchWhitespace = Regex("\\s+")
 
 private fun String.normalizedSettingsSearch(): String = lowercase()
+    // KMK --> A phone keyboard can insert non-breaking spaces between the words of a query.
     .replace('ё', 'е')
+    .replace('\u00a0', ' ')
+    .replace('\u202f', ' ')
+    // KMK <--
     .replace(settingsSearchDashes, "")
     .replace(settingsSearchWhitespace, " ")
     .trim()

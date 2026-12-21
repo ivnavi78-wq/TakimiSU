@@ -267,7 +267,10 @@
     <string name="takimi_source_categories_selected">Выбрано категорий: %1$d из %2$d</string>
     <string name="takimi_extension_management_title">Управление расширением</string>
     <!-- KMK: accurate sync results and nested account controls -->
+    <string name="takimi_sync_favorite_conflicts">Тайтлов с одновременным добавлением и удалением в библиотеке — %1$d. Обе версии сохранены. Заново выберите нужное состояние и повторите синхронизацию.</string>
     <string name="takimi_sync_chapter_conflicts">Пропущено тайтлов с совпадающими главами: %1$d. Их данные на устройстве и в облаке сохранены раздельно.</string>
+    <string name="takimi_settings_clear_query">Очистить поиск настроек</string>
+    <string name="takimi_settings_error_log">Журнал ошибок обновления библиотеки</string>
     <string name="takimi_freeze_review">Проверить старые записи заморозки</string>
     <string name="takimi_freeze_confirm">Старая запись заморозки относится к «%1$s» (%2$s)? Подтверждение привяжет запись к этому тайтлу. Текущие полки сохранятся.</string>
     <string name="takimi_freeze_link">Подтвердить тайтл</string>
@@ -307,6 +310,8 @@
     <string name="takimi_radar_numbering">Нумерация неоднозначна. Сверьте главы в источнике.</string>
     <string name="takimi_radar_missing_boundary">Не удалось сопоставить главу %1$d с вашей последней главой.</string>
     <string name="takimi_radar_partial">Проверка неполная. Недоступно источников — %1$d. Можно повторить поиск.</string>
+    <string name="takimi_radar_exclusion_failed">Не удалось сохранить исключения Радара. Проверь их после перезапуска.</string>
+    <string name="takimi_radar_cache_clear_failed">Не удалось подтвердить очистку кэша Радара</string>
     <string name="takimi_radar_up_to_date">В найденных версиях нет глав новее вашей последней.</string>
     <string name="takimi_radar_missing_next">Не найдена целая глава %1$d. Дальше есть главы с большими номерами.</string>
     <string name="takimi_radar_open_source">Открыть источник</string>

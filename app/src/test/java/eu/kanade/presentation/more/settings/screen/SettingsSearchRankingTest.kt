@@ -25,6 +25,9 @@ class SettingsSearchRankingTest {
         assertEquals(1, settingsSearchRank("автозаморозка", "Авто-заморозка онгоингов", ""))
         assertEquals(2, settingsSearchRank("Wi Fi", "Докачивать только по Wi-Fi", ""))
         assertNull(settingsSearchRank(" — ", "Радар", ""))
+        // KMK -->
+        assertEquals(0, settingsSearchRank("старые\u00a0записи\u202fзаморозки", "Старые записи заморозки", ""))
+        // KMK <--
     }
 
     @Test

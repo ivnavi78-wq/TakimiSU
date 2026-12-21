@@ -156,7 +156,13 @@ class PlatformContractsTest {
     fun rotatedExtensionLoadsAcrossGenerations() = runBlocking {
         val pkg = "dev.takimisu.fixture.r7a"
         try {
-            for (version in listOf("1.4", "1.6")) {
+            // KMK --> Check upgrade, uninstall and a clean reinstall of the same extension without process death.
+            for ((step, version) in listOf("1.4", "1.6", "1.6").withIndex()) {
+                if (step == 2) {
+                    ExtensionLoader.uninstallPrivateExtension(context, pkg)
+                    check(ExtensionLoader.getExtensionPackageInfoFromPkgName(context, pkg) == null)
+                }
+                // KMK <--
                 val apk = File.createTempFile("r7a-extension", ".apk", context.cacheDir)
                 try {
                     assets.open("r7a/generated/ext-$version.apk").use { source -> apk.outputStream().use { source.copyTo(it) } }

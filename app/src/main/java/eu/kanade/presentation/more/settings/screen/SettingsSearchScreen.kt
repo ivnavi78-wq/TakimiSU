@@ -53,9 +53,12 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.UpIcon
 import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.presentation.more.settings.screen.data.CreateBackupScreen
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
+import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -138,7 +141,9 @@ class SettingsSearchScreen : Screen() {
                                 IconButton(onClick = { textFieldState.clearText() }) {
                                     Icon(
                                         imageVector = Icons.Outlined.Close,
-                                        contentDescription = null,
+                                        // KMK -->
+                                        contentDescription = stringResource(KMR.strings.takimi_settings_clear_query),
+                                        // KMK <--
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -199,6 +204,28 @@ private fun SearchResult(
     } else {
         val index = getIndex()
         val query = remember(searchKey) { SettingsSearchQuery(searchKey) }
+        // KMK --> Reuse the screen identity while typing. Do not open a backup picker or start a repair from search.
+        val freezeLabel = stringResource(KMR.strings.takimi_freeze_review)
+        val errorsLabel = stringResource(KMR.strings.takimi_settings_error_log)
+        val actions = remember(freezeLabel, errorsLabel) {
+            listOf(
+                SearchResultItem(
+                    route = CreateBackupScreen(reviewOnOpen = true),
+                    title = freezeLabel,
+                    breadcrumbs = "TakimiSU",
+                    highlightKey = null,
+                    searchDescription = "бэкап резервная копия частичная заморозка сверить отметки старые привязки tachibk",
+                ),
+                SearchResultItem(
+                    route = LibraryUpdateErrorScreen(),
+                    title = errorsLabel,
+                    breadcrumbs = "TakimiSU",
+                    highlightKey = null,
+                    searchDescription = "умная починка старый адрес URL перенос 404 ошибки обновления библиотеки",
+                ),
+            )
+        }
+        // KMK <--
         val settingsLabel = stringResource(MR.strings.label_settings)
         index.asSequence()
             .flatMap { settingsData ->
@@ -242,6 +269,9 @@ private fun SearchResult(
                     SearchResultItem(section.route, section.title, settingsLabel, null, "")
                 },
             )
+            // KMK -->
+            .plus(actions)
+            // KMK <--
             .plus(takimiSearchSections)
             .plus(takimiSearchResults(isLtr))
             .mapNotNull { item ->

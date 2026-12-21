@@ -67,7 +67,8 @@ class GetApplicationRelease(
         val releases = service.releaseNotes(arguments)
             .filter { !it.draft && if (arguments.devVersionCode != null) devRevision(it.version) != null else !it.preRelease && devRevision(it.version) == null }
 
-        val latest = releases.getLatest() ?: return Result.NoNewUpdate
+        val ordered = if (arguments.devVersionCode != null) releases.sortedByDescending { devRevision(it.version) } else releases
+        val latest = ordered.getLatest() ?: return Result.NoNewUpdate
         return Result.NewUpdate(latest)
     }
     // KMK <--
@@ -111,7 +112,7 @@ class GetApplicationRelease(
     }
 
     private fun devRevision(tag: String): Long? = Regex("""^takimi-dev-(\d+)$""")
-        .matchEntire(tag)?.groupValues?.get(1)?.toLongOrNull()
+        .matchEntire(tag)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }?.toLong()
 
     data class Arguments(
         val isFoss: Boolean,
@@ -135,7 +136,7 @@ class GetApplicationRelease(
     }
 }
 
-// KMK --.
+// KMK -->
 internal fun List<Release>.getLatest(): Release? {
     return firstOrNull()
         ?.copy(
