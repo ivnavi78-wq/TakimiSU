@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -59,6 +60,88 @@ def privacy_snapshot():
     except subprocess.SubprocessError:
         pass
     return report
+
+
+# A DB fixture is created only after fresh() and two clean installs on a disposable CI AVD.
+# This does not require application test hooks or access to a physical device.
+LIBRARY = f"/data/user/0/{PACKAGE}/databases/tachiyomi.db"
+SEED = """
+BEGIN IMMEDIATE;
+WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<1813)
+INSERT INTO mangas(_id,source,url,title,status,favorite,initialized,viewer,chapter_flags,
+                   cover_last_modified,date_added,notes)
+SELECT 900000+n,798887,'/ci/'||n,'CI '||n,0,1,1,0,0,0,1700000000000,'baseline' FROM ids;
+INSERT INTO categories(_id,name,sort,flags,manga_order) VALUES(991,'Signed CI',1,0,'');
+INSERT INTO mangas_categories(manga_id,category_id)
+SELECT _id,991 FROM mangas WHERE _id BETWEEN 900001 AND 901813;
+WITH pages(n) AS (VALUES(1),(2),(3))
+INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,chapter_number,source_order,date_fetch,date_upload)
+SELECT _id*10+n,_id,url||'/'||n,'Chapter '||n,n=1,n=2,n*2,n,3-n,1700000000000,1700000000000
+FROM mangas CROSS JOIN pages WHERE _id BETWEEN 900001 AND 901813;
+INSERT INTO history(chapter_id,last_read,time_read)
+SELECT _id,1700000000000,37000 FROM chapters WHERE manga_id BETWEEN 900001 AND 901813 AND chapter_number=1;
+COMMIT;
+"""
+VERIFY = """
+PRAGMA quick_check;
+PRAGMA foreign_key_check;
+SELECT count(*),count(distinct m._id),count(distinct c._id),count(distinct h._id),
+       min(m.notes),max(m.notes)
+FROM mangas m JOIN chapters c ON c.manga_id=m._id
+JOIN mangas_categories x ON x.manga_id=m._id JOIN categories k ON k._id=x.category_id
+LEFT JOIN history h ON h.chapter_id=c._id
+WHERE m._id BETWEEN 900001 AND 901813 AND m.favorite=1 AND m.source=798887
+  AND m.title='CI '||(m._id-900000) AND m.url='/ci/'||(m._id-900000)
+  AND k._id=991 AND k.name='Signed CI' AND c.chapter_number IN (1,2,3)
+  AND c._id=m._id*10+c.chapter_number AND c.url=m.url||'/'||CAST(c.chapter_number AS INTEGER)
+  AND c.read=(c.chapter_number=1) AND c.bookmark=(c.chapter_number=2)
+  AND c.last_page_read=c.chapter_number*2
+  AND ((c.chapter_number=1 AND h.last_read=1700000000000 AND h.time_read=37000)
+    OR (c.chapter_number!=1 AND h._id IS NULL));
+"""
+
+
+def fixture_available():
+    if shell("id", "-u") != "0" or shell("command -v sqlite3 || true") != "/system/bin/sqlite3":
+        return False
+    return shell(f"test -s {LIBRARY} && echo ready || echo unavailable") == "ready"
+
+
+def verify_library(result, stage, seed=False, mark=False):
+    shell("am", "force-stop", PACKAGE)
+    if seed:
+        result["library"] = {"available": shell("getprop", "ro.debuggable") == "1", "checked": []}
+    if not result["library"]["available"]:
+        return
+    # Only an emulator built for debugging can inspect a non-debuggable package.
+    # Keep all install, launch and rollback steps under ordinary adb shell permissions.
+    adb("root")
+    try:
+        adb("wait-for-device")
+        if seed:
+            result["library"]["available"] = fixture_available()
+        inspect_library(result, stage, seed, mark)
+    finally:
+        adb("unroot")
+        adb("wait-for-device")
+
+
+def inspect_library(result, stage, seed, mark):
+    if not result["library"]["available"]:
+        return
+    # Do not create a new empty DB when a restore lost the old one.
+    if shell(f"test -s {LIBRARY} && echo yes || echo no") != "yes":
+        raise RuntimeError("Library file lost at " + stage)
+    sql = "PRAGMA foreign_keys=ON;\n" + (SEED if seed else "") + VERIFY
+    if mark:
+        # Distinguish the restored snapshot from merely retaining the newer version's data.
+        sql += "UPDATE mangas SET notes='upgraded' WHERE _id BETWEEN 900001 AND 901813;\n" + VERIFY
+    rows = shell("sqlite3 -batch -bail " + LIBRARY + " " + shlex.quote(sql)).splitlines()
+    baseline = ["ok", "5439|1813|5439|1813|baseline|baseline"]
+    updated = ["ok", "5439|1813|5439|1813|upgraded|upgraded"]
+    if rows != (baseline + updated if mark else baseline):
+        raise RuntimeError("Library snapshot mismatch at " + stage)
+    result["library"]["checked"].append(stage)
 
 
 def installed():
@@ -125,7 +208,10 @@ def main():
     original, first, grant = installed()
     if original != base or not grant:
         raise RuntimeError("Could not seed the baseline permission")
-    shell("am", "force-stop", PACKAGE)
+    time.sleep(3)
+    verify_library(result, "seed", seed=True)
+    launch(base)
+    verify_library(result, "baseline")
     apk = Path(os.environ["RUNNER_TEMP"]) / f"{candidate}.apk"
     try:
         output = adb("install", "--no-incremental", "--no-streaming", "-r", "--enable-rollback", apk)
@@ -139,6 +225,7 @@ def main():
     launch(candidate)
     if installed() != (candidate, first, True):
         raise RuntimeError("Upgrade lost the installation or permission marker")
+    verify_library(result, "upgraded", mark=requested)
     result["permissionRetained"] = True
     result["rollbackRequested"] = requested
     result["rollback"] = "not-supported"
@@ -155,6 +242,7 @@ def main():
             launch(base)
             if installed() != (base, first, True):
                 raise RuntimeError("Rollback lost the installation or permission marker")
+            verify_library(result, "rollback")
             result["rollback"] = "verified-install-and-permission"
             install(candidate)
         else:
@@ -162,6 +250,8 @@ def main():
     launch(candidate)
     if installed() != (candidate, first, True):
         raise RuntimeError("Final package check failed")
+    if result["rollback"] == "verified-install-and-permission":
+        verify_library(result, "reinstalled")
     path.write_text(json.dumps(result, indent=2))
     print(json.dumps(result))
 

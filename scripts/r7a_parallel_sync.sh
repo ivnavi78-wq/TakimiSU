@@ -31,16 +31,19 @@ if adb devices | grep -Eq '^emulator-(5554|5556)[[:space:]]'; then
     exit 1
 fi
 
-app=$(find apks/debug -name '*x86_64*.apk' -print -quit)
-tests=$(find apks/androidTest -name '*x86_64*.apk' -print -quit)
-if [[ -z "$tests" ]]; then tests=$(find apks/androidTest -name '*universal*.apk' -print -quit); fi
-if [[ -z "$tests" ]]; then
-    mapfile -t all < <(find apks/androidTest -name '*.apk')
-    test "${#all[@]}" -eq 1
-    tests=${all[0]}
-fi
-test -s "$app"
-test -s "$tests"
+select_apks() {
+    local directory=$1
+    app=$(find "$directory"/debug -name '*x86_64*.apk' -print -quit)
+    tests=$(find "$directory"/androidTest -name '*x86_64*.apk' -print -quit)
+    if [[ -z "$tests" ]]; then tests=$(find "$directory"/androidTest -name '*universal*.apk' -print -quit); fi
+    if [[ -z "$tests" ]]; then
+        mapfile -t all < <(find "$directory"/androidTest -name '*.apk')
+        test "${#all[@]}" -eq 1
+        tests=${all[0]}
+    fi
+    test -s "$app"
+    test -s "$tests"
+}
 
 boot() {
     local port=$1 name="r7a_peer_$2" serial="emulator-$1" deadline pid
@@ -73,6 +76,17 @@ boot() {
     adb -s "$serial" emu avd name | tr -d '\r' | grep -Fx "$name"
     adb -s "$serial" shell input keyevent KEYCODE_WAKEUP
     adb -s "$serial" shell wm dismiss-keyguard
+    local app tests
+    select_apks apks
+    if [[ "$2" == b && "${R7A_CLIENTS:-current}" == mixed ]]; then
+        local current_app=$app
+        select_apks previous
+        if cmp -s "$current_app" "$app"; then
+            echo "Mixed clients require different application binaries" >&2
+            exit 1
+        fi
+    fi
+    sha256sum "$app" "$tests" >> evidence/clients.txt
     adb -s "$serial" install --no-incremental --no-streaming -g "$app"
     adb -s "$serial" install --no-incremental --no-streaming -g "$tests"
     adb -s "$serial" reverse tcp:18673 tcp:18673

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.r7a
 
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
+import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
@@ -177,6 +178,16 @@ class ParallelSyncTest {
             // Restore just the favorite. Only B has the chapter reset, so A must obtain it through sync.
             restorer.restore(BackupManga(source, "/work", "Shared", favoriteModifiedAt = 300, version = 12), emptyList())
             check(chapter().read && chapter().bookmark)
+            val local = checkNotNull(owner())
+            check(local.ogDescription == null)
+            // A local NULL transition must advance the version exactly once before the stale PUT and retry.
+            val driver = Injekt.get<SqlDriver>()
+            db.await(true) {
+                repeat(2) {
+                    driver.execute(null, "UPDATE mangas SET description='Revised' WHERE _id=${local.id}", 0).value
+                }
+            }
+            check(owner()?.version == local.version + 1L && owner()?.ogDescription == "Revised")
         }
         barrier("readded")
         race("return", !first)
@@ -185,6 +196,7 @@ class ParallelSyncTest {
         check(owner()?.favorite == true && owner()?.favoriteModifiedAt == 300L)
         check(!chapter().read && !chapter().bookmark && chapter().version == 9L)
         val stableOwner = checkNotNull(owner())
+        check(stableOwner.ogDescription == "Revised")
         val stableChapter = chapter()
         val elapsed = mutableListOf<Long>()
         for (i in 0 until 3) {

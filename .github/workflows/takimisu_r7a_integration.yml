@@ -67,6 +67,10 @@ jobs:
     needs: assemble
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        clients: ${{ fromJSON(contains(github.event.head_commit.message, '[mixed-client=') && '["current","mixed"]' || '["current"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,18 +94,40 @@ jobs:
             git diff --exit-code "$source_sha" HEAD -- . ':(exclude).github/workflows/takimisu_r7a_integration.yml' ':(exclude)scripts/r7a_parallel_sync.sh' ':(exclude)scripts/r7a_parallel_sync.py'
           fi
           echo "run=$source_run" >> "$GITHUB_OUTPUT"
+          if [[ "${{ matrix.clients }}" == mixed ]]; then
+            [[ "$(git log -1 --format=%B)" =~ \[mixed-client=([0-9]+)\] ]]
+            old_run="${BASH_REMATCH[1]}"
+            info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$old_run")
+            jq -e '.event == "push" and .head_branch == "fix/build187-feedback" and .path == ".github/workflows/takimisu_r7a_integration.yml"' <<< "$info" > /dev/null
+            old_sha=$(jq -er .head_sha <<< "$info")
+            git merge-base --is-ancestor "$old_sha" HEAD
+            test "$old_run" != "$source_run"
+            test "$old_sha" != "$GITHUB_SHA"
+            echo "previous=$old_run" >> "$GITHUB_OUTPUT"
+            mkdir -p evidence
+            printf '%s %s\n' "$old_run" "$old_sha" > evidence/previous-client.txt
+          fi
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.source.outputs.run }}
           name: r7a-instrumentation
           path: apks
+      - uses: actions/download-artifact@v4
+        if: matrix.clients == 'mixed'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.previous }}
+          name: r7a-instrumentation
+          path: previous
       - name: Run two API 36 devices against one loopback server
+        env:
+          R7A_CLIENTS: ${{ matrix.clients }}
         run: bash scripts/r7a_parallel_sync.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r7a-parallel-sync-api-36-page-4096
+          name: r7a-parallel-sync-api-36-page-4096-${{ matrix.clients }}
           path: evidence
           retention-days: 14
   device:
