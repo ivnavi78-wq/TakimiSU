@@ -587,8 +587,9 @@ class SyncManager(
         } else {
             emptyMap()
         }
-        // A history-only sync must still validate the actual chapter identity in restore.
-        val historyIds = if (options.history && options.chapters) {
+        // The history query joins the owning chapter and marks URLs shared by local siblings.
+        // Its current rows can prove a unique URL is unchanged even when chapters aren't exported.
+        val historyIds = if (options.history) {
             sameVersion.filter { it.second.history.isNotEmpty() }.map { it.first.id }.distinct()
         } else {
             emptyList()
@@ -676,7 +677,7 @@ class SyncManager(
         // Use fresh batched DB evidence, not the earlier exported history.
         // The global guard rechecks the original snapshot before apply.
         if (syncOptions.history && remoteManga.history.isNotEmpty() &&
-            (!syncOptions.chapters || !SyncNoOpPolicy.historyAlreadyApplied(filterState?.history, remoteManga.history))
+            !SyncNoOpPolicy.historyAlreadyApplied(filterState?.history, remoteManga.history, syncOptions.chapters)
         ) {
             return true
         }

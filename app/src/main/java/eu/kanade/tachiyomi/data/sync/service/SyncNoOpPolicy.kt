@@ -7,10 +7,17 @@ import tachiyomi.domain.track.model.Track
 
 /** Conservative no-op detection. Missing evidence must retain the restore path. */
 internal object SyncNoOpPolicy {
-    fun historyAlreadyApplied(local: List<BackupHistory>?, incoming: List<BackupHistory>): Boolean {
+    // KMK -->
+    fun historyAlreadyApplied(
+        local: List<BackupHistory>?,
+        incoming: List<BackupHistory>,
+        chaptersSelected: Boolean = true,
+    ): Boolean {
         if (incoming.isEmpty()) return true
         if (local == null) return false
-        // KMK -->
+        // Without the full list of chapters we cannot validate a shared release against every sibling.
+        // Keep those rows on the restore path, even when the recorded progress happens to match.
+        if (!chaptersSelected && incoming.any { it.chapterIdentity != null }) return false
         // Fetch timestamps/order are device-local metadata, not a reading-history identity.
         // A missing release must keep the restore path when either snapshot supplies one.
         fun key(history: BackupHistory) = SyncChapterIdentityPolicy.Key(

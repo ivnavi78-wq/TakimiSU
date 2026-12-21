@@ -51,6 +51,23 @@ class SyncNoOpPolicyTest {
 
     // KMK -->
     @Test
+    fun `history alone only skips a verified unambiguous owner and unchanged progress`() {
+        fun unchanged(saved: BackupHistory, received: BackupHistory) =
+            SyncNoOpPolicy.historyAlreadyApplied(listOf(saved), listOf(received), chaptersSelected = false)
+
+        val shared = history.copy(chapterIdentity = BackupHistoryChapterIdentity("Chapter 1", "A", 1f, 10, 20, 0))
+        assertTrue(unchanged(history, history.copy()))
+        assertFalse(unchanged(shared, shared.copy()))
+        assertFalse(unchanged(shared, history))
+        assertFalse(unchanged(history, shared))
+        assertFalse(unchanged(history, history.copy(url = "/absent")))
+        assertFalse(unchanged(history, history.copy(lastRead = 101)))
+        assertFalse(unchanged(history, history.copy(readDuration = 31)))
+        assertFalse(unchanged(history, history.copy(readingSessions = listOf(session.copy(id = "new")))))
+        assertFalse(unchanged(history.copy(lastRead = 0), history.copy(lastRead = 0)))
+    }
+
+    @Test
     fun `distinct releases with a shared url can be unchanged without sharing history`() {
         val identity = BackupHistoryChapterIdentity("Chapter 1", "Team A", 1F, 10L, 20L, 0L)
         val first = history.copy(chapterIdentity = identity)

@@ -4,10 +4,19 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
+import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
@@ -30,7 +39,9 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
+import tachiyomi.domain.track.interactor.GetTracks
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.net.URL
@@ -254,8 +265,113 @@ class SyncExchangeTest {
         val completed = graph().filter { it.state == WorkInfo.State.SUCCEEDED }
         check(completed.size == 2 && completed.any { SyncWorkPolicy.TAG_BEFORE_LIBRARY_UPDATE in it.tags })
         check(work.getWorkInfosForUniqueWork(name).await().count { !it.state.isFinished } == 1)
-        sync.syncService().set(SyncManager.SyncService.NONE.value)
-        SyncDataJob.setupTask(context)
+        // Use the final profile only, after all work chains have settled. No further profile consumes its data.
+        try {
+            verifyRepeatedSelections()
+        } finally {
+            sync.syncService().set(SyncManager.SyncService.NONE.value)
+            SyncDataJob.setupTask(context)
+        }
+    }
+
+    private suspend fun verifyRepeatedSelections() {
+        val full = sync.getSyncSettings().copy(
+            readEntries = true,
+            categories = true,
+            chapters = true,
+            history = true,
+            tracking = true,
+            customInfo = true,
+        )
+        sync.setSyncSettings(full)
+        val categories = listOf(BackupCategory("Repeated", order = 1, id = 7))
+        CategoriesRestorer()(categories)
+        MangaRestorer(true).restore(
+            BackupManga(
+                source, "/repeat", "Repeated", version = 4, favoriteModifiedAt = 500,
+                categories = listOf(1), customTitle = "Edited", customModifiedAt = 501,
+                chapters = listOf(BackupChapter("/c", "One", read = true, bookmark = true, version = 2)),
+                history = listOf(BackupHistory("/c", 50000, 200, listOf(BackupReadingSession("repeat", 50000, 150)))),
+                tracking = listOf(BackupTracking(99999, 3, mediaId = 11, title = "Fixture", lastChapterRead = 4F)),
+            ),
+            categories,
+        )
+        exchange()
+        val title = checkNotNull(owner("/repeat"))
+        val id = title.id
+        val saved = MangaBackupCreator()(listOf(title), BackupOptions()).single()
+        check(saved.history.single().readingSessions.single().id == "repeat")
+        check(saved.categories.isNotEmpty() && saved.chapters.single().bookmark)
+        val outside = checkNotNull(owner("/selected-entry"))
+        check(!outside.favorite && Injekt.get<GetChaptersByMangaId>().awaitStrict(outside.id).single().read)
+        val edits = Injekt.get<GetCustomMangaInfo>()
+        val revision = checkNotNull(edits.getRevisionStrict(id))
+        check(revision.title == "Edited" && revision.modifiedAtMillis == 501L)
+        suspend fun progress() = Injekt.get<GetTracks>().awaitStrict(id).single().lastChapterRead
+        check(progress() == 4.0)
+        val driver = Injekt.get<SqlDriver>()
+        val tables = listOf("mangas", "chapters", "history", "reading_sessions", "manga_sync", "categories", "mangas_categories")
+        val operations = listOf("INSERT", "UPDATE", "DELETE")
+        fun sql(statement: String) {
+            driver.execute(null, statement, 0).value
+        }
+        suspend fun writes() = db.await {
+            driver.executeQuery(null, "SELECT coalesce(group_concat(event), '') FROM sync_write_probe", { rows ->
+                check(rows.next().value)
+                QueryResult.Value(checkNotNull(rows.getString(0)))
+            }, 0).value
+        }
+        // Database triggers cover all pooled connections and detect UPDATE even when values are unchanged.
+        db.await(true) {
+            sql("CREATE TABLE sync_write_probe(event TEXT NOT NULL)")
+            for (table in tables) {
+                for (op in operations) {
+                    sql(
+                        "CREATE TRIGGER probe_${table}_$op AFTER $op ON $table " +
+                            "BEGIN INSERT INTO sync_write_probe VALUES ('${table}_$op'); END",
+                    )
+                }
+            }
+        }
+        try {
+            for (mask in 0 until 64) {
+                val selected = full.copy(
+                    readEntries = mask and 1 != 0,
+                    categories = mask and 2 != 0,
+                    chapters = mask and 4 != 0,
+                    history = mask and 8 != 0,
+                    tracking = mask and 16 != 0,
+                    customInfo = mask and 32 != 0,
+                )
+                sync.setSyncSettings(selected)
+                check(sync.getSyncSettings() == selected)
+                val stages = mutableSetOf<SyncStage>()
+                val result = manager.syncData { stages += it }
+                check(result.conflictTitles == 0 && result.deferredHistory == 0)
+                check(SyncStage.LOCAL_RESTORE in stages && SyncStage.FINALIZE in stages)
+                val changes = writes()
+                check(changes.isEmpty()) { "Unchanged sync mask $mask wrote $changes" }
+                check(edits.getRevisionStrict(id) == revision)
+            }
+            // Prove the probe is live and a real change is applied only when tracking is enabled.
+            db.await(true) { sql("UPDATE manga_sync SET last_chapter_read = 1 WHERE manga_id = $id") }
+            check(writes() == "manga_sync_UPDATE")
+            db.await(true) { sql("DELETE FROM sync_write_probe") }
+            sync.setSyncSettings(full.copy(tracking = false))
+            exchange()
+            check(progress() == 1.0 && writes().isEmpty())
+            sync.setSyncSettings(full)
+            exchange()
+            check(progress() == 4.0 && "manga_sync_UPDATE" in writes().split(','))
+            db.await(true) { sql("DELETE FROM sync_write_probe") }
+            exchange()
+            check(writes().isEmpty())
+        } finally {
+            db.await(true) {
+                for (table in tables) for (op in operations) sql("DROP TRIGGER probe_${table}_$op")
+                sql("DROP TABLE sync_write_probe")
+            }
+        }
     }
 }
 // KMK <--
