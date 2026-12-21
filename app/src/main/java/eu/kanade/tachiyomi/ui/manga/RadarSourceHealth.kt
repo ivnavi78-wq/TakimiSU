@@ -22,15 +22,17 @@ data class SourceHealthEntry(
     val lastReason: String = "",
     val lastUpdatedMillis: Long = 0L,
 ) {
+    // KMK --> A wall-clock correction cannot turn a short local pause into hours.
     fun isInCooldown(nowMillis: Long = System.currentTimeMillis()): Boolean {
-        return cooldownUntilMillis > nowMillis
+        return lastUpdatedMillis in 0L..nowMillis && cooldownUntilMillis > nowMillis
     }
 
     fun remainingMinutes(nowMillis: Long = System.currentTimeMillis()): Long {
+        if (!isInCooldown(nowMillis)) return 0L
         val diff = cooldownUntilMillis - nowMillis
-        if (diff <= 0L) return 0L
         return (diff / 60_000L).coerceAtLeast(1L)
     }
+    // KMK <--
 }
 
 object RadarSourceHealth {
@@ -91,27 +93,31 @@ object RadarSourceHealth {
         if (!RadarHealthPolicy.shouldRecord(error, httpCode)) return
         val signal = error?.let(SourceFailureSignal::from)
         val effectiveCode = httpCode ?: signal?.protectionCode ?: signal?.httpCode
-        val now = System.currentTimeMillis()
         val reason = classifyFailureReason(error, effectiveCode)
         val isRateLimit = effectiveCode == 429 || signal?.rateLimited == true
         val isChallenge = signal?.challenge == true
 
         synchronized(lock) {
+            // KMK --> Timestamp in publication order so concurrent failures cannot reset the streak.
+            val now = System.currentTimeMillis()
+            // KMK <--
             val prev = _entries.value[sourceId]
             val streak = RadarFailureStreak(prev?.consecutiveFailures ?: 0, prev?.lastUpdatedMillis ?: now).next(now)
             val nextFailures = streak.count
             val pause = RadarHealthPolicy.pauseMillis(isRateLimit, isChallenge, nextFailures)
             val requestedDeadline = if (pause > 0L) now + pause else 0L
-            val previousDeadline = prev?.cooldownUntilMillis ?: 0L
-            val preservePreviousPause = previousDeadline > now && previousDeadline >= requestedDeadline
-            val cooldownUntil = if (preservePreviousPause) previousDeadline else requestedDeadline
+            // KMK -->
+            val preserved = prev?.takeIf { it.isInCooldown(now) && it.cooldownUntilMillis >= requestedDeadline }
+            // KMK <--
 
             val updated = SourceHealthEntry(
                 sourceId = sourceId,
                 sourceName = sourceName.ifBlank { prev?.sourceName ?: "#$sourceId" },
                 consecutiveFailures = nextFailures,
-                cooldownUntilMillis = cooldownUntil,
-                lastReason = if (preservePreviousPause) prev?.lastReason ?: reason else reason,
+                // KMK -->
+                cooldownUntilMillis = preserved?.cooldownUntilMillis ?: requestedDeadline,
+                lastReason = preserved?.lastReason ?: reason,
+                // KMK <--
                 lastUpdatedMillis = now,
             )
             updateStateLocked(_entries.value + (sourceId to updated))

@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class RadarHealthPolicyTest {
     @Test
@@ -66,4 +69,41 @@ class RadarHealthPolicyTest {
         assertFalse(RadarHealthPolicy.isRecent(1L, 1L + RadarHealthPolicy.FAILURE_WINDOW_MS))
         assertTrue(RadarHealthPolicy.isRecent(1000L, 1000L))
     }
+
+    // KMK -->
+    @Test
+    fun `future cooldown does not block a batch after a clock rollback`() {
+        val entry = SourceHealthEntry(1L, "fixture", cooldownUntilMillis = 3_660_000L, lastUpdatedMillis = 3_600_000L)
+        assertFalse(entry.isInCooldown(1_800_000L))
+        assertEquals(0L, entry.remainingMinutes(1_800_000L))
+        assertTrue(entry.isInCooldown(3_600_000L))
+        assertEquals(1L, entry.remainingMinutes(3_600_000L))
+        assertFalse(entry.isInCooldown(3_660_000L))
+    }
+
+    @Test
+    fun `overlapping failures preserve the full streak and the pause`() {
+        val health = RadarSourceHealth
+        val source = 991L
+        val workers = 8
+        val start = CyclicBarrier(workers)
+        val pool = Executors.newFixedThreadPool(workers)
+        try {
+            val requests = List(workers) {
+                pool.submit {
+                    start.await(5, TimeUnit.SECONDS)
+                    repeat(8) { health.recordFailure(source, "fixture", httpCode = 500) }
+                }
+            }
+            requests.forEach { it.get(10, TimeUnit.SECONDS) }
+            health.recordSuccess(source)
+            val entry = health.entries.value.getValue(source)
+            assertEquals(workers * 8, entry.consecutiveFailures)
+            assertEquals(RadarHealthPolicy.TRANSPORT_PAUSE_MS, entry.cooldownUntilMillis - entry.lastUpdatedMillis)
+        } finally {
+            pool.shutdownNow()
+            health.clearSource(source)
+        }
+    }
+    // KMK <--
 }
