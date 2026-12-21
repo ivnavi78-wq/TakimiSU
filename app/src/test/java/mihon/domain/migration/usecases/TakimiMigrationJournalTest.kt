@@ -155,4 +155,32 @@ class TakimiMigrationJournalTest {
         // Donor promotion is one operation, not an overlap between entries.
         assertTrue(TakimiMigrationJournal.validEntries(listOf(entry(1, 3).copy(originalBridge = bridge))))
     }
+
+    // KMK -->
+    @Test
+    fun `destination revision is recorded once and cannot be substituted by a later checkpoint`() {
+        val journal = TakimiMigrationJournal
+        val initial = entry(1, 2).copy(
+            operationId = "staged",
+            originalRevision = 7L,
+            destinationFavoriteBefore = false,
+            destinationDateAddedBefore = 0L,
+            destinationDateAddedAfter = 100L,
+        )
+        val destination = TakimiMigrationJournal.Stage.DESTINATION_SAVED
+        val metadata = TakimiMigrationJournal.Stage.METADATA_SAVED
+        val before = listOf(initial)
+        assertFalse(journal.validEntries(listOf(initial.copy(destinationRevision = 0L))))
+        check(journal.nextCheckpoint(before, initial, destination) == null)
+        check(journal.nextCheckpoint(before, initial, destination, -1L) == null)
+        val saved = checkNotNull(journal.nextCheckpoint(before, initial, destination, 19L))
+        check(saved.single().destinationRevision == 19L)
+        check(journal.nextCheckpoint(saved, saved.single(), metadata, 20L) == null)
+        val advanced = checkNotNull(journal.nextCheckpoint(saved, saved.single(), metadata))
+        check(advanced.single().destinationRevision == 19L)
+        check(journal.validEntries(advanced))
+        check(journal.validEntries(listOf(advanced.single().copy(destinationRevision = null))))
+        assertFalse(journal.validEntries(listOf(advanced.single().copy(destinationRevision = -1L))))
+    }
+    // KMK <--
 }

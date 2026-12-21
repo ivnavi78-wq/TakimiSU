@@ -6,18 +6,78 @@ import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract.Document;
 import android.provider.DocumentsProvider;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 // This provider runs in the test APK's own process, independent of the application's classpath.
 public final class Documents extends DocumentsProvider {
     static final String DOCUMENT = "document-0001";
     // KMK -->
     static final java.util.List<String> OUTPUTS = java.util.List.of(
-        "verified", "short", "corrupt", "extra", "unavailable", "open-failed", "native", "native-short", "stalled", "failed-pipe"
+        "verified", "short", "corrupt", "extra", "unavailable", "open-failed", "native", "native-short", "stalled", "failed-pipe",
+        "close", "native-close", "native-replaced", "native-denied", "native-cancel", "previous", "interrupted"
     );
+    private volatile boolean verificationStarted;
+    private final java.util.Map<String, CountDownLatch> pending = new java.util.HashMap<>();
+
+    // The provider consumes the upload but persists one byte less. No read mutates this file.
+    private ParcelFileDescriptor shortUpload(String id, File file) throws IOException {
+        ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
+        CountDownLatch committed = new CountDownLatch(1);
+        pending.put(id, committed);
+        new Thread(() -> {
+            try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(pipe[0]);
+                 FileOutputStream out = new FileOutputStream(file)) {
+                byte[] bytes = in.readAllBytes();
+                if (bytes.length > 0) out.write(bytes, 0, bytes.length - 1);
+            } catch (IOException ignored) {
+                // The test also asserts the exact persisted prefix through a second, independent read.
+            } finally {
+                committed.countDown();
+            }
+        }, "short-upload").start();
+        return pipe[1];
+    }
+
+    private ParcelFileDescriptor observedUpload(String id, File file, String mode) throws IOException {
+        CountDownLatch committed = new CountDownLatch(1);
+        pending.put(id, committed);
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode),
+            new android.os.Handler(android.os.Looper.getMainLooper()), error -> {
+                try {
+                    if ("native-replaced".equals(id)) {
+                        try (FileOutputStream out = new FileOutputStream(file)) {
+                            out.write(77);
+                        }
+                    }
+                } catch (IOException ignored) {
+                    // The test requires the replacement byte to survive.
+                } finally {
+                    committed.countDown();
+                }
+            });
+    }
+
+    // A SAF provider cannot throw a remote exception from the client's close(). Signal a failed
+    // commit at EOF of a reliable pipe after delivering every expected byte of the closed file.
+    private ParcelFileDescriptor failedCommit(File file) throws IOException {
+        ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
+        new Thread(() -> {
+            try (InputStream in = new FileInputStream(file);
+                 FileOutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
+                in.transferTo(out);
+                pipe[1].closeWithError("Commit rejected after close");
+            } catch (IOException ignored) {
+                // The reader may already have cancelled.
+            }
+        }, "failed-commit").start();
+        return pipe[0];
+    }
     // KMK <--
 
     public boolean onCreate() { return true; }
@@ -28,6 +88,9 @@ public final class Documents extends DocumentsProvider {
         for (String column : columns) {
             switch (column) {
                 case "root_id": row.add("r7a"); break;
+                case Document.COLUMN_SUMMARY:
+                    row.add("native-cancel".equals(id) && verificationStarted ? "verifying" : null);
+                    break;
                 case "document_id": row.add(directory ? "root" : id); break;
                 case "title":
                 case "_display_name": row.add(directory ? "R7A fixture" : "legacy.tachibk"); break;
@@ -67,25 +130,42 @@ public final class Documents extends DocumentsProvider {
             if (signal != null) signal.throwIfCanceled();
             File file = new File(getContext().getCacheDir(), id);
             if ("r".equals(mode)) {
-                if ("stalled".equals(id) || "failed-pipe".equals(id)) {
+                CountDownLatch commit = pending.remove(id);
+                if (commit != null) {
+                    try {
+                        if (!commit.await(10, TimeUnit.SECONDS)) throw new FileNotFoundException("Upload did not close");
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new FileNotFoundException("Upload interrupted");
+                    }
+                }
+                if (file.length() > 0 && id.endsWith("close")) {
+                    try {
+                        return failedCommit(file);
+                    } catch (IOException e) {
+                        throw new FileNotFoundException("Could not report failed commit");
+                    }
+                }
+                boolean cancel = "native-cancel".equals(id) && file.length() > 0 && !verificationStarted;
+                if (cancel || "stalled".equals(id) || "failed-pipe".equals(id)) {
                     try {
                         ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
                         if ("failed-pipe".equals(id)) {
                             pipe[1].closeWithError("Test provider interrupted");
                         } else {
+                            if (cancel) verificationStarted = true;
                             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                                 try { pipe[1].close(); } catch (IOException ignored) {}
-                            }, 5000);
+                            }, cancel ? 20000 : 5000);
                         }
                         return pipe[0];
                     } catch (IOException e) {
                         throw new FileNotFoundException("Fixture pipe failed");
                     }
                 }
-                if (file.length() > 0) {
-                    if ("unavailable".equals(id)) throw new FileNotFoundException("Provider offline");
+                if (file.length() > 0 && "unavailable".equals(id)) throw new FileNotFoundException("Provider offline");
+                if (file.length() > 0 && ("extra".equals(id) || "corrupt".equals(id))) {
                     try (java.io.RandomAccessFile bytes = new java.io.RandomAccessFile(file, "rw")) {
-                        if (id.endsWith("short")) bytes.setLength(bytes.length() - 1);
                         if ("extra".equals(id)) bytes.setLength(bytes.length() + 1);
                         if ("corrupt".equals(id)) {
                             int first = bytes.read();
@@ -97,6 +177,13 @@ public final class Documents extends DocumentsProvider {
                     }
                 }
                 return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+            }
+            try {
+                if ("native-cancel".equals(id)) verificationStarted = false;
+                if (id.endsWith("short")) return shortUpload(id, file);
+                if (id.endsWith("close") || "native-replaced".equals(id)) return observedUpload(id, file, mode);
+            } catch (IOException e) {
+                throw new FileNotFoundException("Could not open upload");
             }
             if ("open-failed".equals(id)) {
                 try (FileOutputStream out = new FileOutputStream(file)) {

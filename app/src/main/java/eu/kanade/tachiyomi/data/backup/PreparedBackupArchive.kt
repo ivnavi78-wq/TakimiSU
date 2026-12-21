@@ -13,6 +13,7 @@ import java.io.IOException
 /** Keep only compressed segments between snapshot creation and provider readback. */
 internal class PreparedBackupArchive {
     private val compressed = Buffer()
+    private var missingTrailerBytes = 0L
     private var decodedSize = 0
     private val fragmentSizes = mutableListOf<Int>()
 
@@ -51,6 +52,9 @@ internal class PreparedBackupArchive {
      * The callback must not publish data before the final gzip trailer and EOF checks succeed.
      */
     fun verifyFragments(source: Source, checkCancelled: () -> Unit, inspect: (ByteArray) -> Unit) {
+        // Preserve the prepared segments until readback ends. clone() shares the immutable bytes.
+        val expected = compressed.clone()
+        missingTrailerBytes = 0L
         val verifying = object : ForwardingSource(source) {
             override fun read(sink: Buffer, byteCount: Long): Long {
                 checkCancelled()
@@ -58,8 +62,15 @@ internal class PreparedBackupArchive {
                 val count = super.read(sink, byteCount)
                 if (count == 0L && byteCount > 0L) throw IOException("Backup readback made no progress")
                 if (count < 0) {
-                    if (compressed.size != 0L) throw IOException("Incomplete backup readback")
-                } else if (count > compressed.size || !sink.rangeEquals(offset, compressed.readByteString(count))) {
+                    if (expected.size != 0L) {
+                        // Only a matching, complete DEFLATE stream missing part of its eight-byte gzip trailer
+                        // is a cleanup candidate. A common header, an empty file or a failed read proves nothing.
+                        if (expected.size in 1L..8L && compressed.size - expected.size >= 64L) {
+                            missingTrailerBytes = expected.size
+                        }
+                        throw IOException("Incomplete backup readback")
+                    }
+                } else if (count > expected.size || !sink.rangeEquals(offset, expected.readByteString(count))) {
                     throw IOException("Backup readback mismatch")
                 }
                 return count
@@ -79,8 +90,27 @@ internal class PreparedBackupArchive {
                 checkCancelled()
                 inspect(bytes)
             }
-            if (!input.exhausted() || compressed.size != 0L) throw IOException("Unexpected backup trailing data")
+            if (!input.exhausted() || expected.size != 0L) throw IOException("Unexpected backup trailing data")
             checkCancelled()
+        }
+    }
+
+    /** Reopen only after a clean, short EOF. A replacement or a changed length cancels removal. */
+    fun confirmedShortWrite(open: () -> Source, checkCancelled: () -> Unit): Boolean {
+        val missing = missingTrailerBytes
+        if (missing == 0L) return false
+        checkCancelled()
+        val expected = compressed.clone()
+        return open().use { source ->
+            val buffer = Buffer()
+            while (expected.size > missing) {
+                checkCancelled()
+                val count = source.read(buffer, minOf(8192L, expected.size - missing))
+                if (count <= 0L || !buffer.rangeEquals(0, expected.readByteString(count))) return false
+                buffer.skip(count)
+            }
+            checkCancelled()
+            source.read(buffer, 1L) == -1L
         }
     }
 }

@@ -160,9 +160,8 @@ class BackupCreator(
     // Keep the prepared payload and decoded readback out of the rotation call frame.
     private suspend fun createVerifiedBackup(uri: Uri, autoDirectory: UniFile?, options: BackupOptions): Uri {
         var file: UniFile? = null
-        var freshEmptyDestination = false
-        var outputStarted = false
         // KMK -->
+        val archive = PreparedBackupArchive()
         val caller = currentCoroutineContext()
         // KMK <--
         try {
@@ -175,10 +174,8 @@ class BackupCreator(
                 input.use {
                     if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
                 }
-                freshEmptyDestination = true
             }
 
-            val archive = PreparedBackupArchive()
             val prepared = eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_PAYLOAD,
             ) { archive.encode(caller::ensureActive) { emit -> preparePayload(options, emit) } }
@@ -190,23 +187,19 @@ class BackupCreator(
                 ?: throw IllegalStateException(context.stringResource(MR.strings.create_backup_file_error))
             // SAF cannot promise atomic replacement across all providers. Never
             // deliberately truncate an existing backup; require a fresh empty file.
-            freshEmptyDestination = false
             val existing = context.contentResolver.openBackupInput(destination.uri, caller::ensureActive)
             existing.use {
                 if (it.read() != -1) throw IOException("Backup destination is not empty; choose a new file")
             }
-            freshEmptyDestination = true
             currentCoroutineContext().ensureActive()
             eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_WRITE,
             ) {
                 // KMK -->
-                // An open failure does not confer ownership of a provider's nonempty document.
-                destination.openOutputStream().also { outputStarted = true }
-                    // KMK <--
-                    .sink().buffer().use {
-                        archive.writeTo(it) { caller.ensureActive() }
-                    }
+                destination.openOutputStream().sink().buffer().use {
+                    archive.writeTo(it) { caller.ensureActive() }
+                }
+                // KMK <--
             }
             val fileUri = destination.uri
 
@@ -232,16 +225,18 @@ class BackupCreator(
             unconfirmedFrozenCount = prepared.unconfirmedFrozenCount
             return fileUri
         } catch (e: Exception) {
-            if (freshEmptyDestination) {
-                runCatching {
-                    val candidate = file ?: return@runCatching
-                    // Before writing, remove only a still-empty document. Never remove a
-                    // nonempty file that appeared while gathering the backup snapshot.
-                    if (outputStarted || context.contentResolver.openBackupInput(candidate.uri, caller::ensureActive).use { it.read() == -1 }) {
-                        candidate.delete()
-                    }
-                }
+            // KMK --> A writable URI is not proof of ownership. Providers can replace a document
+            // after close. Preserve anything ambiguous and report the original export failure.
+            runCatching {
+                val candidate = file ?: return@runCatching
+                val truncated = archive.confirmedShortWrite(
+                    open = { context.contentResolver.openBackupInput(candidate.uri, caller::ensureActive).source() },
+                    checkCancelled = caller::ensureActive,
+                )
+                caller.ensureActive()
+                if (truncated && !candidate.delete()) logcat(LogPriority.WARN) { "Incomplete backup retained" }
             }
+            // KMK <--
             throw e
         }
     }

@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.openBackupInput
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
+import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.writeDiagnosticDocument
@@ -78,6 +79,18 @@ class TransferContractsTest {
     private val source = 7689123L
     private val notes = MangaNotesStore
 
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val provider = instrumentation.context.packageName
+
+    private fun document(id: String) = android.provider.DocumentsContract.buildDocumentUri("$provider.r7a.documents", id)
+
+    private fun grants(action: String) {
+        val command = "am start -W -a $action -n $provider/dev.takimisu.fixture.DocumentGrant"
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use {
+            it.readBytes()
+        }
+    }
+
     @Test
     fun verifyDocuments() = runBlocking<Unit> {
         val resolver = context.contentResolver
@@ -128,24 +141,60 @@ class TransferContractsTest {
                 check(resolver.delete(uri, null, null) == 1)
             }
         }
+        // KMK --> CI force-stops the target after this method. Keep a valid backup alongside a
+        // cancelled SAF export so the next process can test both without resetting the provider.
+        grants("r7a.export")
+        MangaRestorer(false).restore(BackupManga(source, "/saf", "SAF"), emptyList())
+        BackupCreator(context, false).backup(document("previous"), BackupOptions())
+        var checks = 0
+        val cancelled = runCatching {
+            writeNewDocument(resolver, document("interrupted"), bytes) {
+                if (++checks == 5) throw CancellationException("Cancelled during SAF upload")
+            }
+        }.exceptionOrNull()
+        check(cancelled is CancellationException && checks == 5)
+        val partial = checkNotNull(resolver.openInputStream(document("interrupted"))).use { it.readBytes() }
+        check(partial.size in 1 until bytes.size && partial.contentEquals(bytes.copyOf(partial.size)))
+        // KMK <--
     }
+
+    // KMK --> Cancel only once the worker holds the gate and is blocked on provider readback.
+    private suspend fun cancelDuringVerification() {
+        val uri = document("native-cancel")
+        val work = WorkManager.getInstance(context)
+        check(BackupCreateJob.startNow(context, uri, BackupOptions()))
+        val request = work.getWorkInfosForUniqueWork("BackupCreator:manual").await().single { !it.state.isFinished }
+        val projection = arrayOf(android.provider.DocumentsContract.Document.COLUMN_SUMMARY)
+        fun reading() = context.contentResolver.query(uri, projection, null, null, null)?.use {
+            it.moveToFirst() && it.getString(0) == "verifying"
+        } == true
+        withTimeout(20_000) { while (!reading()) delay(50) }
+        check(RestoreMutationGate.mutex.isLocked)
+        work.cancelWorkById(request.id).result.await()
+        withTimeout(5_000) { while (RestoreMutationGate.mutex.isLocked) delay(50) }
+        check(work.getWorkInfoById(request.id).await()?.state == WorkInfo.State.CANCELLED)
+        // Verification was interrupted after close. The full payload is still recoverable.
+        check(BackupDecoder(context).decode(uri).backupManga.any { it.url == "/saf" })
+    }
+    // KMK <--
 
     @Test
     fun documentProviderFailures() = runBlocking<Unit> {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val provider = instrumentation.context.packageName
-        fun document(id: String) = android.provider.DocumentsContract.buildDocumentUri("$provider.r7a.documents", id)
-        fun grants(action: String) {
-            val command = "am start -W -a $action -n $provider/dev.takimisu.fixture.DocumentGrant"
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use {
-                it.readBytes()
-            }
-        }
         val resolver = context.contentResolver
         val bytes = ByteArray(65541) { (it % 247).toByte() }
         try {
-            grants("r7a.export")
-            // KMK --> The grant is real and the provider lives in another process.
+            // KMK --> Renew grants without deleting files left by the previous process.
+            grants("r7a.resume")
+            val creator = BackupCreator(context, false)
+            fun contents(id: String) = checkNotNull(resolver.openInputStream(document(id))).use { it.readBytes() }
+            val previous = contents("previous")
+            val interrupted = contents("interrupted")
+            check(interrupted.size in 1 until 49161 && interrupted.indices.all { interrupted[it] == (it % 239).toByte() })
+            check(BackupDecoder(context).decode(document("previous")).backupManga.any { it.url == "/saf" })
+            for (id in listOf("previous", "interrupted")) {
+                check(runCatching { creator.backup(document(id), BackupOptions()) }.exceptionOrNull() is IOException)
+            }
+            // The grant is real and the provider lives in another process.
             val timeout = runCatching {
                 resolver.openBackupInput(document("stalled"), {}, idleMillis = 250).use { it.read() }
             }.exceptionOrNull()
@@ -160,13 +209,19 @@ class TransferContractsTest {
             check(runCatching { BackupDecoder(context).decode(document("failed-pipe")) }.exceptionOrNull() is IOException)
             // KMK <--
             writeNewDocument(resolver, document("verified"), bytes)
-            for (id in listOf("short", "corrupt", "extra", "unavailable")) {
+            for (id in listOf("short", "corrupt", "extra", "unavailable", "close")) {
                 val failure = runCatching { writeNewDocument(resolver, document(id), bytes) }
                 check(failure.exceptionOrNull() is IOException) { "Provider fault accepted: $id" }
             }
-            val creator = BackupCreator(context, false)
-            MangaRestorer(false).restore(BackupManga(source, "/saf", "SAF"), emptyList())
-            // KMK --> A short write must fail its actual worker. A fresh request must release and reacquire the gate.
+            // KMK --> Prove the short output is stable and the close failure follows a complete transfer.
+            repeat(2) { check(contents("short").contentEquals(bytes.copyOf(bytes.size - 1))) }
+            java.io.DataInputStream(checkNotNull(resolver.openInputStream(document("close")))).use { stream ->
+                val full = ByteArray(bytes.size)
+                stream.readFully(full)
+                check(full.contentEquals(bytes))
+                check(runCatching { stream.read() }.exceptionOrNull() is IOException)
+            }
+            // Fail the actual worker and make the next request reacquire the mutation gate.
             suspend fun worker(name: String, expected: WorkInfo.State, start: suspend () -> Boolean) {
                 val manager = WorkManager.getInstance(context)
                 val previous = manager.getWorkInfosForUniqueWork(name).await().map { it.id }.toSet()
@@ -180,10 +235,16 @@ class TransferContractsTest {
                     check(result.state == expected) { "Expected $expected, got ${result.state}" }
                 }
             }
-            worker("BackupCreator:manual", WorkInfo.State.FAILED) {
-                BackupCreateJob.startNow(context, document("native-short"), BackupOptions())
+            for (id in listOf("native-short", "native-close", "native-denied", "native-replaced")) {
+                worker("BackupCreator:manual", WorkInfo.State.FAILED) {
+                    BackupCreateJob.startNow(context, document(id), BackupOptions())
+                }
             }
             check(runCatching { resolver.openInputStream(document("native-short"))?.use { it.read() } }.isFailure)
+            check(contents("native-denied").isEmpty())
+            check(contents("native-replaced").contentEquals(byteArrayOf(77)))
+            check(checkNotNull(resolver.openInputStream(document("native-close"))).use { it.read() } == 0x1f)
+            cancelDuringVerification()
             worker("BackupCreator:manual", WorkInfo.State.SUCCEEDED) {
                 BackupCreateJob.startNow(context, document("native"), BackupOptions())
             }
@@ -191,6 +252,8 @@ class TransferContractsTest {
             // KMK <--
             val held = checkNotNull(resolver.openInputStream(document("open-failed"))).use { it.readBytes() }
             check(held.contentEquals(byteArrayOf(77)))
+            check(contents("previous").contentEquals(previous))
+            check(contents("interrupted").contentEquals(interrupted))
             check(BackupDecoder(context).decode(document("native")).backupManga.any { it.url == "/saf" })
             check(checkNotNull(resolver.openInputStream(document("verified"))).use { it.readBytes() }.contentEquals(bytes))
 
@@ -449,6 +512,7 @@ class TransferContractsTest {
 
     // KMK -->
     private val bridges = TakimiChapterBridgeStore
+    private val revisionScenarios = listOf("rollback", "commit", "user-edit", "destination-aba", "stale-graph")
 
     private suspend fun attachBridge(key: String, ownerId: Long) {
         val row = BackupChapter("$key/read", "Chapter 10", read = true, chapterNumber = 10f)
@@ -511,9 +575,9 @@ class TransferContractsTest {
         }
         check(journal.pending().size == Stage.entries.size)
         // Simulate termination between the last journal write and SQL commit, both outcomes.
-        for (scenario in listOf("rollback", "commit", "user-edit")) {
+        for (scenario in revisionScenarios) {
             val key = "/verified/$scenario"
-            val committed = scenario == "commit"
+            val committed = scenario == "commit" || scenario == "stale-graph"
             for (url in listOf("$key/source", "$key/target")) {
                 MangaRestorer(false).restore(BackupManga(source, url, url, dateAdded = 100), emptyList())
             }
@@ -530,8 +594,10 @@ class TransferContractsTest {
             )
             check(journal.begin(entry))
             for (next in Stage.entries.drop(1).dropLast(1)) {
-                entry = checkNotNull(journal.advance(entry, next))
-                if (next == Stage.METADATA_SAVED) {
+                val revision = to.version.takeIf { next == Stage.DESTINATION_SAVED }
+                entry = checkNotNull(journal.advance(entry, next, revision))
+                // An older graph backup can retain the original owner after SQL committed.
+                if (next == Stage.METADATA_SAVED && scenario != "stale-graph") {
                     check(bridges.migratePrimaryMangaIdChecked(from.id, to.id, true, entry.originalBridge))
                 }
             }
@@ -539,6 +605,14 @@ class TransferContractsTest {
             if (scenario == "user-edit") {
                 // Independent removal before our final transaction. Recovery must not re-add it.
                 check(Injekt.get<UpdateManga>().awaitUpdateFavorite(from.id, false))
+                continue
+            }
+            if (scenario == "destination-aba") {
+                // The favorite flag and date are back to their staged values, but this is a later user edit.
+                val update = Injekt.get<UpdateManga>()
+                check(update.await(MangaUpdate(id = to.id, favorite = false, dateAdded = 0L)))
+                check(update.await(MangaUpdate(id = to.id, favorite = true, dateAdded = to.dateAdded)))
+                check(manga("$key/target").version == to.version + 2L)
                 continue
             }
             val rollback = IllegalStateException("rollback fixture")
@@ -553,7 +627,8 @@ class TransferContractsTest {
             check(manga("$key/source").favorite == !committed)
             check(journal.pending().single { it.original.id == from.id }.stage == Stage.ORIGINAL_REMOVED)
         }
-        check(journal.pending().size == Stage.entries.size + 3)
+        check(journal.pending().size == Stage.entries.size + revisionScenarios.size)
+        MigrationJournalInterruptions.seed(context.filesDir)
         // Leave real, incomplete AtomicFile writes across the workflow's force-stop.
         // Neither finishWrite nor failWrite runs, as when the process dies mid-write.
         for (name in listOf("migration_journal", "chapter_bridge")) {
@@ -570,17 +645,25 @@ class TransferContractsTest {
 
     @Test
     fun recoverMigrationCheckpoints() = runBlocking<Unit> {
+        MigrationJournalInterruptions.verify(context.filesDir)
         val useCase = Injekt.get<MigrateMangaUseCase>()
         repeat(2) {
             useCase.recoverInterruptedMigrations()
-            val blocked = journal.pending().single()
-            check(blocked.operationId == "verified-user-edit" && blocked.stage == Stage.BRIDGE_SAVED)
-            check(!journal.canStart(blocked.original.id, blocked.destination.id))
+            val blocked = journal.pending()
+            check(
+                blocked.associate { it.operationId to it.stage } == mapOf(
+                    "verified-user-edit" to Stage.BRIDGE_SAVED,
+                    "verified-destination-aba" to Stage.BRIDGE_SAVED,
+                    "verified-stale-graph" to Stage.ORIGINAL_REMOVED,
+                ),
+            )
+            check(blocked.all { !journal.canStart(it.original.id, it.destination.id) })
             notes.ensureLoaded()
-            for (scenario in listOf("rollback", "commit", "user-edit")) {
-                check(manga("/verified/$scenario/source").favorite == (scenario == "rollback"))
+            for (scenario in revisionScenarios) {
+                val retained = scenario == "rollback" || scenario == "destination-aba"
+                check(manga("/verified/$scenario/source").favorite == retained)
                 check(manga("/verified/$scenario/target").favorite)
-                verifyBridge("/verified/$scenario", moved = scenario != "rollback")
+                verifyBridge("/verified/$scenario", moved = scenario != "rollback" && scenario != "stale-graph")
             }
             for (step in Stage.entries) {
                 val key = "/migration/${step.name}"
@@ -593,7 +676,7 @@ class TransferContractsTest {
                 check(TakimiMetadataStore.getRating(from.id) == 6)
                 check(TakimiScanEnhancer.getPresetForManga(from.id) == ScanGpuPreset.WARM_PAPER)
             }
-            check(bridges.exportLinksStrict().size == Stage.entries.size + 3)
+            check(bridges.exportLinksStrict().size == Stage.entries.size + revisionScenarios.size)
         }
     }
     // KMK <--

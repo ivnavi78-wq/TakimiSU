@@ -109,4 +109,23 @@ class MigrationRecoveryPolicyTest {
         )
         assertEquals(Action.RESTORE_ORIGINAL, MigrationRecoveryPolicy.action(legacy, false, 0, true, 400))
     }
+
+    // KMK -->
+    @Test
+    fun `a later destination event must not move a donor away from a readded title`() {
+        val donor = eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink(1, 3, 30, "test", "/donor", 4.0)
+        for (stage in listOf(Stage.METADATA_SAVED, Stage.BRIDGE_SAVED, Stage.ORIGINAL_REMOVED)) {
+            val checkpoint = entry(stage).copy(originalBridge = donor, originalRevision = 5L, destinationRevision = 9L)
+            assertEquals(Action.RETAIN_BOTH, MigrationRecoveryPolicy.action(checkpoint, true, 100, true, 100, 5L, 9L))
+            for (changed in listOf(7L, 11L, null)) {
+                assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(checkpoint, true, 100, true, 100, 5L, changed))
+            }
+            if (stage == Stage.ORIGINAL_REMOVED) {
+                assertEquals(Action.FINISH, MigrationRecoveryPolicy.action(checkpoint, false, 0, true, 100, 6L, 12L))
+            }
+            val legacy = checkpoint.copy(destinationRevision = null)
+            assertEquals(Action.RETAIN_BOTH, MigrationRecoveryPolicy.action(legacy, true, 100, true, 100, 5L, 11L))
+        }
+    }
+    // KMK <--
 }

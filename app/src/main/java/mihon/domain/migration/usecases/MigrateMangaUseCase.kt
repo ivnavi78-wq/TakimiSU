@@ -121,6 +121,7 @@ class MigrateMangaUseCase(
                 to.dateAdded,
                 // KMK -->
                 originalRevision = from.version,
+                destinationRevision = to.version,
                 // KMK <--
             )
             val action = recoveryAction(original, destination)
@@ -142,14 +143,6 @@ class MigrateMangaUseCase(
                 return ownershipUnchanged(from, to)
             }
             // KMK <--
-            if (action == MigrationRecoveryPolicy.Action.FINISH) {
-                // Cleanup is optional; leave any surviving downloads alone.
-                // KMK -->
-                if (!ownershipStillCurrent()) continue
-                // KMK <--
-                check(TakimiMigrationJournal.finish(entry)) { "Unable to clear recovered migration checkpoint" }
-                continue
-            }
             if (action == MigrationRecoveryPolicy.Action.RESTORE_ORIGINAL) {
                 val restored = Injekt.get<DatabaseHandler>().await(inTransaction = true) {
                     val liveOriginal = getManga.awaitStrict(original.id) ?: return@await null
@@ -174,43 +167,44 @@ class MigrateMangaUseCase(
                 // KMK <--
             }
             // KMK -->
-            if (!ownershipStillCurrent()) continue
-            // KMK <--
-            val originalBridge = entry.originalBridge
-            if (entry.replace && originalBridge != null && !MigrationRecoveryPolicy.mayHaveMovedBridge(entry)) {
-                // Before the metadata checkpoint this operation cannot have moved the bridge.
-                // Never roll back an unrelated later bridge edit.
-                val liveBridge = TakimiChapterBridgeStore.getLinkForPrimary(original.id)
-                if (liveBridge == null || liveBridge.bridgeMangaId != originalBridge.bridgeMangaId ||
-                    liveBridge.bridgeSourceId != originalBridge.bridgeSourceId || liveBridge.bridgeUrl != originalBridge.bridgeUrl
-                ) {
-                    continue
+            val bridge = entry.originalBridge
+            if (entry.replace && bridge != null) {
+                // Keep the ownership check and graph repair on the same database snapshot.
+                // An interrupted file write is still recoverable from the pending journal.
+                val confirmed = Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    if (!ownershipStillCurrent() || !TakimiChapterBridgeStore.isStorageAvailable()) return@await false
+                    val donor = getManga.awaitStrict(bridge.bridgeMangaId) ?: return@await false
+                    if (bridge.primaryMangaId != original.id || donor.source != bridge.bridgeSourceId ||
+                        donor.url != bridge.bridgeUrl
+                    ) {
+                        return@await false
+                    }
+                    val live = TakimiChapterBridgeStore.getLinkForBridge(donor.id)
+                    if (live != null && (live.bridgeSourceId != donor.source || live.bridgeUrl != donor.url)) return@await false
+                    val verifiedRetirement = donor.id == destination.id && destination.favorite &&
+                        entry.stage.ordinal >= TakimiMigrationJournal.Stage.METADATA_SAVED.ordinal &&
+                        eu.kanade.tachiyomi.ui.manga.BridgeRecoveryPolicy.hasVerifiedDonorReads(
+                            bridge,
+                            donor,
+                            getChaptersByMangaId.awaitStrict(donor.id, applyFilter = false),
+                        )
+                    currentCoroutineContext().ensureActive()
+                    when {
+                        // A stale .bak can still name the original owner after SQL committed.
+                        // Keep that conflict pending. Never replay a move or a retirement.
+                        action == MigrationRecoveryPolicy.Action.FINISH -> {
+                            if (donor.id == destination.id) live == null && verifiedRetirement else live?.primaryMangaId == destination.id
+                        }
+                        !MigrationRecoveryPolicy.mayHaveMovedBridge(entry) -> live?.primaryMangaId == original.id
+                        else -> TakimiChapterBridgeStore.restoreInterruptedMigration(bridge, destination.id, verifiedRetirement)
+                    }
                 }
-            }
-            if (originalBridge != null && MigrationRecoveryPolicy.mayHaveMovedBridge(entry)) {
-                val donor = getManga.awaitStrict(originalBridge.bridgeMangaId)
-                val verifiedRetirement = donor != null && destination.id == donor.id && destination.favorite &&
-                    entry.stage.ordinal >= TakimiMigrationJournal.Stage.METADATA_SAVED.ordinal &&
-                    eu.kanade.tachiyomi.ui.manga.BridgeRecoveryPolicy.hasVerifiedDonorReads(
-                        originalBridge,
-                        donor,
-                        getChaptersByMangaId.awaitStrict(donor.id, applyFilter = false),
-                    )
-                // KMK -->
-                if (!ownershipStillCurrent()) continue
-                // KMK <--
-                if (originalBridge.primaryMangaId != original.id ||
-                    donor == null || donor.source != originalBridge.bridgeSourceId || donor.url != originalBridge.bridgeUrl ||
-                    !TakimiChapterBridgeStore.restoreInterruptedMigration(originalBridge, destination.id, verifiedRetirement)
-                ) {
-                    // KMK -->
+                if (!confirmed) {
                     logcat(LogPriority.WARN) { "Bridge recovery blocked" }
-                    // KMK <--
                     continue
                 }
             }
-            // Retain destination and all copied data; the user can explicitly retry.
-            // KMK -->
+            // Retain the destination and all copied data. Optional cleanup never replays.
             if (!ownershipStillCurrent()) continue
             // KMK <--
             check(TakimiMigrationJournal.finish(entry)) { "Unable to clear recovered migration checkpoint" }
@@ -438,10 +432,12 @@ class MigrateMangaUseCase(
             // KMK <--
             error("Migration journal unavailable or overlapping unfinished migration")
         }
-        fun advance(stage: TakimiMigrationJournal.Stage) {
-            checkpoint = TakimiMigrationJournal.advance(checkpoint, stage)
+        // KMK -->
+        fun advance(stage: TakimiMigrationJournal.Stage, destinationRevision: Long? = null) {
+            checkpoint = TakimiMigrationJournal.advance(checkpoint, stage, destinationRevision)
                 ?: error("Unable to persist migration checkpoint")
         }
+        // KMK <--
         try {
             val originalBridge = checkpoint.originalBridge
             if (replace && originalBridge != null) {
@@ -810,8 +806,8 @@ class MigrateMangaUseCase(
                 savedTarget.migrationLibraryStamp()
                 // KMK <--
             }
-            advance(TakimiMigrationJournal.Stage.DESTINATION_SAVED)
             // KMK -->
+            advance(TakimiMigrationJournal.Stage.DESTINATION_SAVED, stagedDestinationStamp.revision)
             val sourceMetadata = if (replace) MigrationMetadata.load(current.id) else null
             // KMK <--
             // TakimiSU -->

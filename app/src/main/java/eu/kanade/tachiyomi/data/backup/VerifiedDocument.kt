@@ -22,7 +22,7 @@ internal suspend fun writeNewDocument(
     val caller = currentCoroutineContext()
     writeVerifiedDocument(
         payload,
-        read = { resolver.openInputStream(uri) ?: throw IOException("Document input unavailable") },
+        read = { resolver.openBackupInput(uri, caller::ensureActive) },
         write = { resolver.openOutputStream(uri, "wt") ?: throw IOException("Document output unavailable") },
         checkActive = {
             caller.ensureActive()

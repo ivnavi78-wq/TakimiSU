@@ -13,15 +13,18 @@ public final class DocumentGrant extends Activity {
         String testPackage = getPackageName();
         String target = testPackage.substring(0, testPackage.length() - ".test".length());
         // KMK -->
-        if ("r7a.export".equals(getIntent().getAction()) || "r7a.end".equals(getIntent().getAction())) {
+        boolean resume = "r7a.resume".equals(getIntent().getAction());
+        if (resume || "r7a.export".equals(getIntent().getAction()) || "r7a.end".equals(getIntent().getAction())) {
             int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
             for (String id : Documents.OUTPUTS) {
                 Uri doc = DocumentsContract.buildDocumentUri(testPackage + ".r7a.documents", id);
                 java.io.File fixture = new java.io.File(getCacheDir(), id);
-                fixture.delete();
-                if ("r7a.export".equals(getIntent().getAction())) {
+                if (!resume) fixture.delete();
+                if (resume || "r7a.export".equals(getIntent().getAction())) {
                     try {
-                        if (fixture.createNewFile()) grantUriPermission(target, doc, flags);
+                        if (resume ? fixture.isFile() : fixture.createNewFile()) {
+                            grantUriPermission(target, doc, "native-denied".equals(id) ? Intent.FLAG_GRANT_READ_URI_PERMISSION : flags);
+                        }
                     } catch (java.io.IOException e) {
                         throw new IllegalStateException(e);
                     }

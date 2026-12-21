@@ -36,6 +36,8 @@ object TakimiMigrationJournal {
         val destinationDateAddedAfter: Long? = null,
         // KMK --> Present only when the final checkpoint is verified before committing the SQL removal.
         val originalRevision: Long? = null,
+        // Recorded after writes to the destination have finished, never inferred at restart.
+        val destinationRevision: Long? = null,
         // KMK <--
     )
 
@@ -51,23 +53,30 @@ object TakimiMigrationJournal {
     fun init(context: Context) = synchronized(lock) {
         if (loaded) return@synchronized
         val path = File(context.applicationContext.filesDir, "takimisu_migration_journal.json")
-        val atomic = AtomicFile(path)
-        file = atomic
-        entries = emptyList()
+        // KMK -->
+        file = AtomicFile(path)
+        val snapshot = readSnapshot(path)
+        entries = snapshot.orEmpty()
+        loaded = snapshot != null
+    }
+
+    /** A missing journal is empty only when none of its recovery files exist. */
+    internal fun readSnapshot(path: File): List<Entry>? =
         try {
-            val parsed = json.decodeFromString<List<Entry>>(atomic.readFully().toString(Charsets.UTF_8))
+            val bytes = AtomicFile(path).readFully()
+            val parsed = json.decodeFromString<List<Entry>>(bytes.toString(Charsets.UTF_8))
             require(validEntries(parsed)) { "Invalid or overlapping migration journal entries" }
-            entries = parsed
-            loaded = true
+            parsed
         } catch (e: java.io.FileNotFoundException) {
             val names = path.parentFile?.list()
-            loaded = names != null && names.none {
-                it == path.name || it == path.name + ".bak" || it == path.name + ".new"
+            emptyList<Entry>().takeIf {
+                names != null && names.none { it == path.name || it == path.name + ".bak" || it == path.name + ".new" }
             }
         } catch (e: Exception) {
             Log.e("TakimiMigrationJournal", "Cannot read migration journal")
+            null
         }
-    }
+    // KMK <--
 
     private fun validEntry(entry: Entry): Boolean =
         entry.original.id > 0 && entry.destination.id > 0 &&
@@ -76,6 +85,10 @@ object TakimiMigrationJournal {
             entry.originalDateAdded >= 0L &&
             // KMK -->
             (entry.originalRevision == null || (entry.originalRevision in 0L until Long.MAX_VALUE && entry.operationId.isNotBlank())) &&
+            (
+                entry.destinationRevision == null ||
+                    (entry.stage != Stage.PREPARING && entry.originalRevision != null && entry.destinationRevision >= 0L)
+                ) &&
             // KMK <--
             (
                 entry.operationId.isEmpty() || (
@@ -143,19 +156,34 @@ object TakimiMigrationJournal {
         persist(entries + entry)
     }
 
-    internal fun nextCheckpoint(current: List<Entry>, entry: Entry, stage: Stage): List<Entry>? {
+    // KMK -->
+    internal fun nextCheckpoint(
+        current: List<Entry>,
+        entry: Entry,
+        stage: Stage,
+        destinationRevision: Long? = null,
+    ): List<Entry>? {
         if (entry !in current || stage.ordinal != entry.stage.ordinal + 1) return null
-        return current.map { if (it == entry) entry.copy(stage = stage) else it }
+        if (entry.originalRevision != null && stage == Stage.DESTINATION_SAVED) {
+            if (destinationRevision == null || destinationRevision < 0L) return null
+        } else if (destinationRevision != null) {
+            return null
+        }
+        val next = entry.copy(stage = stage, destinationRevision = destinationRevision ?: entry.destinationRevision)
+        return current.map { if (it == entry) next else it }
     }
+    // KMK <--
 
     internal fun withoutCheckpoint(current: List<Entry>, entry: Entry): List<Entry>? =
         if (entry in current) current - entry else null
 
-    fun advance(entry: Entry, stage: Stage): Entry? = synchronized(lock) {
+    // KMK -->
+    fun advance(entry: Entry, stage: Stage, destinationRevision: Long? = null): Entry? = synchronized(lock) {
         if (!loaded) return@synchronized null
-        val next = nextCheckpoint(entries, entry, stage) ?: return@synchronized null
-        if (persist(next)) entry.copy(stage = stage) else null
+        val next = nextCheckpoint(entries, entry, stage, destinationRevision) ?: return@synchronized null
+        if (persist(next)) next.single { it.original.id == entry.original.id } else null
     }
+    // KMK <--
 
     fun finish(entry: Entry): Boolean = synchronized(lock) {
         if (!loaded) return@synchronized false

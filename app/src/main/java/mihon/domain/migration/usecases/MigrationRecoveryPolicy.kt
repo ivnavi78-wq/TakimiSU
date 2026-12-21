@@ -11,6 +11,7 @@ internal object MigrationRecoveryPolicy {
         destinationDateAdded: Long,
         // KMK -->
         originalRevision: Long? = null,
+        destinationRevision: Long? = null,
         // KMK <--
     ): Action {
         val unchangedOriginal = originalFavorite == entry.originalFavorite &&
@@ -27,6 +28,15 @@ internal object MigrationRecoveryPolicy {
         // KMK --> New replacements write the final checkpoint after the guarded SQL
         // change but before commit. A crash can leave either exact revision on disk.
         // A removal without the checkpoint belongs to someone else. Never undo it.
+        // A remove/re-add on the staged destination can restore both clocks and dateAdded.
+        // Never take a donor away from a subsequently edited destination on that evidence.
+        // A completed replacement only verifies the graph. Reading the destination
+        // after the commit can also increment its revision and must not block cleanup.
+        if (unchangedOriginal && entry.originalBridge != null && mayHaveMovedBridge(entry) &&
+            entry.destinationRevision != null && entry.destinationRevision != destinationRevision
+        ) {
+            return Action.KEEP_PENDING
+        }
         val before = entry.originalRevision
         if (before != null && entry.replace) {
             if (entry.stage == TakimiMigrationJournal.Stage.ORIGINAL_REMOVED) {

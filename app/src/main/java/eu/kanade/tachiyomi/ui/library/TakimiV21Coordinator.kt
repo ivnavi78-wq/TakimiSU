@@ -991,10 +991,12 @@ object TakimiV21Coordinator {
             // KMK <--
         )
         if (!journal.begin(checkpoint)) return@withIOContext false
-        fun advance(stage: mihon.domain.migration.usecases.TakimiMigrationJournal.Stage): Boolean {
-            checkpoint = journal.advance(checkpoint, stage) ?: return false
+        // KMK -->
+        fun advance(stage: mihon.domain.migration.usecases.TakimiMigrationJournal.Stage, destinationRevision: Long? = null): Boolean {
+            checkpoint = journal.advance(checkpoint, stage, destinationRevision) ?: return false
             return true
         }
+        // KMK <--
 
         val chapterUpdates = mutableListOf<ChapterUpdate>()
         val historyUpdates = mutableListOf<HistoryUpdate>()
@@ -1170,7 +1172,9 @@ object TakimiV21Coordinator {
         val dropMetadata = MigrationMetadata.load(dropMangaId)
         // KMK <--
 
-        if (!advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.DESTINATION_SAVED)) return@withIOContext false
+        // KMK -->
+        if (!advance(mihon.domain.migration.usecases.TakimiMigrationJournal.Stage.DESTINATION_SAVED, savedKeep.revision)) return@withIOContext false
+        // KMK <--
         // Переносим все сторы TakimiSU и актуализируем Мост
         runBridgeCatching {
             check(MangaNotesStore.migrateMangaId(dropMangaId, keepMangaId, false))
