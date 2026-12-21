@@ -9,6 +9,8 @@ on:
       - 'scripts/r7a_extension_fixtures.sh'
       - 'scripts/r7a_debug_metadata.sh'
       - 'scripts/r7a_sync_fixture.py'
+      - 'scripts/r7a_parallel_sync.sh'
+      - 'scripts/r7a_parallel_sync.py'
       - 'scripts/check_scan_rendering.py'
       - 'app/src/androidTest/**'
 
@@ -53,6 +55,27 @@ jobs:
             app/build/outputs/apk/androidTest/debug/*.apk
           if-no-files-found: error
           retention-days: 3
+  parallel-sync:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/build187-feedback' && contains(github.event.head_commit.message, '[parallel-sync]')
+    needs: assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: r7a-instrumentation
+          path: apks
+      - name: Run two API 36 devices against one loopback server
+        run: bash scripts/r7a_parallel_sync.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r7a-parallel-sync-api-36-page-4096
+          path: evidence
+          retention-days: 14
   device:
     # Build the next test APK while the previous run finishes its long device checks.
     concurrency:

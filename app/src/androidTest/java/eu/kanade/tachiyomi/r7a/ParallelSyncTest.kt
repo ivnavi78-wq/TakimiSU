@@ -1,0 +1,290 @@
+package eu.kanade.tachiyomi.r7a
+
+import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.domain.sync.models.SyncSettings
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
+import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.sync.SyncManager
+import eu.kanade.tachiyomi.data.sync.SyncStage
+import eu.kanade.tachiyomi.data.sync.applyRemoteRemoval
+import eu.kanade.tachiyomi.data.sync.service.SyncHttpPolicy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.protobuf.ProtoBuf
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.Test
+import tachiyomi.data.DatabaseHandler
+import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
+import tachiyomi.domain.track.interactor.GetTracks
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+// KMK -->
+/** Two AVDs run this method concurrently, each with its own database, preferences and Android Keystore. */
+class ParallelSyncTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val role = checkNotNull(InstrumentationRegistry.getArguments().getString("peer")).also { check(it == "a" || it == "b") }
+    private val first = role == "a"
+    private val peer = if (first) "b" else "a"
+    private val manager = SyncManager(context)
+    private val sync = Injekt.get<SyncPreferences>()
+    private val db = Injekt.get<DatabaseHandler>()
+    private val base = "http://127.0.0.1:18673"
+    private val http = OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
+        .callTimeout(100, TimeUnit.SECONDS).readTimeout(95, TimeUnit.SECONDS).build()
+    private val source = 7551234L
+    private val options = SyncSettings(
+        appSettings = false,
+        extensionStores = false,
+        sourceSettings = false,
+        tracking = false,
+        customInfo = false,
+        categories = false,
+        savedSearchesFeeds = false,
+    )
+
+    private suspend fun owner(url: String = "/work") = Injekt.get<GetMangaByUrlAndSourceId>().await(url, source)
+
+    private suspend fun chapter() = Injekt.get<GetChaptersByMangaId>().awaitStrict(checkNotNull(owner()).id).single()
+
+    private fun barrier(name: String) {
+        val request = Request.Builder().url("$base/barrier/$name/$role").build()
+        http.newCall(request).execute().use { check(it.code == 204) { "Failed rendezvous $name" } }
+    }
+
+    private suspend fun exchange() {
+        val result = manager.syncData { }
+        check(result.conflictTitles == 0 && result.deferredHistory == 0)
+        check(sync.lastSyncTimestamp().get() > 0)
+    }
+
+    private suspend fun race(round: String, writesFirst: Boolean) {
+        val stamp = sync.lastSyncTimestamp().get()
+        var reached = false
+        val attempt = runCatching {
+            manager.syncData { stage ->
+                if (stage == SyncStage.PRE_UPLOAD_CHECK) {
+                    check(!reached)
+                    reached = true
+                    // Both real GETs completed. Keep the second PUT pending until the first one is committed.
+                    barrier("$round-read")
+                    if (!writesFirst) barrier("$round-written")
+                }
+            }
+        }
+        check(reached)
+        if (writesFirst) {
+            val result = attempt.getOrThrow()
+            check(result.conflictTitles == 0 && result.deferredHistory == 0)
+            barrier("$round-written")
+        } else {
+            // The host separately checks the exact 412, request origin, sequence and stale validator.
+            check(attempt.isFailure && sync.lastSyncTimestamp().get() == stamp)
+            exchange()
+        }
+        barrier("$round-retried")
+    }
+
+    @Test
+    fun interleavedExchange() = runBlocking(Dispatchers.IO) {
+        check(owner() == null && sync.lastSyncTimestamp().get() == 0L)
+        sync.setSyncSettings(options.copy(readEntries = first))
+        sync.clientHost().set("$base/shared/$role")
+        sync.clientAPIKey().set("synthetic-sync-credential")
+        sync.syncService().set(SyncManager.SyncService.SYNCYOMI.value)
+        val restorer = MangaRestorer(true)
+        // Only A has this history-only owner. Database IDs and selection options intentionally differ.
+        if (first) {
+            restorer.restore(
+                BackupManga(
+                    source,
+                    "/outside",
+                    "Outside",
+                    favorite = false,
+                    chapters = listOf(BackupChapter("/outside/1", "Outside 1", read = true, version = 2)),
+                ),
+                emptyList(),
+            )
+        }
+        // Persist divergent synthetic event clocks without changing the system clock or TLS time.
+        restorer.restore(
+            BackupManga(
+                source,
+                "/work",
+                "Shared",
+                favoriteModifiedAt = 100,
+                version = 3,
+                chapters = listOf(BackupChapter("/one", "One", read = true, bookmark = true, version = 3)),
+            ),
+            emptyList(),
+        )
+        if (first) {
+            exchange()
+            // A has newer title content while B has the later favorite action and chapter change.
+            restorer.restore(BackupManga(source, "/work", "Shared", favoriteModifiedAt = 100, version = 11), emptyList())
+        } else {
+            restorer.restore(
+                BackupManga(
+                    source,
+                    "/work",
+                    "Shared",
+                    favoriteModifiedAt = 100,
+                    version = 9,
+                    chapters = listOf(BackupChapter("/one", "One", read = false, bookmark = false, version = 9)),
+                ),
+                emptyList(),
+            )
+            val local = checkNotNull(owner())
+            db.await(true) {
+                applyRemoteRemoval(local, local, BackupManga(source, "/work", favorite = false, favoriteModifiedAt = 200))
+            }
+            check(owner("/outside") == null && !chapter().read && !chapter().bookmark)
+        }
+        barrier("seeded")
+        race("removal", first)
+
+        if (first) {
+            val local = checkNotNull(owner())
+            check(local.favorite && chapter().bookmark)
+            db.await(true) { mangasQueries.setFavoriteModifiedAt(200L, local.id) }
+            val stamp = sync.lastSyncTimestamp().get()
+            val conflict = manager.syncData { }
+            check(conflict.favoriteConflicts == 1 && sync.lastSyncTimestamp().get() == stamp)
+            check(owner()?.favorite == true && chapter().bookmark)
+            db.await(true) { mangasQueries.setFavoriteModifiedAt(100L, local.id) }
+            exchange()
+        }
+        barrier("removed")
+        check(owner()?.favorite == false && owner()?.favoriteModifiedAt == 200L)
+        if (!first) {
+            check(owner("/outside") == null)
+            sync.setSyncSettings(options.copy(readEntries = true))
+            exchange()
+            check(owner("/outside")?.favorite == false)
+        } else {
+            // Restore just the favorite. Only B has the chapter reset, so A must obtain it through sync.
+            restorer.restore(BackupManga(source, "/work", "Shared", favoriteModifiedAt = 300, version = 12), emptyList())
+            check(chapter().read && chapter().bookmark)
+        }
+        barrier("readded")
+        race("return", !first)
+        if (!first) exchange()
+        barrier("converged")
+        check(owner()?.favorite == true && owner()?.favoriteModifiedAt == 300L)
+        check(!chapter().read && !chapter().bookmark && chapter().version == 9L)
+        val stableOwner = checkNotNull(owner())
+        val stableChapter = chapter()
+        val elapsed = mutableListOf<Long>()
+        for (i in 0 until 3) {
+            if (!first) barrier("repeat-$i")
+            val before = SystemClock.elapsedRealtime()
+            exchange()
+            elapsed += SystemClock.elapsedRealtime() - before
+            check(owner() == stableOwner && chapter() == stableChapter)
+            if (first) barrier("repeat-$i")
+            barrier("measured-$i")
+        }
+        categoryMoveAndRebind()
+        selectionMatrix()
+        File(context.filesDir, "peer-result.txt").writeText("peer=$role masks=64 repeat_ms=${elapsed.joinToString(",")}\n")
+    }
+
+    private suspend fun categoryMoveAndRebind() {
+        sync.setSyncSettings(options.copy(readEntries = true, categories = true, tracking = true))
+        val shelves = listOf(BackupCategory("Move-$role", order = 1, id = 7))
+        CategoriesRestorer()(shelves)
+        suspend fun attach(remote: Long, version: Long) {
+            MangaRestorer(true).restore(
+                BackupManga(
+                    source,
+                    "/binding",
+                    "Binding",
+                    favoriteModifiedAt = 400,
+                    version = version,
+                    categories = listOf(1),
+                    tracking = listOf(BackupTracking(99999, 3, mediaId = remote, title = "Fixture")),
+                ),
+                shelves,
+            )
+        }
+        attach(if (first) 11 else 22, if (first) 1 else 2)
+        val id = checkNotNull(owner("/binding")).id
+        suspend fun binding() = Injekt.get<GetTracks>().awaitStrict(id).single().remoteId
+        check(Injekt.get<GetCategories>().await(id).single().name == "Move-$role")
+        if (first) exchange()
+        barrier("binding-created")
+        if (!first) {
+            val stamp = sync.lastSyncTimestamp().get()
+            val failure = runCatching { manager.syncData() }.exceptionOrNull()
+            check(failure is IllegalStateException && failure.message == "Conflicting tracker binding")
+            check(sync.lastSyncTimestamp().get() == stamp && binding() == 22L)
+            // Simulate explicit reconciliation. A local disconnection is not a remote deletion.
+            db.await(true) { manga_syncQueries.delete(id, 99999L) }
+            attach(11, 3)
+            exchange()
+        }
+        barrier("binding-reconciled")
+        if (first) exchange()
+        check(binding() == 11L)
+        check(Injekt.get<GetCategories>().await(id).single().name == "Move-b")
+        barrier("moved")
+    }
+
+    private suspend fun selectionMatrix() {
+        val categories = listOf(BackupCategory("Shelf-$role", order = 1, id = 7))
+        CategoriesRestorer()(categories)
+        MangaRestorer(true).restore(
+            BackupManga(
+                source, "/matrix-$role", "Matrix", version = 1, favoriteModifiedAt = 500,
+                categories = listOf(1), customTitle = "Edited-$role", customModifiedAt = 501,
+                chapters = listOf(BackupChapter("/matrix-chapter", "One", read = true, version = 2)),
+                history = listOf(BackupHistory("/matrix-chapter", 50000, 200)),
+                tracking = listOf(BackupTracking(99999, 3, mediaId = 11, title = "Fixture")),
+            ),
+            categories,
+        )
+        for (mask in 0 until 64) {
+            val selected = options.copy(
+                readEntries = mask and 1 != 0,
+                categories = mask and 2 != 0,
+                chapters = mask and 4 != 0,
+                history = mask and 8 != 0,
+                tracking = mask and 16 != 0,
+                customInfo = mask and 32 != 0,
+            )
+            // An empty slot per sender and mask avoids retaining fields from an earlier remote snapshot.
+            sync.clientHost().set("$base/matrix/$role/$mask")
+            sync.setSyncSettings(selected)
+            exchange()
+            barrier("matrix-$mask")
+            val request = Request.Builder().url("$base/matrix/$peer/$mask/api/sync/content")
+                .header("X-API-Token", "synthetic-sync-credential").build()
+            val (snapshot) = SyncHttpPolicy.pull(http.newCall(request), Injekt.get<ProtoBuf>()) {}
+            val data = checkNotNull(snapshot?.backup)
+            val row = data.backupManga.single { it.url == "/matrix-$peer" }
+            check(data.backupManga.none { it.url == "/matrix-$role" })
+            check(data.backupManga.any { it.url == "/outside" } == selected.readEntries)
+            check(row.chapters.isNotEmpty() == selected.chapters)
+            check(row.history.isNotEmpty() == selected.history)
+            check(row.tracking.isNotEmpty() == selected.tracking)
+            check(row.categories.isNotEmpty() == selected.categories)
+            check(data.backupCategories.any { it.name == "Shelf-$peer" } == selected.categories)
+            check(row.customTitle == if (selected.customInfo) "Edited-$peer" else null)
+            check(row.customModifiedAt == if (selected.customInfo) 501L else 0L)
+        }
+        barrier("finished")
+    }
+}
+// KMK <--
