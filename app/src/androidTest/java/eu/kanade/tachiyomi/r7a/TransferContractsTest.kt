@@ -3,15 +3,22 @@ package eu.kanade.tachiyomi.r7a
 import android.content.ContentValues
 import android.provider.MediaStore
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
+import eu.kanade.tachiyomi.data.backup.create.BackupCreateJob
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.openBackupInput
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
@@ -37,10 +44,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.protobuf.ProtoBuf
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.ChapterProgressConflict
 import mihon.domain.migration.usecases.MigrateMangaUseCase
@@ -135,6 +144,20 @@ class TransferContractsTest {
         val bytes = ByteArray(65541) { (it % 247).toByte() }
         try {
             grants("r7a.export")
+            // KMK --> The grant is real and the provider lives in another process.
+            val timeout = runCatching {
+                resolver.openBackupInput(document("stalled"), {}, idleMillis = 250).use { it.read() }
+            }.exceptionOrNull()
+            check(timeout is java.io.InterruptedIOException) { "A stalled provider was accepted" }
+            var checks = 0
+            val cancelled = runCatching {
+                resolver.openBackupInput(document("stalled"), {
+                    if (++checks == 3) throw CancellationException("Cancelled during poll")
+                }).use { it.read(ByteArray(16)) }
+            }.exceptionOrNull()
+            check(cancelled is CancellationException && checks == 3)
+            check(runCatching { BackupDecoder(context).decode(document("failed-pipe")) }.exceptionOrNull() is IOException)
+            // KMK <--
             writeNewDocument(resolver, document("verified"), bytes)
             for (id in listOf("short", "corrupt", "extra", "unavailable")) {
                 val failure = runCatching { writeNewDocument(resolver, document(id), bytes) }
@@ -142,14 +165,54 @@ class TransferContractsTest {
             }
             val creator = BackupCreator(context, false)
             MangaRestorer(false).restore(BackupManga(source, "/saf", "SAF"), emptyList())
-            creator.backup(document("native"), BackupOptions())
-            for (id in listOf("native-short", "open-failed")) {
-                check(runCatching { creator.backup(document(id), BackupOptions()) }.isFailure)
+            // KMK --> A short write must fail its actual worker. A fresh request must release and reacquire the gate.
+            suspend fun worker(name: String, expected: WorkInfo.State, start: suspend () -> Boolean) {
+                val manager = WorkManager.getInstance(context)
+                val previous = manager.getWorkInfosForUniqueWork(name).await().map { it.id }.toSet()
+                check(start())
+                withTimeout(30_000) {
+                    var result = manager.getWorkInfosForUniqueWork(name).await().single { it.id !in previous }
+                    while (!result.state.isFinished) {
+                        delay(100)
+                        result = checkNotNull(manager.getWorkInfoById(result.id).await())
+                    }
+                    check(result.state == expected) { "Expected $expected, got ${result.state}" }
+                }
             }
+            worker("BackupCreator:manual", WorkInfo.State.FAILED) {
+                BackupCreateJob.startNow(context, document("native-short"), BackupOptions())
+            }
+            check(runCatching { resolver.openInputStream(document("native-short"))?.use { it.read() } }.isFailure)
+            worker("BackupCreator:manual", WorkInfo.State.SUCCEEDED) {
+                BackupCreateJob.startNow(context, document("native"), BackupOptions())
+            }
+            check(runCatching { creator.backup(document("open-failed"), BackupOptions()) }.isFailure)
+            // KMK <--
             val held = checkNotNull(resolver.openInputStream(document("open-failed"))).use { it.readBytes() }
             check(held.contentEquals(byteArrayOf(77)))
             check(BackupDecoder(context).decode(document("native")).backupManga.any { it.url == "/saf" })
             check(checkNotNull(resolver.openInputStream(document("verified"))).use { it.readBytes() }.contentEquals(bytes))
+
+            // KMK --> Native rows remain recoverable even when an optional portable section cannot be decoded.
+            val damaged = Backup(
+                listOf(BackupManga(source, "/saf", "SAF")),
+                backupPreferences = listOf(BackupPreference(TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY, StringPreferenceValue("{"))),
+            )
+            val retryFile = java.io.File(context.cacheDir, "partial-retry.tachibk")
+            try {
+                retryFile.writeBytes(Injekt.get<ProtoBuf>().encodeToByteArray(Backup.serializer(), damaged))
+                val uri = android.net.Uri.fromFile(retryFile)
+                val selected = RestoreOptions(true, false, true, false, false, false)
+                worker("BackupRestore", WorkInfo.State.FAILED) { BackupRestoreJob.start(context, uri, selected) }
+                check(manga("/saf").favorite)
+                worker("BackupRestore", WorkInfo.State.SUCCEEDED) {
+                    BackupRestoreJob.start(context, uri, selected.copy(appSettings = false))
+                }
+                check(manga("/saf").favorite)
+            } finally {
+                retryFile.delete()
+            }
+            // KMK <--
 
             // Fresh grant and file, with all records created by the production restorer.
             grants("r7a.end")
@@ -288,6 +351,7 @@ class TransferContractsTest {
     // KMK -->
     @Test
     fun approvedChapterTransfer() = runBlocking<Unit> {
+        var duringFetch: suspend () -> Unit = {}
         val remote = object : HttpSource() {
             override val name = "Numbered transfer fixture"
             override val lang = "en"
@@ -301,6 +365,7 @@ class TransferContractsTest {
                 fetchChapters: Boolean,
             ): SMangaUpdate {
                 check(fetchChapters && chapters.size == 3)
+                duringFetch()
                 return SMangaUpdate(manga, chapters)
             }
         }
@@ -329,6 +394,34 @@ class TransferContractsTest {
             val chapters = Injekt.get<GetChaptersByMangaId>()
             suspend fun saved() = chapters.awaitStrict(next.id, applyFilter = false).associateBy { it.chapterNumber }
             val flags = setOf(MigrationFlag.CHAPTER)
+            // Cancel while the extension is preparing data. No local writes should be observable.
+            val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+            duringFetch = {
+                entered.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            withTimeout(30_000) {
+                val pending = launch { move.migrateVerifiedRadar(old, next, flags) }
+                entered.await()
+                pending.cancelAndJoin()
+            }
+            check(journal.pending().isEmpty() && manga("/old") == old && target() == next)
+            // Simulate a same-second unfavorite and re-add during the network operation.
+            // Reapply the original clock to make the test deterministic across second boundaries.
+            duringFetch = {
+                val driver = Injekt.get<SqlDriver>()
+                Injekt.get<DatabaseHandler>().await(true) {
+                    driver.execute(null, "UPDATE mangas SET favorite=0 WHERE _id=${old.id}", 0).value
+                    driver.execute(null, "UPDATE mangas SET favorite=1 WHERE _id=${old.id}", 0).value
+                    driver.execute(null, "UPDATE mangas SET favorite_modified_at=${old.favoriteModifiedAt ?: "NULL"} WHERE _id=${old.id}", 0).value
+                }
+            }
+            val changed = runCatching { move.migrateVerifiedRadar(old, next, flags) }.exceptionOrNull()
+            check(changed is IllegalStateException && changed.message?.startsWith("Original library state changed") == true)
+            val readded = manga("/old")
+            check(readded.favorite && readded.dateAdded == old.dateAdded && readded.favoriteModifiedAt == old.favoriteModifiedAt)
+            check(readded.version == old.version + 2 && target() == next && journal.pending().isEmpty())
+            duringFetch = {}
             val refused = runCatching { move.migrateVerifiedRadar(old, next, flags) }.exceptionOrNull()
             check(refused is ChapterProgressConflict) { "Expected a progress conflict, got $refused" }
             val first = refused.numbered
@@ -387,6 +480,35 @@ class TransferContractsTest {
             }
         }
         check(journal.pending().size == Stage.entries.size)
+        // Simulate termination between the last journal write and SQL commit, both outcomes.
+        for (committed in listOf(false, true)) {
+            val key = "/verified/$committed"
+            for (url in listOf("$key/source", "$key/target")) {
+                MangaRestorer(false).restore(BackupManga(source, url, url, dateAdded = 100), emptyList())
+            }
+            val from = manga("$key/source")
+            val to = manga("$key/target")
+            var entry = TakimiMigrationJournal.Entry(
+                TakimiMigrationJournal.Identity(from.id, source, from.url),
+                TakimiMigrationJournal.Identity(to.id, source, to.url),
+                true, 0, from.dateAdded, true, operationId = "verified-$committed",
+                destinationFavoriteBefore = true, destinationDateAddedBefore = to.dateAdded, destinationDateAddedAfter = to.dateAdded,
+                originalRevision = from.version,
+            )
+            check(journal.begin(entry))
+            for (next in Stage.entries.drop(1).dropLast(1)) entry = checkNotNull(journal.advance(entry, next))
+            val rollback = IllegalStateException("rollback fixture")
+            val result = runCatching {
+                Injekt.get<DatabaseHandler>().await(true) {
+                    check(Injekt.get<UpdateManga>().await(MangaUpdate(id = from.id, favorite = false, dateAdded = 0L)))
+                    checkNotNull(journal.advance(entry, Stage.ORIGINAL_REMOVED))
+                    if (!committed) throw rollback
+                }
+            }
+            check(if (committed) result.isSuccess else result.exceptionOrNull() is IllegalStateException)
+            check(manga("$key/source").favorite == !committed)
+        }
+        check(journal.pending().size == Stage.entries.size + 2)
     }
 
     @Test
@@ -396,6 +518,10 @@ class TransferContractsTest {
             useCase.recoverInterruptedMigrations()
             check(journal.pending().isEmpty())
             notes.ensureLoaded()
+            for (committed in listOf(false, true)) {
+                check(manga("/verified/$committed/source").favorite == !committed)
+                check(manga("/verified/$committed/target").favorite)
+            }
             for (step in Stage.entries) {
                 val key = "/migration/${step.name}"
                 val from = manga("$key/source")

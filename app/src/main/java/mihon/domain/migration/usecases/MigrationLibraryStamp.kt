@@ -2,9 +2,11 @@ package mihon.domain.migration.usecases
 
 import tachiyomi.domain.manga.model.Manga
 
+// KMK -->
 /**
- * Optimistic guard for library ownership. Not a revision counter: the database
- * favorite clock is second-resolution and cannot prove absence of same-second ABA.
+ * A local favorite toggle increments manga.version even when the second-resolution
+ * clock and dateAdded return to their old values. Chapter and shelf writes also
+ * increment it on the destination, so start checking that revision after staging.
  */
 internal data class MigrationLibraryStamp(
     val id: Long,
@@ -13,7 +15,9 @@ internal data class MigrationLibraryStamp(
     val favorite: Boolean,
     val dateAdded: Long,
     val favoriteModifiedAt: Long?,
+    val revision: Long? = null,
 )
 
-internal fun Manga.migrationLibraryStamp(): MigrationLibraryStamp =
-    MigrationLibraryStamp(id, source, url, favorite, dateAdded, favoriteModifiedAt)
+internal fun Manga.migrationLibraryStamp(stagingDestination: Boolean = false): MigrationLibraryStamp =
+    MigrationLibraryStamp(id, source, url, favorite, dateAdded, favoriteModifiedAt, version.takeUnless { stagingDestination })
+// KMK <--

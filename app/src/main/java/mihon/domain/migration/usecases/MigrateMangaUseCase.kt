@@ -116,6 +116,9 @@ class MigrateMangaUseCase(
                 from.dateAdded,
                 to.favorite,
                 to.dateAdded,
+                // KMK -->
+                originalRevision = from.version,
+                // KMK <--
             )
             val action = recoveryAction(original, destination)
             if (action == MigrationRecoveryPolicy.Action.KEEP_PENDING) continue
@@ -399,9 +402,9 @@ class MigrateMangaUseCase(
         val destinationIdentity = TakimiMigrationJournal.Identity(target.id, target.source, target.url)
         // KMK -->
         val originalStamp = current.migrationLibraryStamp()
-        val destinationStamp = target.migrationLibraryStamp()
+        val destinationStamp = target.migrationLibraryStamp(stagingDestination = true)
         fun requireUnstagedLibrary(from: Manga, to: Manga) {
-            check(originalStamp == from.migrationLibraryStamp() && destinationStamp == to.migrationLibraryStamp() && from.favorite) {
+            check(originalStamp == from.migrationLibraryStamp() && destinationStamp == to.migrationLibraryStamp(stagingDestination = true) && from.favorite) {
                 "Library state changed during migration; retry"
             }
         }
@@ -422,6 +425,9 @@ class MigrateMangaUseCase(
             destinationFavoriteBefore = freshDestination.favorite,
             destinationDateAddedBefore = freshDestination.dateAdded,
             destinationDateAddedAfter = stagedDateAdded,
+            // KMK -->
+            originalRevision = freshOriginal.version,
+            // KMK <--
         )
         if (!TakimiMigrationJournal.begin(checkpoint)) {
             // KMK -->
@@ -947,13 +953,20 @@ class MigrateMangaUseCase(
                     check(metadataUnchanged()) {
                         "Local metadata changed while removing the original"
                     }
+                    // Keep the last verified checkpoint inside the same rollback boundary.
+                    check(removed.version == current.version + 1L)
+                    advance(TakimiMigrationJournal.Stage.ORIGINAL_REMOVED)
+                    currentCoroutineContext().ensureActive()
+                    check(metadataUnchanged())
                     removed to destination
                     // KMK <--
                 }
             } else {
                 null
             }
-            advance(TakimiMigrationJournal.Stage.ORIGINAL_REMOVED)
+            // KMK --> Copies never enter the SQL removal transaction.
+            if (removedLibraryState == null) advance(TakimiMigrationJournal.Stage.ORIGINAL_REMOVED)
+            // KMK <--
             check(TakimiMigrationJournal.finish(checkpoint)) { "Unable to clear migration checkpoint" }
             // KMK -->
             // Optional cleanup is not part of journal recovery and must never replay.

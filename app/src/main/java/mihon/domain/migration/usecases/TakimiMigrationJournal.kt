@@ -34,6 +34,9 @@ object TakimiMigrationJournal {
         val destinationFavoriteBefore: Boolean? = null,
         val destinationDateAddedBefore: Long? = null,
         val destinationDateAddedAfter: Long? = null,
+        // KMK --> Present only when the final checkpoint is verified before committing the SQL removal.
+        val originalRevision: Long? = null,
+        // KMK <--
     )
 
     private val json = Json {
@@ -71,6 +74,9 @@ object TakimiMigrationJournal {
             entry.original.id != entry.destination.id &&
             entry.original.url.isNotBlank() && entry.destination.url.isNotBlank() &&
             entry.originalDateAdded >= 0L &&
+            // KMK -->
+            (entry.originalRevision == null || (entry.originalRevision in 0L until Long.MAX_VALUE && entry.operationId.isNotBlank())) &&
+            // KMK <--
             (
                 entry.operationId.isEmpty() || (
                     entry.operationId.length <= 64 &&

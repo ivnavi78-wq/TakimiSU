@@ -573,6 +573,16 @@ object SettingsTakimiRadarScreen : Screen() {
         val cacheRev by SourceRadar.cacheRevision.collectAsState()
         val healthEntries by RadarSourceHealth.entries.collectAsState()
 
+        // KMK -->
+        val radarScope = rememberCoroutineScope()
+        val exclusionFailure = stringResource(KMR.strings.takimi_radar_exclusion_failed)
+        val cacheFailure = stringResource(KMR.strings.takimi_radar_cache_clear_failed)
+        fun clearExclusions(change: () -> Boolean) {
+            radarScope.launch {
+                if (!withIOContext { change() }) context.toast(exclusionFailure)
+            }
+        }
+        // KMK <--
         val (cachedTotal, cachedAhead) = remember(cacheRev) { SourceRadar.getCacheStats(prefStore) }
         val activeCooldowns = activeRadarCooldowns(healthEntries)
 
@@ -624,6 +634,9 @@ object SettingsTakimiRadarScreen : Screen() {
                 confirmButton = {
                     TextButton(
                         onClick = {
+                            // KMK -->
+                            if (draft.trim() != prioritySourcesPref.get()) SourceRadar.searchSettingsChanged()
+                            // KMK <--
                             prioritySourcesPref.set(draft.trim())
                             showPriorityDialog = false
                         },
@@ -760,15 +773,33 @@ object SettingsTakimiRadarScreen : Screen() {
                                 20 to "20 источников (глубокий поиск)",
                             ),
                             title = TakimiSetting.RADAR_SOURCE_LIMIT.title,
+                            // KMK -->
+                            onValueChanged = {
+                                SourceRadar.searchSettingsChanged()
+                                true
+                            },
+                            // KMK <--
                         ),
                         Preference.PreferenceItem.SwitchPreference(
                             preference = radarSameLangPref,
                             title = TakimiSetting.RADAR_SAME_LANGUAGE.title,
+                            // KMK -->
+                            onValueChanged = {
+                                SourceRadar.searchSettingsChanged()
+                                true
+                            },
+                            // KMK <--
                             subtitle = "Не тратить запросы на каталоги других языков",
                         ),
                         Preference.PreferenceItem.SwitchPreference(
                             preference = radarAutoScanPref,
                             title = TakimiSetting.RADAR_AUTO_CARD.title,
+                            // KMK -->
+                            onValueChanged = {
+                                SourceRadar.searchSettingsChanged()
+                                true
+                            },
+                            // KMK <--
                             subtitle = "Искать новые главы на других источниках при 0–1 непрочитанной",
                         ),
                         Preference.PreferenceItem.SwitchPreference(
@@ -804,19 +835,27 @@ object SettingsTakimiRadarScreen : Screen() {
                             title = TakimiSetting.RADAR_CLEAR_CACHE.title,
                             subtitle = "Записей: $cachedTotal, с опережением: $cachedAhead",
                             onClick = {
-                                SourceRadar.clearCache(prefStore)
-                                context.toast("Кэш Радара очищен")
+                                // KMK -->
+                                radarScope.launch {
+                                    val cleared = withIOContext { SourceRadar.clearCache(prefStore) }
+                                    context.toast(if (cleared) "Кэш Радара очищен" else cacheFailure)
+                                }
+                                // KMK <--
                             },
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.RADAR_CLEAR_IGNORED_TITLES.title,
                             subtitle = "Исключено тайтлов: ${radarIgnoredSet.size}",
-                            onClick = { SourceRadar.clearIgnored(prefStore) },
+                            // KMK -->
+                            onClick = { clearExclusions { SourceRadar.clearIgnored(prefStore) } },
+                            // KMK <--
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.RADAR_CLEAR_IGNORED_SOURCES.title,
                             subtitle = "Исключено источников: ${radarIgnoredSourcesSet.size}",
-                            onClick = { SourceRadar.clearIgnoredSources(prefStore) },
+                            // KMK -->
+                            onClick = { clearExclusions { SourceRadar.clearIgnoredSources(prefStore) } },
+                            // KMK <--
                         ),
                     ),
                 ),

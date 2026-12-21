@@ -81,6 +81,13 @@ class TakimiMigrationJournalTest {
             destinationDateAddedAfter = 1,
         )
         assertTrue(TakimiMigrationJournal.validEntries(listOf(first)))
+        // KMK -->
+        assertTrue(TakimiMigrationJournal.validEntries(listOf(first.copy(originalRevision = 0L))))
+        for (invalid in listOf(-1L, Long.MAX_VALUE)) {
+            assertFalse(TakimiMigrationJournal.validEntries(listOf(first.copy(originalRevision = invalid))))
+        }
+        assertFalse(TakimiMigrationJournal.validEntries(listOf(entry(1, 2).copy(originalRevision = 1L))))
+        // KMK <--
         assertFalse(TakimiMigrationJournal.validEntries(listOf(first.copy(destinationDateAddedAfter = null))))
         assertFalse(TakimiMigrationJournal.validEntries(listOf(first.copy(destinationDateAddedBefore = -1))))
         assertFalse(

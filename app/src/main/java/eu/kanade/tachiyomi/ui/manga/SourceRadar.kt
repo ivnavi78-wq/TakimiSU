@@ -1746,7 +1746,7 @@ class SourceRadar(
             if (ignored.isEmpty() && sources.isEmpty()) return raw
             return buildMap {
                 for ((key, entry) in raw) {
-                    if (key in ignored) continue
+                    if (key in ignored || entry.review?.candidate?.sourceId?.let { it.toString() in sources } == true) continue
                     val match = entry.match
                     if (match == null || sources.isEmpty()) {
                         put(key, entry)
@@ -1977,24 +1977,74 @@ class SourceRadar(
         }
         // KMK <--
 
-        fun clearCache(preferenceStore: PreferenceStore = Injekt.get()) {
+        // KMK -->
+        fun clearCache(preferenceStore: PreferenceStore = Injekt.get()): Boolean =
             synchronized(cacheIoLock) {
                 cacheEpoch.incrementAndGet()
                 expiryJob?.cancel()
-                writeCacheEntries(emptyMap(), preferenceStore)
-                preferenceStore.getString(CACHE_PREF_KEY, "{}").set("{}")
-                preferenceStore.getString(DONOR_MEMORY_KEY, "{}").set("{}")
+                val cacheCleared = writeCacheEntries(emptyMap(), preferenceStore)
+                fun clearPreference(key: String): Boolean {
+                    return try {
+                        val pref = preferenceStore.getString(key, "{}")
+                        if (pref is tachiyomi.core.common.preference.AndroidPreference<String>) {
+                            pref.setCommitted("{}") && pref.get() == "{}"
+                        } else {
+                            pref.set("{}")
+                            pref.get() == "{}"
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                val legacyCleared = clearPreference(CACHE_PREF_KEY)
+                val donorsCleared = clearPreference(DONOR_MEMORY_KEY)
                 _aheadMap.value = emptyMap()
                 _matchMap.value = emptyMap()
+                cacheCleared && legacyCleared && donorsCleared
+            }
+        // KMK <--
+
+        // KMK --> A settings change and its reversal must invalidate an in-flight result.
+        internal fun searchSettingsChanged() {
+            cacheEpoch.incrementAndGet()
+        }
+
+        // Called on IO under cacheIoLock. Android can update its memory copy even on commit failure.
+        private fun changeExclusions(
+            store: PreferenceStore,
+            key: String,
+            change: (Set<String>) -> Set<String>,
+        ): Boolean {
+            val pref = store.getStringSet(key, emptySet())
+            val previous = pref.get()
+            val updated = change(previous)
+            if (previous == updated) return true
+            searchSettingsChanged()
+            return try {
+                val committed = if (pref is tachiyomi.core.common.preference.AndroidPreference<Set<String>>) {
+                    pref.setCommitted(updated)
+                } else {
+                    pref.set(updated)
+                    true
+                }
+                if (committed && pref.get() == updated) {
+                    true
+                } else {
+                    if (pref.get() == updated) pref.set(previous)
+                    false
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
             }
         }
 
-        fun ignoreManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
+        fun ignoreManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()): Boolean =
             synchronized(cacheIoLock) {
-                cacheEpoch.incrementAndGet()
-                val pref = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet())
-                val next: Set<String> = pref.get() + mangaId.toString()
-                pref.set(next)
+                if (!changeExclusions(preferenceStore, IGNORED_MANGA_PREF_KEY) { it + mangaId.toString() }) return@synchronized false
                 val parsed = readRawCache(preferenceStore)
                 if (parsed.containsKey(mangaId.toString())) {
                     val updated = parsed - mangaId.toString()
@@ -2003,32 +2053,22 @@ class SourceRadar(
                 // Do not display an ignored title even if cache persistence failed.
                 _aheadMap.value = _aheadMap.value - mangaId
                 _matchMap.value = _matchMap.value - mangaId
+                true
             }
-        }
 
-        fun unignoreManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
+        fun unignoreManga(mangaId: Long, preferenceStore: PreferenceStore = Injekt.get()): Boolean =
             synchronized(cacheIoLock) {
-                val pref = preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet())
-                val current = pref.get()
-                if (mangaId.toString() in current) {
-                    cacheEpoch.incrementAndGet()
-                    pref.set(current - mangaId.toString())
-                }
+                changeExclusions(preferenceStore, IGNORED_MANGA_PREF_KEY) { it - mangaId.toString() }
             }
-        }
 
-        fun clearIgnored(preferenceStore: PreferenceStore = Injekt.get()) {
+        fun clearIgnored(preferenceStore: PreferenceStore = Injekt.get()): Boolean =
             synchronized(cacheIoLock) {
-                cacheEpoch.incrementAndGet()
-                preferenceStore.getStringSet(IGNORED_MANGA_PREF_KEY, emptySet()).set(emptySet())
+                changeExclusions(preferenceStore, IGNORED_MANGA_PREF_KEY) { emptySet() }
             }
-        }
 
-        fun ignoreSource(sourceId: Long, preferenceStore: PreferenceStore = Injekt.get()) {
+        fun ignoreSource(sourceId: Long, preferenceStore: PreferenceStore = Injekt.get()): Boolean =
             synchronized(cacheIoLock) {
-                cacheEpoch.incrementAndGet()
-                val pref = preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet())
-                pref.set(pref.get() + sourceId.toString())
+                if (!changeExclusions(preferenceStore, IGNORED_SOURCES_PREF_KEY) { it + sourceId.toString() }) return@synchronized false
                 val parsed = readRawCache(preferenceStore)
                 var changed = false
                 val updated = parsed.toMutableMap()
@@ -2073,15 +2113,14 @@ class SourceRadar(
                 // Suppress ignored-source badges even when disk persistence fails.
                 _matchMap.value = _matchMap.value.filterValues { it.sourceId != sourceId }
                 _aheadMap.value = _aheadMap.value.filterKeys { it in _matchMap.value }
+                true
             }
-        }
 
-        fun clearIgnoredSources(preferenceStore: PreferenceStore = Injekt.get()) {
+        fun clearIgnoredSources(preferenceStore: PreferenceStore = Injekt.get()): Boolean =
             synchronized(cacheIoLock) {
-                cacheEpoch.incrementAndGet()
-                preferenceStore.getStringSet(IGNORED_SOURCES_PREF_KEY, emptySet()).set(emptySet())
+                changeExclusions(preferenceStore, IGNORED_SOURCES_PREF_KEY) { emptySet() }
             }
-        }
+        // KMK <--
 
         fun exportTakimiSuConfig(preferenceStore: PreferenceStore = Injekt.get()): String {
             val backup = TakimiSuConfigBackup(
@@ -2116,6 +2155,9 @@ class SourceRadar(
                 return false
             }
             if (backup.version != 1 || backup.maxSources !in 1..30) return false
+            // KMK -->
+            searchSettingsChanged()
+            // KMK <--
             var complete = true
             fun <T> commit(pref: tachiyomi.core.common.preference.Preference<T>, value: T) {
                 if (pref !is tachiyomi.core.common.preference.AndroidPreference<T> || !pref.setCommitted(value)) {

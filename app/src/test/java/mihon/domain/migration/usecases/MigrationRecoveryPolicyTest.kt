@@ -72,6 +72,20 @@ class MigrationRecoveryPolicyTest {
     }
 
     @Test
+    fun `verified removal before SQL commit distinguishes rollback from user edits and old checkpoints`() {
+        val bridge = entry(Stage.BRIDGE_SAVED).copy(originalRevision = 12)
+        val final = bridge.copy(stage = Stage.ORIGINAL_REMOVED)
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(bridge, false, 0, true, 100, 13))
+        assertEquals(Action.RETAIN_BOTH, MigrationRecoveryPolicy.action(final, true, 100, true, 100, 12))
+        assertEquals(Action.FINISH, MigrationRecoveryPolicy.action(final, false, 0, true, 100, 13))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(final, true, 100, true, 100, 14))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(final, false, 0, true, 100, 15))
+        assertEquals(Action.KEEP_PENDING, MigrationRecoveryPolicy.action(final, true, 100, false, 0, 12))
+        check(MigrationRecoveryPolicy.mayHaveMovedBridge(final))
+        check(!MigrationRecoveryPolicy.mayHaveMovedBridge(final.copy(originalRevision = null)))
+    }
+
+    @Test
     fun `after restoring original only the newly saved ownership is accepted`() {
         val original = MigrationLibraryStamp(1, 10, "/original", false, 0, 20)
         val destination = MigrationLibraryStamp(2, 20, "/destination", true, 100, 10)

@@ -9,6 +9,9 @@ internal object MigrationRecoveryPolicy {
         originalDateAdded: Long,
         destinationFavorite: Boolean,
         destinationDateAdded: Long,
+        // KMK -->
+        originalRevision: Long? = null,
+        // KMK <--
     ): Action {
         val unchangedOriginal = originalFavorite == entry.originalFavorite &&
             originalDateAdded == entry.originalDateAdded
@@ -20,6 +23,23 @@ internal object MigrationRecoveryPolicy {
                 destinationFavorite == entry.destinationFavoriteBefore &&
                     destinationDateAdded == entry.destinationDateAddedBefore
                 )
+
+        // KMK --> New replacements write the final checkpoint after the guarded SQL
+        // change but before commit. A crash can leave either exact revision on disk.
+        // A removal without the checkpoint belongs to someone else. Never undo it.
+        val before = entry.originalRevision
+        if (before != null && entry.replace) {
+            if (entry.stage == TakimiMigrationJournal.Stage.ORIGINAL_REMOVED) {
+                return when {
+                    !destinationStaged -> Action.KEEP_PENDING
+                    unchangedOriginal && originalRevision == before -> Action.RETAIN_BOTH
+                    removedOriginal && originalRevision == before + 1L -> Action.FINISH
+                    else -> Action.KEEP_PENDING
+                }
+            }
+            if (removedOriginal || (entry.originalBridge != null && originalRevision != before)) return Action.KEEP_PENDING
+        }
+        // KMK <--
 
         return when (entry.stage) {
             TakimiMigrationJournal.Stage.PREPARING ->
@@ -55,8 +75,11 @@ internal object MigrationRecoveryPolicy {
 
     /** A bridge move is only possible after the metadata checkpoint was persisted. */
     fun mayHaveMovedBridge(entry: TakimiMigrationJournal.Entry): Boolean =
-        entry.replace && entry.stage in setOf(
-            TakimiMigrationJournal.Stage.METADATA_SAVED,
-            TakimiMigrationJournal.Stage.BRIDGE_SAVED,
-        )
+        // KMK --> A rolled-back SQL commit may also leave a moved bridge.
+        entry.replace && when (entry.stage) {
+            TakimiMigrationJournal.Stage.METADATA_SAVED, TakimiMigrationJournal.Stage.BRIDGE_SAVED -> true
+            TakimiMigrationJournal.Stage.ORIGINAL_REMOVED -> entry.originalRevision != null
+            else -> false
+        }
+    // KMK <--
 }

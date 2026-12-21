@@ -1,12 +1,15 @@
 package eu.kanade.tachiyomi.r7a
 
 import androidx.test.platform.app.InstrumentationRegistry
+import cafe.adriel.voyager.core.model.screenModelScope
+import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.download.SmartAheadCompletion
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.data.sync.applyRemoteRemoval
+import eu.kanade.tachiyomi.ui.history.HistoryScreenModel
 import eu.kanade.tachiyomi.ui.library.AuditMangaSnapshot
 import eu.kanade.tachiyomi.ui.library.CategoryAutoRule
 import eu.kanade.tachiyomi.ui.library.CategoryMangaCandidate
@@ -24,7 +27,9 @@ import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mihon.domain.migration.usecases.TakimiMigrationJournal
@@ -111,8 +116,24 @@ class LibraryIntegrityTest {
         check(SourceRadar.extractFallbackQueriesForManga(owner).contains(alt))
         check(RadarIdentityPolicy.accepts(owner.workTitles(), search.workTitles(), null, null, null, null))
         val donor = BackupManga(13, "/donor", alt, chapters = listOf(BackupChapter("/c", "Chapter 8", read = true, chapterNumber = 8f)))
+        donor.favorite = false
         MangaRestorer().restore(donor, emptyList())
         val other = manga("/donor", 13)
+        val history = HistoryScreenModel()
+        try {
+            history.addFavorite(other.id)
+            val warning = withTimeout(15000) {
+                history.state.first { it.dialog is HistoryScreenModel.Dialog.DuplicateManga }.dialog
+            } as HistoryScreenModel.Dialog.DuplicateManga
+            check(warning.manga.id == other.id && warning.duplicates.single().manga.id == owner.id)
+            check(!manga("/donor", 13).favorite)
+        } finally {
+            history.screenModelScope.cancel()
+        }
+        check(Injekt.get<UpdateManga>().awaitUpdateFavorite(other.id, true))
+        val duplicate = TakimiV21Coordinator.findLibraryDuplicates(forceRefresh = true).single().pair
+        check(setOf(duplicate.firstMangaId, duplicate.secondMangaId) == setOf(owner.id, other.id))
+        TakimiV21Coordinator.clearCachedDuplicates()
         val claims = listOf(owner.id, 5000L).map { id ->
             async(Dispatchers.IO) { bridge.registerBridge(id, other.id, 13, "test", "/donor", 7.0) }
         }.awaitAll()
@@ -235,11 +256,29 @@ class LibraryIntegrityTest {
         check(restored.map { it.stage }.toSet() == Stage.entries.toSet())
         for (row in restored) {
             check(!journal.finish(row.copy(operationId = "stale")))
+            val before = journal.pending()
+            failWrite("migration_journal") {
+                val next = Stage.entries.getOrNull(row.stage.ordinal + 1)
+                if (next == null) check(!journal.finish(row)) else check(journal.advance(row, next) == null)
+                check(!journal.recoveryStatus().available)
+                check(!journal.canStart(row.original.id, row.destination.id))
+            }
+            journal.init(context)
+            check(journal.recoveryStatus().available && journal.pending() == before)
             check(journal.finish(row))
         }
         failWrite("migration_journal") {
             check(!journal.begin(restored.first()))
             check(!journal.recoveryStatus().available)
+        }
+        val saved = file("migration_journal").readBytes()
+        try {
+            file("migration_journal").writeText("[{")
+            journal.init(context)
+            check(!journal.recoveryStatus().available && !journal.begin(restored.first()))
+            check(file("migration_journal").readText() == "[{")
+        } finally {
+            file("migration_journal").writeBytes(saved)
         }
         journal.init(context)
         check(journal.recoveryStatus().available && journal.pending().isEmpty())
@@ -329,7 +368,8 @@ class LibraryIntegrityTest {
             while (SourceRadar.aheadMap.value.isNotEmpty()) delay(100)
         }
         check(SourceRadar.matchMap.value.isEmpty())
-        failWrite("radar_cache") { SourceRadar.clearCache() }
+        failWrite("radar_cache") { check(!SourceRadar.clearCache()) }
+        check(SourceRadar.clearCache())
         check(SourceRadar.getCacheStats().first == 0)
     }
 }

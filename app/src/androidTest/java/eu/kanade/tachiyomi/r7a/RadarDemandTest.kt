@@ -23,6 +23,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Test
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
+import tachiyomi.domain.manga.model.workTitles
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -127,7 +128,18 @@ class RadarDemandTest {
             val gap = seed("/gap", listOf(1, 3))
             check(radar.scanIfNeeded(finished) == null && radar.scanIfNeeded(backlog) == null)
             check(donor.requests.get() == 0)
+            val cache = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "takimisu_radar_cache.json")
+            val now = System.currentTimeMillis()
+            cache.writeText(
+                (1000..1349).joinToString(prefix = "{", postfix = "}") { id ->
+                    """"$id":{"checkedAtMillis":${now - id}}"""
+                },
+            )
             val hit = checkNotNull(radar.scanIfNeeded(gap))
+            check(SourceRadar.getCacheStats() == (350 to 1))
+            val persisted = org.json.JSONObject(cache.readText())
+            check(!persisted.has("1349") && persisted.has("1000") && persisted.has(gap.id.toString()))
+            SourceRadar.clearCacheForManga(1000)
             check(hit.coveredMissingChapters == listOf(2) && hit.aheadBy == 1)
             val calls = donor.requests.get()
             check(calls == 3 && radar.scanIfNeeded(gap) == hit)
@@ -205,8 +217,45 @@ class RadarDemandTest {
                 donor.resume.complete(Unit)
                 check(delayed.await() == null && gap.id !in SourceRadar.matchMap.value)
             }
-            SourceRadar.ignoreManga(backlog.id)
-            SourceRadar.ignoreSource(donor.id)
+            val engine = mihon.feature.migration.list.search.SmartSourceSearchEngine(null, strictSelection = true)
+            for (deep in listOf(false, true)) {
+                val candidate = engine.findReplacement(Donor(101), gap, gap.workTitles(), deep)
+                check(candidate?.url == "/candidate")
+            }
+            val changing = Donor(100).apply { hold = true }
+            registry.value = mapOf(changing.id to changing)
+            val limit = prefs.getInt(SourceRadar.MAX_SOURCES_PREF_KEY, 12)
+            val previousLimit = limit.get()
+            try {
+                withTimeout(30000) {
+                    val delayed = async { radar.scanIfNeeded(gap, force = true) }
+                    changing.entered.await()
+                    for (value in listOf(4, previousLimit)) {
+                        SourceRadar.searchSettingsChanged()
+                        limit.set(value)
+                    }
+                    changing.resume.complete(Unit)
+                    check(delayed.await() == null && gap.id !in SourceRadar.matchMap.value)
+                }
+            } finally {
+                changing.resume.complete(Unit)
+                limit.set(previousLimit)
+                registry.value = mapOf(donor.id to donor)
+            }
+            val refused = object : PreferenceStore by prefs {
+                override fun getStringSet(key: String, defaultValue: Set<String>): tachiyomi.core.common.preference.Preference<Set<String>> {
+                    val pref = prefs.getStringSet(key, defaultValue)
+                    return object : tachiyomi.core.common.preference.Preference<Set<String>> by pref {
+                        override fun set(value: Set<String>) = Unit
+                    }
+                }
+            }
+            check(!SourceRadar.ignoreManga(backlog.id, refused))
+            check(!SourceRadar.ignoreSource(donor.id, refused))
+            check(!radar.isMangaIgnored(backlog.id))
+            check(SourceRadar.ignoreManga(backlog.id))
+            check(SourceRadar.ignoreSource(donor.id))
+            check(!SourceRadar.clearIgnored(refused) && !SourceRadar.clearIgnoredSources(refused))
             check(radar.isMangaIgnored(backlog.id) && SourceRadar.matchMap.value.isEmpty())
         } finally {
             donor.resume.complete(Unit)
