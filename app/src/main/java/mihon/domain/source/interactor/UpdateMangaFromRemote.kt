@@ -209,10 +209,10 @@ class UpdateMangaFromRemote(
                     try {
                         if (remoteTimeoutMillis > 0L) {
                             withTimeoutOrNull(remoteTimeoutMillis) {
-                                LibraryCallCancellation.duringFetch(mark) { plannedFetch() }
+                                LibraryCallCancellation.duringFetch(mark, sample?.let { it::httpEvent }) { plannedFetch() }
                             } ?: run {
                                 deadline = true
-                                throw LibraryFetchDeadline()
+                                throw LibraryFetchDeadline(sample?.lastEventAtCancellation)
                             }
                         } else if (libraryRefresh) {
                             LibraryCallCancellation.duringFetch(mark) { plannedFetch() }

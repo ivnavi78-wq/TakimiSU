@@ -806,12 +806,18 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 // KMK <--
                                 val peakWorkerCount = AtomicInteger(effectiveConcurrency)
                                 val phaseTimings = if (diagnosticConsent != null) LibrarySourcePhaseTimings() else null
-                                fun canAddTailWorker(): Boolean = TakimiUpdateAccelerator.canAddTailWorker(
-                                    remainingSources.value,
-                                    healthyStreak.value,
-                                    sourceId in throttledSources || SourceRateLimiter.hasActiveBackoff(sourceId),
-                                    spareCapacityForLargeQueue = !automatic && largeQueue && remainingSources.value < maxConcurrentSources,
-                                )
+                                // KMK --> A free slot can help the largest automatic queue before the last two sources.
+                                // Keep background request spacing until the original priority policy allows a faster tail.
+                                fun canAddTailWorker(): Boolean {
+                                    val remaining = remainingSources.value
+                                    return TakimiUpdateAccelerator.canAddTailWorker(
+                                        remaining,
+                                        healthyStreak.value,
+                                        sourceId in throttledSources || SourceRateLimiter.hasActiveBackoff(sourceId),
+                                        spareCapacityForLargeQueue = largeQueue && remaining < maxConcurrentSources,
+                                    )
+                                }
+                                // KMK <--
 
                                 coroutineScope {
                                     // Start with the configured base; an adaptive worker may join only the healthy tail.
@@ -877,8 +883,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                 ) {
                                                     var chaptersUpdated = false
                                                     try {
-                                                        val fetched = phaseTimings.measurePhase(LibrarySourcePhaseTimings.Phase.TITLE_REFRESH) {
-                                                            // KMK -->
+                                                        // KMK -->
+                                                        val phase = if (extra) LibrarySourcePhaseTimings.Phase.ADAPTIVE_REFRESH else LibrarySourcePhaseTimings.Phase.TITLE_REFRESH
+                                                        val fetched = phaseTimings.measurePhase(phase) {
                                                             attemptedCount?.incrementAndGet()
                                                             val priority = SourceRequestPriority.forLibraryUpdate(
                                                                 automatic,
@@ -897,8 +904,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                                 extra,
                                                                 priority,
                                                             )
-                                                            // KMK <--
                                                         }
+                                                        // KMK <--
                                                         chaptersUpdated = true
                                                         val newChapters = fetched.chapters.sortedByDescending { it.sourceOrder }
 

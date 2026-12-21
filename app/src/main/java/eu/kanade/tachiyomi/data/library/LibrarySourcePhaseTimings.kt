@@ -1,12 +1,13 @@
 package eu.kanade.tachiyomi.data.library
 
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicLongArray
 
 // KMK --> Retain the existing timeout handling, distinguish an expired app budget from transport timeouts.
-internal class LibraryFetchDeadline : java.net.SocketTimeoutException("Таймаут запроса источника")
+internal class LibraryFetchDeadline(val lastHttpEvent: LibraryCallCancellation.Event? = null) : java.net.SocketTimeoutException("Таймаут запроса источника")
 // KMK <--
 
 /** Run-local anonymous worker-time sums. Concurrent phases can overlap in wall time. */
@@ -30,6 +31,9 @@ internal class LibrarySourcePhaseTimings(
         CHAPTERS_CANCELLED("remote_chapters_cancelled"),
         LOCAL_APPLY("local_apply"),
         TITLE_REFRESH("title_refresh"),
+        // KMK -->
+        ADAPTIVE_REFRESH("adaptive_refresh"),
+        // KMK <--
     }
 
     private val totals = AtomicLongArray(Phase.entries.size)
@@ -41,7 +45,13 @@ internal class LibrarySourcePhaseTimings(
     fun recordFailure(stage: String, error: Exception) {
         val reason = if (error is LibraryFetchDeadline) "title_deadline" else SourceFailureSignal.remoteReason(error)
         val key = "$stage.$reason"
-        synchronized(remoteFailures) { remoteFailures[key] = (remoteFailures[key] ?: 0) + 1 }
+        synchronized(remoteFailures) {
+            remoteFailures[key] = (remoteFailures[key] ?: 0) + 1
+            if (stage == "fetch" && error is LibraryFetchDeadline) {
+                val event = "deadline." + (error.lastHttpEvent?.name?.lowercase() ?: "unobserved")
+                remoteFailures[event] = (remoteFailures[event] ?: 0) + 1
+            }
+        }
     }
 
     fun failureDetails(): Map<String, Int> = synchronized(remoteFailures) { remoteFailures.toMap() }
@@ -57,7 +67,11 @@ internal class LibrarySourcePhaseTimings(
     fun start(): Long = clock()
 
     fun finish(phase: Phase, started: Long) {
-        record(phase, (clock() - started).coerceAtLeast(0L))
+        // KMK --> Extra work is a subset of the same total, never another title outcome.
+        val elapsed = (clock() - started).coerceAtLeast(0L)
+        record(phase, elapsed)
+        if (phase == Phase.ADAPTIVE_REFRESH) record(Phase.TITLE_REFRESH, elapsed)
+        // KMK <--
     }
 
     fun recordRemotePart(part: CatalogueUpdatePlan.Part, elapsed: Long, failure: Exception?) {

@@ -21,10 +21,26 @@ class LibrarySourcePhaseTimingsTest {
             assertTrue(actual === error)
         }
         assertEquals(
-            mapOf("fetch.title_deadline" to 1, "fetch.socket_timeout" to 1, "fetch.http_404_login_hint" to 1, "metadata.legacy_api" to 1),
+            mapOf("fetch.title_deadline" to 1, "deadline.unobserved" to 1, "fetch.socket_timeout" to 1, "fetch.http_404_login_hint" to 1, "metadata.legacy_api" to 1),
             timings.failureDetails(),
         )
         assertEquals(3L, timings.snapshot()["remote_fetch_failed"]?.count)
+    }
+
+    @Test
+    fun `deadline event is frozen before socket cleanup and the extra worker is counted once`() = runBlocking {
+        var clock = 0L
+        val timing = LibrarySourcePhaseTimings { clock }
+        val sample = LibraryFetchTimings({ clock }, { clock }).Sample(20_000)
+        sample.httpEvent(eu.kanade.tachiyomi.network.LibraryCallCancellation.Event.REQUEST)
+        sample.cancelling()
+        sample.httpEvent(eu.kanade.tachiyomi.network.LibraryCallCancellation.Event.FAILED)
+        timing.recordFailure("fetch", LibraryFetchDeadline(sample.lastEventAtCancellation))
+        assertEquals(mapOf("fetch.title_deadline" to 1, "deadline.request" to 1), timing.failureDetails())
+        timing.measurePhase(LibrarySourcePhaseTimings.Phase.ADAPTIVE_REFRESH) { clock = 4L }
+        timing.measurePhase(LibrarySourcePhaseTimings.Phase.TITLE_REFRESH) { clock = 13L }
+        assertEquals(LibraryUpdateSummary.PhaseTiming(2, 13), timing.snapshot()["title_refresh"])
+        assertEquals(LibraryUpdateSummary.PhaseTiming(1, 4), timing.snapshot()["adaptive_refresh"])
     }
 
     @Test

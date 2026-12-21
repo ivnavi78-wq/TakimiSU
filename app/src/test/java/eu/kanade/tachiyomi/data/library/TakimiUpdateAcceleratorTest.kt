@@ -53,7 +53,8 @@ class TakimiUpdateAcceleratorTest {
     }
 
     @Test
-    fun `large manual sources can use spare capacity after healthy responses only`() {
+    fun `large queues use spare capacity after healthy responses without accelerating background requests`() {
+        assertTrue(TakimiUpdateAccelerator.isLargeQueue(875, 1791))
         assertTrue(TakimiUpdateAccelerator.isLargeQueue(880, 1805))
         assertTrue(TakimiUpdateAccelerator.isLargeQueue(877, 1789))
         assertFalse(TakimiUpdateAccelerator.isLargeQueue(404, 1805))
@@ -88,6 +89,10 @@ class TakimiUpdateAcceleratorTest {
         for (error in listOf(IOException("HTTP 429"), IOException("HTTP 503"), SocketTimeoutException("timeout"))) {
             assertTrue(TakimiUpdateAccelerator.isCircuitBreakerTrippableError(error, error.message))
         }
+        // KMK -->
+        val moved = java.net.SocketException("Old API/URL")
+        assertFalse(TakimiUpdateAccelerator.isCircuitBreakerTrippableError(moved, moved.message))
+        // KMK <--
         for (message in listOf("HTTP 403", "HTTP 401", "HTTP 404", "HTTP 451", "Login required")) {
             assertFalse(TakimiUpdateAccelerator.isCircuitBreakerTrippableError(IOException(message), message))
         }

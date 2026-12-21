@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -33,14 +34,16 @@ class LibraryCallCancellationTest {
         server().use { server ->
             val request = server.request()
             val notified = java.util.concurrent.atomic.AtomicBoolean()
+            val events = java.util.concurrent.CopyOnWriteArrayList<LibraryCallCancellation.Event>()
             val duration = measureTimeMillis {
                 val result = withTimeoutOrNull(1000L) {
-                    LibraryCallCancellation.duringFetch(onCancelling = { notified.set(true) }) {
+                    LibraryCallCancellation.duringFetch(onCancelling = { notified.set(true) }, onEvent = { events.add(it) }) {
                         withContext(Dispatchers.IO) { client.newCall(request).execute().use { it.code } }
                     }
                 }
                 assertNull(result)
                 assertTrue(notified.get())
+                assertEquals(LibraryCallCancellation.Event.REQUEST, events.last())
             }
             assertTrue(duration < 5000L, "fetch took $duration ms")
             server.accept().use { socket ->

@@ -770,6 +770,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 )
                                 val fetchLabels = mapOf(
                                     "fetch.title_deadline" to stringResource(KMR.strings.takimi_fetch_deadline),
+                                    "deadline.unobserved" to stringResource(KMR.strings.takimi_deadline_unobserved),
+                                    "deadline.started" to stringResource(KMR.strings.takimi_deadline_started),
+                                    "deadline.dns" to stringResource(KMR.strings.takimi_deadline_dns),
+                                    "deadline.connect" to stringResource(KMR.strings.takimi_deadline_connect),
+                                    "deadline.request" to stringResource(KMR.strings.takimi_deadline_request),
+                                    "deadline.response" to stringResource(KMR.strings.takimi_deadline_response),
+                                    "deadline.complete" to stringResource(KMR.strings.takimi_deadline_complete),
+                                    "deadline.failed" to stringResource(KMR.strings.takimi_deadline_failed),
                                     "fetch.socket_timeout" to stringResource(KMR.strings.takimi_fetch_socket_timeout),
                                     "fetch.legacy_api" to stringResource(KMR.strings.takimi_fetch_legacy_api),
                                     "fetch.licensed_empty" to stringResource(KMR.strings.takimi_fetch_licensed),
@@ -892,6 +900,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                                 "remote_chapters_cancelled" to "Главы · из них отменено",
                                                 "local_apply" to "Локальная обработка",
                                                 "title_refresh" to "Обновление тайтла целиком",
+                                                // KMK -->
+                                                "adaptive_refresh" to stringResource(KMR.strings.takimi_phase_extra_worker),
+                                                // KMK <--
                                             )
                                             phaseLabels.forEach { (code, label) ->
                                                 source.phases[code]?.takeIf { it.count > 0L }?.let { timing ->

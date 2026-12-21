@@ -57,7 +57,7 @@ internal data class SourceFailureSignal(
         // KMK --> Export only stable categories, never exception messages or extension identifiers.
         fun indicatesObsoleteUrl(message: String): Boolean {
             val text = urlText.replace(message.lowercase(), "")
-            return "url серии изменился" in text || "старого api" in text || "перенесите/мигрируйте" in text ||
+            return "url серии изменился" in text || "старого api" in text || "old api/url" in text || "перенесите/мигрируйте" in text ||
                 "manga not found" in text || "series not found" in text || "title not found" in text
         }
 

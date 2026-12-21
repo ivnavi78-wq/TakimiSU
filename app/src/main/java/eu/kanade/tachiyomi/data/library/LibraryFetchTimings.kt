@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.library
 
 // KMK -->
 import android.os.SystemClock
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import kotlinx.serialization.Serializable
 
 /** Aggregate per title fetch. Parallel fetches may cross the same sleep interval, so never sum those gaps. */
@@ -43,7 +44,19 @@ internal class LibraryFetchTimings(
         @Volatile
         private var cancellingAt: Long? = null
 
+        @Volatile
+        private var lastEvent: LibraryCallCancellation.Event? = null
+
+        @Volatile
+        var lastEventAtCancellation: LibraryCallCancellation.Event? = null
+            private set
+
+        fun httpEvent(event: LibraryCallCancellation.Event) {
+            lastEvent = event
+        }
+
         fun cancelling() {
+            lastEventAtCancellation = lastEvent
             cancellingAt = awake()
         }
 

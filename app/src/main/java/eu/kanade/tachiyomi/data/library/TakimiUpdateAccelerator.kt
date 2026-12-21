@@ -98,8 +98,9 @@ object TakimiUpdateAccelerator {
         if (
             Regex("""\b(?:401|403|404|410|451)\b""").containsMatchIn(msg) ||
             "not found" in msg ||
-            "url серии изменился" in msg ||
-            "старого api" in msg ||
+            // KMK -->
+            SourceFailureSignal.indicatesObsoleteUrl(msg) ||
+            // KMK <--
             "авториз" in msg ||
             "login" in msg ||
             "webview" in msg

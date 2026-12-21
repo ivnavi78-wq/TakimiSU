@@ -116,6 +116,9 @@ class SourceFailureSignalTest {
     fun `explicit extension URL failures have a stable diagnostic code`() {
         val error = IllegalStateException("extension", Exception("Серия сохранена со старого API/URL"))
         assertEquals("url_changed", SourceFailureSignal.failureKind(error))
+        assertEquals("url_changed", SourceFailureSignal.failureKind(Exception("Old API/URL")))
+        assertEquals("legacy_api", SourceFailureSignal.journalReason("Old API/URL"))
+        assertEquals("http_404_login_hint", SourceFailureSignal.journalReason("HTTP 404, login required. Old API/URL"))
         assertEquals("other", SourceFailureSignal.failureKind(Exception("Failed to parse item 404")))
         assertEquals("other", SourceFailureSignal.failureKind(Exception("https://example.invalid/manga-not-found")))
         assertEquals("timeout", SourceFailureSignal.failureKind(IllegalStateException("Title not found", java.net.SocketTimeoutException())))
