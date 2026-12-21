@@ -11,12 +11,12 @@ class RemoveHistory(
     }
 
     // KMK -->
-    suspend fun await(historyIds: List<Long>) {
-        repository.resetHistory(historyIds)
-    }
+    suspend fun await(historyIds: List<Long>): Boolean = repository.resetHistory(historyIds)
 
-    suspend fun awaitManga(mangaIds: List<Long>) {
-        repository.resetHistoryByMangaIds(mangaIds)
-    }
+    suspend fun awaitManga(mangaIds: List<Long>): Boolean = repository.resetHistoryByMangaIds(mangaIds)
+
+    // A duplicate being moved to its surviving owner is not a request to suppress syncing.
+    suspend fun removeDuplicates(historyIds: List<Long>): Boolean =
+        repository.resetHistory(historyIds, userInitiated = false)
     // KMK <--
 }

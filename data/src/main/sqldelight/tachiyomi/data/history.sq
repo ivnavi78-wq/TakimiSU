@@ -12,6 +12,27 @@ CREATE TABLE history(
 CREATE INDEX history_history_chapter_id_index ON history(chapter_id);
 CREATE INDEX idx_history_last_read ON history(last_read) WHERE last_read > 0;
 
+-- KMK -->
+-- Device-local cutoffs only. Never export them as reading events or deletions.
+-- Older last_read=0 rows have no reliable reset time, so do not invent one.
+CREATE TABLE local_history_global_reset(
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    reset_at_millis INTEGER NOT NULL CHECK(reset_at_millis > 0)
+);
+
+CREATE TABLE local_history_manga_reset(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    reset_at_millis INTEGER NOT NULL CHECK(reset_at_millis > 0),
+    FOREIGN KEY(manga_id) REFERENCES mangas (_id) ON DELETE CASCADE
+);
+
+CREATE TABLE local_history_chapter_reset(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    reset_at_millis INTEGER NOT NULL CHECK(reset_at_millis > 0),
+    FOREIGN KEY(chapter_id) REFERENCES chapters (_id) ON DELETE CASCADE
+);
+-- KMK <--
+
 getHistoryByMangaId:
 SELECT
 H._id,
@@ -65,6 +86,56 @@ ON H.chapter_id = C._id
 WHERE C.manga_id = :mangaId AND C.url = :chapterUrl AND C._id = H.chapter_id;
 
 -- KMK -->
+markHistoryResetByIds:
+INSERT INTO local_history_chapter_reset(chapter_id, reset_at_millis)
+SELECT chapter_id, :resetAtMillis FROM history WHERE _id IN :historyIds
+ON CONFLICT(chapter_id) DO UPDATE SET reset_at_millis = :resetAtMillis
+WHERE reset_at_millis < :resetAtMillis;
+
+markHistoryResetByMangaIds:
+INSERT INTO local_history_manga_reset(manga_id, reset_at_millis)
+SELECT _id, :resetAtMillis FROM mangas WHERE _id IN :mangaIds
+ON CONFLICT(manga_id) DO UPDATE SET reset_at_millis = :resetAtMillis
+WHERE reset_at_millis < :resetAtMillis;
+
+markGlobalHistoryReset:
+INSERT INTO local_history_global_reset(singleton, reset_at_millis)
+VALUES(1, :resetAtMillis)
+ON CONFLICT(singleton) DO UPDATE SET reset_at_millis = :resetAtMillis
+WHERE reset_at_millis < :resetAtMillis;
+
+pruneChapterHistoryResets:
+DELETE FROM local_history_chapter_reset WHERE reset_at_millis <= :resetAtMillis;
+
+pruneMangaHistoryResets:
+DELETE FROM local_history_manga_reset WHERE reset_at_millis <= :resetAtMillis;
+
+getGlobalHistoryResetAt:
+SELECT coalesce(max(reset_at_millis), 0) FROM local_history_global_reset;
+
+getMangaHistoryResetAt:
+SELECT manga_id, reset_at_millis FROM local_history_manga_reset WHERE manga_id IN :mangaIds;
+
+-- The reset table is usually empty. Visit it first instead of scanning the library.
+getChapterHistoryResetAt:
+SELECT C.manga_id, C._id AS chapter_id, C.url, R.reset_at_millis
+FROM local_history_chapter_reset R CROSS JOIN chapters C
+WHERE C._id = R.chapter_id AND C.manga_id IN :mangaIds;
+
+-- Resolve all three scopes for a bounded batch, even for a newly imported chapter.
+getHistoryResetAtByChapterIds:
+SELECT C._id AS chapter_id,
+    coalesce(max(coalesce(G.reset_at_millis, 0), coalesce(M.reset_at_millis, 0),
+                 coalesce(H.reset_at_millis, 0)), 0) AS reset_at_millis
+FROM chapters C
+LEFT JOIN local_history_global_reset G ON G.singleton = 1
+LEFT JOIN local_history_manga_reset M ON M.manga_id = C.manga_id
+LEFT JOIN local_history_chapter_reset H ON H.chapter_id = C._id
+WHERE C._id IN :chapterIds;
+
+moveResetForChapterRelink:
+UPDATE local_history_chapter_reset SET chapter_id = :newChapterId WHERE chapter_id = :oldChapterId;
+
 resetHistoryByIds:
 -- KMK <--
 UPDATE history
@@ -177,7 +248,13 @@ ORDER BY C.manga_id, S.session_id;
 -- Preserve the exact history value (including null/reset), then move unique
 -- session rows while both foreign-key parents exist. Caller owns transaction.
 getHistoryChapterIdsForRefresh:
-SELECT chapter_id FROM history WHERE chapter_id IN :chapterIds;
+-- KMK -->
+SELECT C._id AS chapter_id FROM chapters C
+WHERE C._id IN :chapterIds AND (
+    EXISTS (SELECT 1 FROM history H WHERE H.chapter_id = C._id)
+    OR EXISTS (SELECT 1 FROM local_history_chapter_reset R WHERE R.chapter_id = C._id)
+);
+-- KMK <--
 
 copyHistoryForChapterRelink:
 INSERT INTO history(chapter_id, last_read, time_read)

@@ -128,7 +128,7 @@ class EHentaiUpdateHelper(context: Context) {
 
             // Delete the duplicate history first
             // KMK -->
-            removeHistory.await(deleteHistory)
+            check(removeHistory.removeDuplicates(deleteHistory))
             // KMK <--
 
             // Insert new history

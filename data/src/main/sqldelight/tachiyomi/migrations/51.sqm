@@ -1,0 +1,20 @@
+-- KMK -->
+-- Device-local cutoffs only. Never export them as reading events or deletions.
+-- Older last_read=0 rows have no reliable reset time, so do not invent one.
+CREATE TABLE local_history_global_reset(
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    reset_at_millis INTEGER NOT NULL CHECK(reset_at_millis > 0)
+);
+
+CREATE TABLE local_history_manga_reset(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    reset_at_millis INTEGER NOT NULL CHECK(reset_at_millis > 0),
+    FOREIGN KEY(manga_id) REFERENCES mangas (_id) ON DELETE CASCADE
+);
+
+CREATE TABLE local_history_chapter_reset(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    reset_at_millis INTEGER NOT NULL CHECK(reset_at_millis > 0),
+    FOREIGN KEY(chapter_id) REFERENCES chapters (_id) ON DELETE CASCADE
+);
+-- KMK <--

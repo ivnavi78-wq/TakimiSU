@@ -476,6 +476,119 @@ class RestoreSqlTest(unittest.TestCase):
         migration = ROOT / "data/src/main/sqldelight/tachiyomi/migrations/49.sqm"
         self.db.executescript(migration.read_text(encoding="utf-8"))
 
+    # KMK -->
+    def reset_query(self, name, **values):
+        sql = query("history", name)
+        for key in ("historyIds", "chapterIds", "mangaIds"):
+            if key in values:
+                ids = values.pop(key)
+                sql = sql.replace(":" + key, "(" + ",".join(str(int(i)) for i in ids) + ")")
+        return self.db.execute(sql, values)
+
+    def cutoffs(self, *ids):
+        return dict(self.reset_query("getHistoryResetAtByChapterIds", chapterIds=ids))
+
+    def global_clear(self, at):
+        for name in ("markGlobalHistoryReset", "pruneChapterHistoryResets", "pruneMangaHistoryResets"):
+            self.reset_query(name, resetAtMillis=at)
+        self.reset_query("removeAllHistory")
+
+    def test_reset_migration_preserves_legacy_rows_and_matches_new_schema(self):
+        migration = (ROOT / "data/src/main/sqldelight/tachiyomi/migrations/51.sqm").read_text(encoding="utf-8")
+        self.assertIn(migration, (SQL / "history.sq").read_text(encoding="utf-8"))
+        self.db.executescript(schema("history", "getHistoryByMangaId").replace(migration, ""))
+        self.db.executescript((ROOT / "data/src/main/sqldelight/tachiyomi/migrations/49.sqm").read_text())
+        self.db.execute("INSERT INTO history VALUES(11,1,0,30),(12,2,200,40)")
+        self.db.execute("INSERT INTO reading_sessions VALUES(1,2,'old',200,40)")
+        self.db.executescript(migration)
+        self.assertEqual(self.cutoffs(1, 2), {1: 0, 2: 0})
+        self.assertEqual(self.db.execute("SELECT * FROM history ORDER BY _id").fetchall(), [(11, 1, 0, 30), (12, 2, 200, 40)])
+        self.assertEqual(self.reset_query("getAllReadingSessions").fetchall(), [(2, "old", 200, 40)])
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_local_reset_scopes_cover_late_arrivals_and_do_not_export_or_move_backwards(self):
+        self.init_history()
+        self.db.execute("INSERT INTO history VALUES(11,1,100,20),(12,2,200,40)")
+        self.db.execute("INSERT INTO reading_sessions VALUES(1,1,'a',100,20),(2,2,'b',200,40)")
+        self.reset_query("markHistoryResetByIds", historyIds=[11, 11, 999], resetAtMillis=400)
+        self.reset_query("resetHistoryByIds", historyIds=[11])
+        self.reset_query("markHistoryResetByIds", historyIds=[11], resetAtMillis=200)
+        self.assertEqual(self.reset_query("getGlobalHistoryResetAt").fetchone(), (0,))
+        self.assertEqual(self.cutoffs(1, 2), {1: 400, 2: 0})
+        self.assertEqual(self.reset_query("getChapterHistoryResetAt", mangaIds=[1, 2]).fetchall(),
+                         [(1, 1, "/chapter", 400)])
+        self.assertEqual(self.reset_query("getSyncHistoryByMangaIds", mangaIds=[1, 2]).fetchall(),
+                         [(1, 1, "/chapter", 0, 20), (2, 2, "/chapter", 200, 40)])
+        self.assertEqual(self.reset_query("getAllReadingSessions").fetchall(), [(2, "b", 200, 40)])
+        self.reset_query("markHistoryResetByMangaIds", mangaIds=[1, 999], resetAtMillis=500)
+        self.reset_query("resetHistoryByMangaIds", mangaIds=[1])
+        self.reset_query("markHistoryResetByMangaIds", mangaIds=[1], resetAtMillis=300)
+        self.assertEqual(self.reset_query("getMangaHistoryResetAt", mangaIds=[1, 2]).fetchall(), [(1, 500)])
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload)
+                        VALUES(3,1,'/late','new',0,0,0,1,1,0,0)""")
+        self.assertEqual(self.cutoffs(1, 2, 3), {1: 500, 2: 0, 3: 500})
+        self.global_clear(450)
+        self.assertEqual(self.cutoffs(1, 2, 3), {1: 500, 2: 450, 3: 500})
+        self.global_clear(600)
+        self.global_clear(550)
+        self.assertEqual(self.reset_query("getMangaHistoryResetAt", mangaIds=[1, 2]).fetchall(), [])
+        self.assertEqual(self.reset_query("getChapterHistoryResetAt", mangaIds=[1, 2]).fetchall(), [])
+        self.assertEqual(self.reset_query("getSyncHistoryByMangaIds", mangaIds=[1, 2]).fetchall(), [])
+        self.assertEqual(self.reset_query("getAllReadingSessions").fetchall(), [])
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload)
+                        VALUES(4,2,'/after','new',0,0,0,1,1,0,0)""")
+        self.reset_query("markHistoryResetByMangaIds", mangaIds=[1], resetAtMillis=700)
+        self.assertEqual(self.cutoffs(1, 2, 3, 4), {1: 700, 2: 600, 3: 700, 4: 600})
+        self.reset_query("restoreHistorySnapshot", chapterId=4, readAt=100, durationMillis=10)
+        self.reset_query("upsert", chapterId=4, readAt=800, time_read=7)
+        self.assertEqual(self.cutoffs(4), {4: 600})
+        self.assertEqual(self.db.execute("SELECT last_read,time_read FROM history").fetchall(), [(800, 17)])
+
+    def test_reset_rollback_restores_previous_cutoffs_and_sessions(self):
+        self.init_history()
+        self.db.execute("INSERT INTO history VALUES(11,1,100,20)")
+        self.db.execute("INSERT INTO reading_sessions VALUES(1,1,'a',100,20)")
+        self.reset_query("markHistoryResetByMangaIds", mangaIds=[1], resetAtMillis=50)
+        self.db.commit()
+        with self.assertRaises(sqlite3.IntegrityError), self.db:
+            self.reset_query("markHistoryResetByIds", historyIds=[11], resetAtMillis=300)
+            self.reset_query("resetHistoryByIds", historyIds=[11])
+            self.assertEqual(self.cutoffs(1), {1: 300})
+            self.assertEqual(self.reset_query("getAllReadingSessions").fetchall(), [])
+            self.reset_query("markGlobalHistoryReset", resetAtMillis=-1)
+        self.assertEqual(self.cutoffs(1), {1: 50})
+        self.db.execute("""CREATE TRIGGER stop_clear BEFORE DELETE ON history
+                         BEGIN SELECT RAISE(ABORT, 'clear refused'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "clear refused"), self.db:
+            self.global_clear(500)
+        self.assertEqual(self.cutoffs(1, 2), {1: 50, 2: 0})
+        self.assertEqual(self.reset_query("getAllReadingSessions").fetchall(), [(1, "a", 100, 20)])
+
+    def test_reset_follows_relink_after_history_pruning_but_never_reused_ids(self):
+        self.init_history()
+        self.db.execute("INSERT INTO history VALUES(11,1,100,20)")
+        self.reset_query("markHistoryResetByIds", historyIds=[11], resetAtMillis=300)
+        self.reset_query("resetHistoryByIds", historyIds=[11])
+        self.reset_query("removeResettedHistory")
+        self.assertEqual(self.reset_query("getHistoryChapterIdsForRefresh", chapterIds=[1, 2]).fetchall(), [(1,)])
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload)
+                        VALUES(3,1,'/replacement','new',0,0,0,1,1,0,0)""")
+        self.reset_query("moveResetForChapterRelink", oldChapterId=1, newChapterId=3)
+        self.db.execute("DELETE FROM chapters WHERE _id=1")
+        self.assertEqual(self.cutoffs(2, 3), {2: 0, 3: 300})
+        self.reset_query("markHistoryResetByMangaIds", mangaIds=[1], resetAtMillis=400)
+        self.db.execute("DELETE FROM mangas WHERE _id=1")
+        self.assertEqual(self.reset_query("getMangaHistoryResetAt", mangaIds=[1]).fetchall(), [])
+        self.db.execute("""INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,
+                        chapter_number,source_order,date_fetch,date_upload)
+                        VALUES(3,2,'/unrelated','new',0,0,0,1,1,0,0)""")
+        self.assertEqual(self.cutoffs(3), {3: 0})
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+    # KMK <--
+
     def test_batch_backup_chapters_and_owners_match_unfiltered_reads(self):
         self.db.executescript(schema("excluded_scanlators", "insert"))
         self.db.execute("UPDATE chapters SET scanlator='fixture', bookmark=1 WHERE _id=1")

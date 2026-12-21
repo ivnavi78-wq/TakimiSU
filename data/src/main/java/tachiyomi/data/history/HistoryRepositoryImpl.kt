@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -60,44 +61,44 @@ class HistoryRepositoryImpl(
     }
 
     // KMK -->
-    override suspend fun resetHistory(historyIds: List<Long>) {
-        try {
-            if (historyIds.isEmpty()) return
-            handler.await(inTransaction = true) {
-                historyIds.distinct().chunked(500).forEach { ids ->
-                    currentCoroutineContext().ensureActive()
-                    historyQueries.resetHistoryByIds(ids)
+    override suspend fun resetHistory(historyIds: List<Long>, userInitiated: Boolean): Boolean {
+        if (historyIds.isEmpty()) return true
+        return clearHistory {
+            val resetAt = System.currentTimeMillis()
+            historyIds.distinct().chunked(500).forEach { ids ->
+                currentCoroutineContext().ensureActive()
+                if (userInitiated) {
+                    historyQueries.markHistoryResetByIds(resetAtMillis = resetAt, historyIds = ids)
                 }
+                historyQueries.resetHistoryByIds(ids)
             }
-            // KMK <--
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            logcat(LogPriority.ERROR) { "History database operation failed" }
         }
     }
 
-    // KMK -->
-    override suspend fun resetHistoryByMangaIds(mangaIds: List<Long>) {
-        try {
-            if (mangaIds.isEmpty()) return
-            handler.await(inTransaction = true) {
-                mangaIds.distinct().chunked(500).forEach { ids ->
-                    currentCoroutineContext().ensureActive()
-                    historyQueries.resetHistoryByMangaIds(ids)
-                }
+    override suspend fun resetHistoryByMangaIds(mangaIds: List<Long>): Boolean {
+        if (mangaIds.isEmpty()) return true
+        return clearHistory {
+            val resetAt = System.currentTimeMillis()
+            mangaIds.distinct().chunked(500).forEach { ids ->
+                currentCoroutineContext().ensureActive()
+                historyQueries.markHistoryResetByMangaIds(resetAtMillis = resetAt, mangaIds = ids)
+                historyQueries.resetHistoryByMangaIds(ids)
             }
-            // KMK <--
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            logcat(LogPriority.ERROR) { "History database operation failed" }
         }
     }
 
-    override suspend fun deleteAllHistory(): Boolean {
+    override suspend fun deleteAllHistory(): Boolean = clearHistory {
+        // Includes titles first seen after this clear. Keep stronger cutoffs if the clock moved back.
+        val resetAt = System.currentTimeMillis()
+        historyQueries.markGlobalHistoryReset(resetAt)
+        historyQueries.pruneChapterHistoryResets(resetAt)
+        historyQueries.pruneMangaHistoryResets(resetAt)
+        historyQueries.removeAllHistory()
+    }
+
+    private suspend fun clearHistory(block: suspend Database.() -> Unit): Boolean {
         return try {
-            handler.await { historyQueries.removeAllHistory() }
+            handler.await(inTransaction = true, block = block)
             true
         } catch (e: CancellationException) {
             throw e
@@ -106,6 +107,7 @@ class HistoryRepositoryImpl(
             false
         }
     }
+    // KMK <--
 
     override suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>) {
         if (historyUpdates.isEmpty()) return

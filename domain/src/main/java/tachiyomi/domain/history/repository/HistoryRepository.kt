@@ -23,9 +23,10 @@ interface HistoryRepository {
     suspend fun getHistoryByMangaId(mangaId: Long): List<History>
 
     // KMK -->
-    suspend fun resetHistory(historyIds: List<Long>)
+    /** Internal duplicate consolidation must not suppress subsequent sync history. */
+    suspend fun resetHistory(historyIds: List<Long>, userInitiated: Boolean = true): Boolean
 
-    suspend fun resetHistoryByMangaIds(mangaIds: List<Long>)
+    suspend fun resetHistoryByMangaIds(mangaIds: List<Long>): Boolean
     // KMK <--
 
     suspend fun deleteAllHistory(): Boolean

@@ -169,6 +169,7 @@ class ChapterRepositoryImpl(
                 caller.ensureActive()
                 historyQueries.copyHistoryForChapterRelink(newChapterId = newId, oldChapterId = oldId)
                 historyQueries.moveSessionsForChapterRelink(newChapterId = newId, oldChapterId = oldId)
+                historyQueries.moveResetForChapterRelink(newChapterId = newId, oldChapterId = oldId)
                 relinkedIds += oldId
             }
         }
