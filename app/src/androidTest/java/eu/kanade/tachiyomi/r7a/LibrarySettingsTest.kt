@@ -8,14 +8,21 @@ import androidx.paging.PagingSource
 import androidx.test.platform.app.InstrumentationRegistry
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.Navigator
+import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.SettingsSearchScreen
+import eu.kanade.presentation.more.settings.screen.SettingsSearchTarget
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiBackupScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiDiagnosticsScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiLibraryScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiNetworkScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiRadarScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTakimiReaderScreen
+import eu.kanade.presentation.more.settings.screen.TakimiSetting
+import eu.kanade.presentation.more.settings.screen.TakimiSettingsGroup
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
+import eu.kanade.presentation.more.settings.screen.takimiSearchResults
+import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
+import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
@@ -30,6 +37,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreenModel
+import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
@@ -365,6 +373,94 @@ class LibrarySettingsTest {
         }
     }
 
+    // KMK -->
+    private fun checkDownloadControls(navigator: Navigator, store: PreferenceStore) {
+        fun open(setting: TakimiSetting) {
+            visible("Диагностика включена")
+            instrumentation.runOnMainSync {
+                val screen = SettingsTakimiNetworkScreen
+                SearchableSettings.pendingSearchTarget = SettingsSearchTarget(screen.key, setting.title, setting.group)
+                navigator.push(screen)
+            }
+            visible("Сеть и автоочистка")
+        }
+        val saved = store.getBoolean(SmartAheadDownloadPlanner.CLEANUP_READ_PREF_KEY, true)
+        val days = store.getInt(TakimiDownloadCleaner.CLEANUP_DAYS_PREF_KEY, 0)
+        val keep = store.getInt(TakimiDownloadCleaner.KEEP_LAST_PREF_KEY, 2)
+        val original = listOf(saved, days, keep).filter { it.isSet() }
+        val originalFlag = saved.get()
+        val originalDays = days.get()
+        val originalKeep = keep.get()
+        try {
+            saved.set(true)
+            open(TakimiSetting.DOWNLOAD_DELETE_READ_AUTO)
+            val paused = visible(context.stringResource(KMR.strings.takimi_smart_cleanup_paused))
+            check(!paused.isClickable && !paused.isCheckable)
+            check(saved.isSet() && saved.get())
+            instrumentation.runOnMainSync { navigator.pop() }
+
+            days.set(0)
+            keep.set(5)
+            open(TakimiSetting.CLEANUP_RUN_NOW)
+            tap(TakimiSetting.CLEANUP_RUN_NOW.title)
+            visible(context.stringResource(KMR.strings.takimi_cleanup_confirm_details, 7, 5))
+            tap(context.stringResource(MR.strings.action_cancel))
+            visible(TakimiSetting.CLEANUP_RUN_NOW.title)
+            check(days.get() == 0 && keep.get() == 5 && saved.get())
+            instrumentation.runOnMainSync { navigator.pop() }
+        } finally {
+            if (saved in original) saved.set(originalFlag) else saved.delete()
+            if (days in original) days.set(originalDays) else days.delete()
+            if (keep in original) keep.set(originalKeep) else keep.delete()
+            instrumentation.runOnMainSync { SearchableSettings.pendingSearchTarget = null }
+        }
+    }
+    // KMK <--
+
+    // KMK -->
+    private fun checkTakimiIndex() {
+        for (ltr in listOf(true, false)) {
+            val rows = takimiSearchResults(ltr).toList()
+            check(rows.map { it.stableKey }.distinct().size == rows.size)
+            val groups = rows.filter { it.isHeader }.associateBy { it.title }
+            check(groups.keys == TakimiSetting.entries.map { it.group }.toSet())
+            for (setting in TakimiSetting.entries) {
+                val row = rows.single { !it.isHeader && it.title == setting.title }
+                if (setting == TakimiSetting.NETWORK_RELEASE_CALENDAR) {
+                    check(row.route === TakimiReleaseCalendarScreen && row.highlightKey == null)
+                } else {
+                    check(row.route === groups.getValue(setting.group).route)
+                    check(row.highlightKey == setting.title && row.highlightGroup == setting.group)
+                }
+            }
+        }
+    }
+
+    private fun enterSettingsQuery(query: String) {
+        val automation = instrumentation.uiAutomation
+        val until = SystemClock.elapsedRealtime() + 15_000
+        var entered = false
+        while (!entered && SystemClock.elapsedRealtime() < until) {
+            val nodes = ArrayDeque<AccessibilityNodeInfo>()
+            automation.rootInActiveWindow?.let(nodes::addLast)
+            while (nodes.isNotEmpty()) {
+                val node = nodes.removeFirst()
+                if (node.isEditable && node.isVisibleToUser) {
+                    val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query) }
+                    entered = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    break
+                }
+                repeat(node.childCount) { i -> node.getChild(i)?.let(nodes::addLast) }
+            }
+            if (!entered) {
+                automation.clearCache()
+                SystemClock.sleep(150)
+            }
+        }
+        check(entered)
+    }
+    // KMK <--
+
     @Test
     fun diagnosticsAndConcurrency() {
         check(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk"))
@@ -392,32 +488,27 @@ class LibrarySettingsTest {
             // KMK --> Exercise accessible settings search from the diagnostics page in both font configurations.
             visible("Включить диагностику")
             instrumentation.runOnMainSync { navigator.push(SettingsSearchScreen()) }
-            val query = "старые привязки"
-            val automation = instrumentation.uiAutomation
-            val until = SystemClock.elapsedRealtime() + 15_000
-            var entered = false
-            while (!entered && SystemClock.elapsedRealtime() < until) {
-                val nodes = ArrayDeque<AccessibilityNodeInfo>()
-                automation.rootInActiveWindow?.let(nodes::addLast)
-                while (nodes.isNotEmpty()) {
-                    val node = nodes.removeFirst()
-                    if (node.isEditable && node.isVisibleToUser) {
-                        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query) }
-                        entered = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                        break
-                    }
-                    repeat(node.childCount) { i -> node.getChild(i)?.let(nodes::addLast) }
-                }
-                if (!entered) {
-                    automation.clearCache()
-                    SystemClock.sleep(150)
-                }
-            }
-            check(entered)
+            enterSettingsQuery("старые привязки")
             val label = context.stringResource(KMR.strings.takimi_freeze_review)
             check(FixtureUi.clickable(label).isEnabled)
             tap(context.stringResource(KMR.strings.takimi_settings_clear_query))
             visible(context.stringResource(MR.strings.action_search_settings))
+            checkTakimiIndex()
+            enterSettingsQuery("включить диагностику")
+            check(FixtureUi.clickable(context.stringResource(KMR.strings.takimi_diagnostics_enable)).isEnabled)
+            enterSettingsQuery("бейдж закрепления")
+            tap(TakimiSetting.BADGE_PIN.title)
+            visible("Библиотека, правила и аудит")
+            val pin = FixtureUi.clickable(TakimiSetting.BADGE_PIN.title)
+            check(pin.isEnabled && pin.isCheckable)
+            instrumentation.runOnMainSync { navigator.pop() }
+            visible(TakimiSetting.BADGE_PIN.title)
+            enterSettingsQuery("автоскролл индикаторы")
+            tap(TakimiSettingsGroup.READER_SCROLL)
+            visible("Читалка, 144 Гц и сканы")
+            check(visible(TakimiSettingsGroup.READER_SCROLL).isHeading)
+            instrumentation.runOnMainSync { navigator.pop() }
+            visible(context.stringResource(KMR.strings.takimi_settings_clear_query))
             instrumentation.runOnMainSync { navigator.pop() }
             visible("Диагностика выключена")
             // KMK <--
@@ -426,6 +517,12 @@ class LibrarySettingsTest {
             // KMK -->
             val consent = LibraryUpdateSummary.consentPreference(store).get()
             assertTrue(consent.isNotEmpty())
+            instrumentation.runOnMainSync { navigator.push(SettingsSearchScreen()) }
+            enterSettingsQuery("снимок памяти")
+            check(FixtureUi.clickable(context.stringResource(KMR.strings.takimi_diagnostics_performance)).isEnabled)
+            instrumentation.runOnMainSync { navigator.pop() }
+            visible("Диагностика включена")
+            assertEquals(consent, LibraryUpdateSummary.consentPreference(store).get())
             searches.forEach { metric -> TakimiTimings.finish(checkNotNull(TakimiTimings.begin(metric))) }
             val conflict = checkNotNull(TakimiTimings.begin(TakimiTimings.Metric.MIGRATION_MOVE))
             val counts = mapOf("missing_number" to 2, "volume_mismatch" to 3)
@@ -461,6 +558,10 @@ class LibrarySettingsTest {
                 visible(label)
                 instrumentation.runOnMainSync { navigator.pop() }
             }
+            // KMK -->
+            checkDownloadControls(navigator, store)
+            visible("Диагностика включена")
+            // KMK <--
             tap("Выключить и очистить")
             visible("Диагностика выключена")
             assertTrue(LibraryUpdateSummary.consentPreference(store).get().isEmpty())

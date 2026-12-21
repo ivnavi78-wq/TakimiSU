@@ -40,6 +40,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -128,6 +129,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.IOException
+import tachiyomi.core.common.i18n.stringResource as contextString
 import tachiyomi.presentation.core.util.collectAsState as collectPrefAsState
 
 object TakimiBootstrap {
@@ -1455,6 +1457,44 @@ object SettingsTakimiNetworkScreen : Screen() {
         val retryPref = remember { prefStore.getInt(TakimiReaderSession.AUTO_RETRY_COUNT_PREF_KEY, 2) }
         val daysPref = remember { prefStore.getInt(TakimiDownloadCleaner.CLEANUP_DAYS_PREF_KEY, 0) }
         val keepLastPref = remember { prefStore.getInt(TakimiDownloadCleaner.KEEP_LAST_PREF_KEY, 2) }
+        // KMK -->
+        var pendingCleanup by remember { mutableStateOf<TakimiDownloadCleaner.ManualCleanup?>(null) }
+        var cleaning by remember { mutableStateOf(false) }
+        fun confirmCleanup(request: TakimiDownloadCleaner.ManualCleanup) {
+            if (pendingCleanup != request || cleaning) return
+            pendingCleanup = null
+            cleaning = true
+            scope.launch {
+                try {
+                    val result = TakimiDownloadCleaner.cleanOldReadDownloads(request)
+                    context.toast(
+                        context.contextString(KMR.strings.takimi_cleanup_result, result.deletedChapters, result.affectedMangas),
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    context.toast(KMR.strings.takimi_cleanup_failed)
+                } finally {
+                    cleaning = false
+                }
+            }
+        }
+        pendingCleanup?.let { request ->
+            AlertDialog(
+                onDismissRequest = { pendingCleanup = null },
+                title = { Text(stringResource(KMR.strings.takimi_cleanup_confirm_title)) },
+                text = {
+                    Text(stringResource(KMR.strings.takimi_cleanup_confirm_details, request.days, request.keepLast))
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingCleanup = null }) { Text(stringResource(MR.strings.action_cancel)) }
+                },
+                confirmButton = {
+                    TextButton(onClick = { confirmCleanup(request) }) { Text(stringResource(MR.strings.action_delete)) }
+                },
+            )
+        }
+        // KMK <--
 
         TakimiPrefScaffold(
             title = "Сеть и автоочистка",
@@ -1570,20 +1610,29 @@ object SettingsTakimiNetworkScreen : Screen() {
                             preference = prefStore.getBoolean(SmartAheadDownloadPlanner.WIFI_ONLY_PREF_KEY, true),
                             title = TakimiSetting.DOWNLOAD_WIFI_ONLY.title,
                         ),
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = prefStore.getBoolean(SmartAheadDownloadPlanner.CLEANUP_READ_PREF_KEY, true),
+                        // KMK --> Disabled preference rows are hidden. Keep this status searchable without binding the legacy flag.
+                        Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.DOWNLOAD_DELETE_READ_AUTO.title,
+                            subtitle = stringResource(KMR.strings.takimi_smart_cleanup_paused),
+                            widget = { Switch(checked = false, onCheckedChange = null, enabled = false) },
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.DOWNLOAD_RUN_NOW.title,
-                            subtitle = "Поставить в очередь главы для недавно читавшихся тайтлов",
+                            subtitle = stringResource(KMR.strings.takimi_smart_run_once),
                             onClick = {
                                 scope.launch {
-                                    val (dl, del) = withIOContext { TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = true) }
-                                    context.toast("В очередь: $dl гл. • Удалено прочитанных: $del")
+                                    try {
+                                        val (queued, _) = TakimiV21Coordinator.runSmartAheadDownloads(context, ignoreConstraints = true)
+                                        context.toast(context.contextString(KMR.strings.takimi_smart_queued, queued))
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        context.toast(KMR.strings.takimi_smart_queue_failed)
+                                    }
                                 }
                             },
                         ),
+                        // KMK <--
                     ),
                 ),
                 Preference.PreferenceGroup(
@@ -1612,18 +1661,12 @@ object SettingsTakimiNetworkScreen : Screen() {
                         ),
                         Preference.PreferenceItem.TextPreference(
                             title = TakimiSetting.CLEANUP_RUN_NOW.title,
-                            subtitle = "Принудительно удалить устаревшие прочитанные загрузки",
-                            onClick = {
-                                scope.launch {
-                                    val res = TakimiDownloadCleaner.cleanOldReadDownloads(force = true)
-                                    val msg = if (res.deletedChapters > 0) {
-                                        "Удалено глав: ${res.deletedChapters} (манг: ${res.affectedMangas})"
-                                    } else {
-                                        "Устаревших прочитанных глав не найдено"
-                                    }
-                                    context.toast(msg)
-                                }
-                            },
+                            // KMK -->
+                            subtitle = stringResource(
+                                if (cleaning) KMR.strings.takimi_cleanup_running else KMR.strings.takimi_cleanup_scope,
+                            ),
+                            onClick = if (cleaning) null else ({ pendingCleanup = TakimiDownloadCleaner.manualCleanup(prefStore) }),
+                            // KMK <--
                         ),
                     ),
                 ),

@@ -45,4 +45,42 @@ class SettingsSearchRankingTest {
         assertEquals(TakimiSettingsGroup.READER_ENGINE, TakimiSetting.READER_CRUISE.group)
         assertEquals(0, settingsSearchRank("значок закреплённого тайтла", TakimiSetting.BADGE_PIN.title, ""))
     }
+
+    // KMK -->
+    @Test
+    fun `every static label and alias is searchable with its own group`() {
+        for (entry in TakimiSetting.entries) {
+            assertEquals(0, settingsSearchRank(entry.title, entry.title, entry.aliases))
+            assertEquals(3, settingsSearchRank(entry.group, entry.title, entry.group + " " + entry.aliases), entry.name)
+            if (entry.aliases.isNotBlank()) {
+                val rank = settingsSearchRank(entry.aliases, entry.title, entry.aliases)
+                assertEquals(true, rank != null && rank <= 3, entry.name)
+            }
+        }
+    }
+
+    @Test
+    fun `optional diagnostics cards never redirect a jump into a manual check`() {
+        for (comparison in listOf(false, true)) {
+            for (history in listOf(false, true)) {
+                val checks = 13
+                val cards = buildList {
+                    add("consent")
+                    add("EXPORT")
+                    if (comparison) add("comparison")
+                    add("UPDATE")
+                    add("METRICS")
+                    if (history) add("history")
+                    add("PROBES")
+                    add("CHECKS")
+                    repeat(checks) { add("manual") }
+                    add("CLEAR")
+                }
+                for (section in DiagnosticSection.entries) {
+                    assertEquals(section.name, cards[section.slot(comparison, history, checks)])
+                }
+            }
+        }
+    }
+    // KMK <--
 }

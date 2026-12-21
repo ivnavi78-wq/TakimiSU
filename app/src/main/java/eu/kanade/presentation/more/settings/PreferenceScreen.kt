@@ -27,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
@@ -34,7 +37,9 @@ import eu.kanade.presentation.more.settings.screen.SettingsSearchTarget
 import eu.kanade.presentation.more.settings.widget.SettingsSectionTitle
 import eu.kanade.presentation.more.settings.widget.highlightBackground
 import kotlinx.coroutines.delay
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
+import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -81,10 +86,14 @@ internal fun PreferenceScreen(
                         Column(modifier = Modifier.highlightBackground(highlight?.let { it.isHeader && it.title == preference.title } == true)) {
                             // KMK -->
                             if (preference.collapsible) {
+                                val toggle = stringResource(
+                                    if (preference.preferenceItems.isEmpty()) KMR.strings.takimi_settings_expand else KMR.strings.takimi_settings_collapse,
+                                )
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                                         .clip(MaterialTheme.shapes.medium)
-                                        .clickable { onToggleGroup(preference.title) }
+                                        .semantics { heading() }
+                                        .clickable(role = Role.Button, onClickLabel = toggle) { onToggleGroup(preference.title) }
                                         .heightIn(min = 48.dp)
                                         .padding(horizontal = 16.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,

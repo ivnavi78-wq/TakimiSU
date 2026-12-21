@@ -65,7 +65,15 @@ object SettingsDiscordScreen : SearchableSettings {
     }
 
     @Composable
-    override fun getPreferences(): List<Preference> {
+    override fun getPreferences(): List<Preference> = preferences(forSearch = false)
+
+    // KMK --> Search needs static labels and enabled flags only.
+    @Composable
+    internal fun searchPreferences(): List<Preference> = preferences(forSearch = true)
+
+    @Composable
+    private fun preferences(forSearch: Boolean): List<Preference> {
+        // KMK <--
         val navigator = LocalNavigator.currentOrThrow
         val connectionsPreferences = remember { Injekt.get<ConnectionsPreferences>() }
         val connectionsManager = remember { Injekt.get<ConnectionsManager>() }
@@ -105,7 +113,9 @@ object SettingsDiscordScreen : SearchableSettings {
         }
 
         var showCustomMessageDialog by rememberSaveable { mutableStateOf(false) }
-        var tempCustomMessage by rememberSaveable { mutableStateOf(customMessagePref.get()) }
+        // KMK -->
+        var tempCustomMessage by rememberSaveable { mutableStateOf(if (forSearch) "" else customMessagePref.get()) }
+        // KMK <--
 
         if (showCustomMessageDialog) {
             AlertDialog(
@@ -187,6 +197,7 @@ object SettingsDiscordScreen : SearchableSettings {
                 ),
             ),
             getRPCIncognitoGroup(
+                forSearch = forSearch,
                 connectionsPreferences = connectionsPreferences,
                 enabled = enableDRPC,
             ),
@@ -259,11 +270,14 @@ object SettingsDiscordScreen : SearchableSettings {
 
     @Composable
     private fun getRPCIncognitoGroup(
+        forSearch: Boolean,
         connectionsPreferences: ConnectionsPreferences,
         enabled: Boolean,
     ): Preference.PreferenceGroup {
         val getCategories = remember { Injekt.get<GetCategories>() }
-        val allCategories by getCategories.subscribe().collectAsState(initial = emptyList())
+        // KMK -->
+        val allCategories = if (forSearch) emptyList() else getCategories.subscribe().collectAsState(initial = emptyList()).value
+        // KMK <--
 
         val discordRPCIncognitoPref = connectionsPreferences.discordRPCIncognito()
         val discordRPCIncognitoCategoriesPref = connectionsPreferences.discordRPCIncognitoCategories()

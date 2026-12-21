@@ -37,6 +37,15 @@ object TakimiDownloadCleaner {
         val affectedMangas: Int,
     )
 
+    // KMK --> A manual request uses precisely the values shown in its confirmation.
+    internal data class ManualCleanup(val days: Int, val keepLast: Int)
+
+    internal fun manualCleanup(store: PreferenceStore): ManualCleanup = ManualCleanup(
+        days = store.getInt(CLEANUP_DAYS_PREF_KEY, 0).get().takeIf { it > 0 } ?: 7,
+        keepLast = store.getInt(KEEP_LAST_PREF_KEY, 2).get().coerceIn(0, 20),
+    )
+    // KMK <--
+
     fun triggerAutoCleanupIfNeeded() {
         val prefStore = Injekt.get<PreferenceStore>()
         val days = prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get()
@@ -47,7 +56,9 @@ object TakimiDownloadCleaner {
         if (!isCleaning.compareAndSet(false, true)) return
         scope.launch {
             try {
-                cleanOldReadDownloads(force = false)
+                // KMK -->
+                cleanOldReadDownloads()
+                // KMK <--
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -58,21 +69,17 @@ object TakimiDownloadCleaner {
         }
     }
 
-    suspend fun cleanOldReadDownloads(force: Boolean = false): CleanupResult = cleanupMutex.withLock {
-        cleanLocked(force)
+    // KMK -->
+    internal suspend fun cleanOldReadDownloads(confirmed: ManualCleanup? = null): CleanupResult = cleanupMutex.withLock {
+        cleanLocked(confirmed)
     }
 
-    private suspend fun cleanLocked(force: Boolean): CleanupResult = withContext(Dispatchers.IO) {
+    private suspend fun cleanLocked(confirmed: ManualCleanup?): CleanupResult = withContext(Dispatchers.IO) {
         val prefStore = Injekt.get<PreferenceStore>()
-        val configuredDays = prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get()
-        val maxDays = if (configuredDays > 0) {
-            configuredDays
-        } else if (force) {
-            7
-        } else {
-            return@withContext CleanupResult(0, 0)
-        }
-        val keepLast = prefStore.getInt(KEEP_LAST_PREF_KEY, 2).get().coerceIn(0, 20)
+        val maxDays = confirmed?.days ?: prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get()
+        if (maxDays <= 0) return@withContext CleanupResult(0, 0)
+        val keepLast = confirmed?.keepLast ?: prefStore.getInt(KEEP_LAST_PREF_KEY, 2).get().coerceIn(0, 20)
+        // KMK <--
 
         val downloadManager = Injekt.get<DownloadManager>()
         val downloadPreferences = Injekt.get<DownloadPreferences>()
@@ -94,7 +101,9 @@ object TakimiDownloadCleaner {
 
         for (libManga in libraryMangas) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if (!force && prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get() != configuredDays) break
+            // KMK -->
+            if (confirmed == null && prefStore.getInt(CLEANUP_DAYS_PREF_KEY, 0).get() != maxDays) break
+            // KMK <--
             val manga = libManga.manga
             if (manga.isLocal()) continue
             val isExcluded = excludedCategories.isNotEmpty() && (

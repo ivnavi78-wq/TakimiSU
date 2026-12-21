@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -37,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -92,6 +95,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         NETWORK("Сеть и ошибки", "Отключить сеть на одной операции, восстановить связь и проверить понятность ошибок и повтор. Не провоцировать лимиты запросов."),
         STARTUP("Запуск и фон", "Закрыть и снова открыть приложение, проверить обновление в фоне и возвращение в читалку. Время запуска и возврата измеряется автоматически. Закрытие процесса не считается временем в фоне."),
     }
+
+    // KMK --> Include only the fixed checklist labels, never observations or measured values.
+    internal val checkLabels by lazy { Check.entries.joinToString(" ") { it.label } }
+    // KMK <--
 
     private fun metricsFor(check: Check): List<Metric> = when (check) {
         Check.UPDATE -> listOf(Metric.LIBRARY_UPDATE_MANUAL, Metric.LIBRARY_UPDATE_AUTO)
@@ -581,16 +588,35 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             }
         }
 
+        // KMK --> Wait for the optional cards to settle before jumping. A result never starts a probe.
+        val listState = rememberLazyListState()
+        var jump by remember {
+            mutableStateOf(SearchableSettings.pendingSearchTarget?.takeIf { it.routeKey == key })
+        }
+        LaunchedEffect(jump, enabled, sameSession, loaded, refreshError) {
+            val target = jump ?: return@LaunchedEffect
+            if (SearchableSettings.pendingSearchTarget === target) SearchableSettings.pendingSearchTarget = null
+            if (enabled && (!sameSession || (!loaded && !refreshError))) return@LaunchedEffect
+            if (enabled) {
+                val section = DiagnosticSection.entries.firstOrNull { it.name == target.group } ?: return@LaunchedEffect
+                listState.scrollToItem(section.slot(comparisons.size == 2, history.isNotEmpty(), Check.entries.size))
+            }
+            jump = null
+        }
+        // KMK <--
         Scaffold(
             topBar = { scrollBehavior ->
                 AppBar(
-                    title = "Диагностика TakimiSU",
+                    title = stringResource(KMR.strings.takimi_diagnostics_entry),
                     navigateUp = navigator::pop,
                     scrollBehavior = scrollBehavior,
                 )
             },
         ) { padding ->
             LazyColumn(
+                // KMK -->
+                state = listState,
+                // KMK <--
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -963,7 +989,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         }
                     }
                     item {
-                        DiagnosticCard("Автоматические замеры") {
+                        DiagnosticCard(stringResource(KMR.strings.takimi_diagnostics_automatic)) {
                             Text("Пользуйся приложением как обычно. Время измеряется по завершению операций, без ручного таймера. Подготовка кадра не равна фактической отрисовке; первый декодированный кадр может быть предзагруженным.")
                             Text("Фоновый интервал — время между событиями жизненного цикла процесса, а не время запуска. Замеры очередей включают ожидания внутри задачи, но не ожидание её запуска системой.")
                             val activeMetrics = Metric.entries.filterNot { it == Metric.LIBRARY_FILTER_SEARCH }
@@ -1045,7 +1071,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         }
                     }
                     item {
-                        DiagnosticCard("Производительность") {
+                        DiagnosticCard(stringResource(KMR.strings.takimi_diagnostics_performance)) {
                             Text("Один локальный запрос библиотеки и снимок памяти. Без сети и изменения данных.")
                             Button(
                                 enabled = !busy && writingCheck == null,
@@ -1118,7 +1144,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     }
                     item {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            Text("Проверка на устройстве", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(KMR.strings.takimi_diagnostics_checks), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                             val marked = Check.entries.count { manual.observations[it.name] in setOf("pass", "fail", "skip") }
                             Text("Отмечено: $marked из ${Check.entries.size}. Отметка оценивает работу, но не заменяет автоматический замер.")
                             Text("Ниже отдельно показаны сохранённая отметка и данные, обнаруженные при последнем обновлении показаний.")
@@ -1193,7 +1219,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         }
                     }
                     item {
-                        DiagnosticCard("Очистка диагностики") {
+                        DiagnosticCard(stringResource(KMR.strings.takimi_diagnostics_clear)) {
                             OutlinedButton(
                                 enabled = !preparingReport && !savingReport && stagedExport == null && !busy && writingCheck == null,
                                 onClick = { confirmClear = true },
@@ -1373,7 +1399,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                // KMK -->
+                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                // KMK <--
                 content()
             }
         }
