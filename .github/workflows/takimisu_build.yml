@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Signed candidate checks include rapid chapter navigation without a separate loading window.
+# Check installed permissions on all five signed APKs, including merged library manifests.
 
 on:
   push:
@@ -183,6 +183,10 @@ jobs:
         run: |
           ./gradlew -q :app:dependencies --configuration devReleaseRuntimeClasspath > "$RUNNER_TEMP/optimized-runtime.txt"
           aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -1)
+          if grep -Ei 'dev\.rikka\.shizuku|rikka\.shizuku' "$RUNNER_TEMP/optimized-runtime.txt"; then
+            echo "::error::Privileged installation dependency still present"
+            exit 1
+          fi
           for apk in app/build/outputs/apk/devRelease/*.apk; do
             python3 scripts/check_telemetry_free_apk.py "$apk" "$RUNNER_TEMP/optimized-runtime.txt" "$aapt" devReleaseRuntimeClasspath
           done
@@ -212,6 +216,13 @@ jobs:
               metadata=$("$AAPT" dump badging "$file" | sed -n '1p')
               [[ "$metadata" == *"name='app.takimisu.dev'"* && "$metadata" == *"versionCode='$((82 + GITHUB_RUN_NUMBER))'"* ]]
               "$APKSIGNER" verify --print-certs "$file" | grep -F 'certificate SHA-256 digest: 6b7ed90b63e71209606b5769246c2d9cae7309241a654ec88aea71c7816dc5b9'
+              "$AAPT" dump permissions "$file" > "$RUNNER_TEMP/permissions.txt"
+              grep -Fq "name='android.permission.REQUEST_INSTALL_PACKAGES'" "$RUNNER_TEMP/permissions.txt"
+              if grep -Ei 'UPDATE_PACKAGES_WITHOUT_USER_ACTION|android.permission.INSTALL_PACKAGES|shizuku' "$RUNNER_TEMP/permissions.txt"; then
+                echo "::error::Unexpected install permission in $file"
+                exit 1
+              fi
+              echo "Confirmed user-mediated installation permissions for $variant"
               sha256sum "$file"
             done
           fi
