@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Signed phone test after Verify 116 and Android 48: Radar leads, numbered migration and webtoon reading.
+# Signed candidate verification on the same revision as the Android contracts.
 
 on:
   push:
@@ -71,6 +71,11 @@ jobs:
       - name: Report v2 audit progress
         run: python3 scripts/report_audit_progress.py
 
+      - name: Check historical coverage
+        run: |
+          python3 scripts/test_audit_history.py
+          python3 scripts/check_audit_history.py
+
       - name: Inventory test contract usages
         run: python3 scripts/inventory_test_doubles.py CustomMangaRepository SyncService SyncPreferences GoogleDriveService
 
@@ -118,6 +123,18 @@ jobs:
             build/reports/takimisu-ci/test-summary.json
           if-no-files-found: warn
 
+      - name: Check Android lint and benchmark compilation on the signed candidate revision
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[candidate-check]')
+        run: ./gradlew -I "$RUNNER_TEMP/r7a-metadata.init.gradle" :app:lintDebug :macrobenchmark:compileBenchmarkKotlin --daemon
+
+      - name: Save Android lint results
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[candidate-check]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-platform-reports
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+
       - name: Include Google Drive client configuration when supplied
         env:
           GOOGLE_CLIENT_SECRETS_JSON: ${{ secrets.GOOGLE_CLIENT_SECRETS_JSON }}
@@ -157,6 +174,8 @@ jobs:
           if-no-files-found: warn
 
       - name: Verify APK signature
+        env:
+          AUDIT_CANDIDATE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[candidate-check]') }}
         run: |
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           if [ ! -x "$APKSIGNER" ]; then
@@ -169,6 +188,18 @@ jobs:
           if [ "${#apks[@]}" -eq 0 ]; then
             echo "::error::No APK files found"
             exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$AUDIT_CANDIDATE" == true ]]; then
+            test "${#apks[@]}" -eq 5
+            AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
+            for variant in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+              file="app/build/outputs/apk/devRelease/app-$variant-devRelease.apk"
+              test -s "$file"
+              metadata=$("$AAPT" dump badging "$file" | sed -n '1p')
+              [[ "$metadata" == *"name='app.takimisu.dev'"* && "$metadata" == *"versionCode='$((82 + GITHUB_RUN_NUMBER))'"* ]]
+              "$APKSIGNER" verify --print-certs "$file" | grep -F 'certificate SHA-256 digest: 6b7ed90b63e71209606b5769246c2d9cae7309241a654ec88aea71c7816dc5b9'
+              sha256sum "$file"
+            done
           fi
           for apk in "${apks[@]}"; do
             echo "=== $(basename "$apk") ==="
@@ -223,6 +254,67 @@ jobs:
           done
           test -s release-apks/TakimiSU-dev-universal.apk
           python3 scripts/publish_verified_test_update.py "$TAG"
+
+  signed-device:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/build187-feedback' && contains(github.event.head_commit.message, '[candidate-check]')
+    needs: build
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 36
+            image: system-images;android-36;google_apis;x86_64
+            page: 4096
+          - api: 37
+            image: system-images;android-37.0;google_apis;x86_64
+            page: 4096
+          - api: 37
+            image: system-images;android-37.0;google_apis_ps16k;x86_64
+            page: 16384
+    env:
+      R7A_BASE: '202'
+      R7A_API: ${{ matrix.api }}
+      R7A_IMAGE: ${{ matrix.image }}
+      R7A_PAGE: ${{ matrix.page }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: TakimiSU-devRelease-apk
+          path: candidate
+      - name: Compare the signed build with the pinned published baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          gh release download "takimi-dev-$R7A_BASE" -p TakimiSU-dev-x86_64.apk -O "$RUNNER_TEMP/$R7A_BASE.apk"
+          echo "bbc880c5b83070a78854e0ac69f073131b1730e6b754d03d7f624696c4d7a79a  $RUNNER_TEMP/$R7A_BASE.apk" | sha256sum -c -
+          code=$((82 + GITHUB_RUN_NUMBER))
+          echo "R7A_CANDIDATE=$code" >> "$GITHUB_ENV"
+          cp candidate/app-x86_64-devRelease.apk "$RUNNER_TEMP/$code.apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          for number in "$R7A_BASE" "$code"; do
+            "$signer" verify --print-certs "$RUNNER_TEMP/$number.apk" > "evidence/signer-$number.txt"
+          done
+          diff <(grep 'certificate SHA-256 digest' "evidence/signer-$R7A_BASE.txt") <(grep 'certificate SHA-256 digest' "evidence/signer-$code.txt")
+      - name: Boot isolated emulator
+        run: bash scripts/r7a_start_emulator.sh
+      - name: Verify clean install, upgrade and system rollback capability
+        run: python3 scripts/check_signed_candidate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-api-${{ matrix.api }}-page-${{ matrix.page }}
+          path: evidence/
+          retention-days: 14
 
 # Audit checkpoint: unmarked workflow pushes validate without publishing a release.
 # Audit checkpoint retry: corrected SyncYomi header block after CI 58.
