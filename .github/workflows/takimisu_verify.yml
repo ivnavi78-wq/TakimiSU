@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify consecutive Radar chapters, first-volume labels and manual review of unconfirmed leads.
+# Verify feedback 202 fixes for library updates, search, Radar, offline reading and backup review.
 
 on:
   push:
