@@ -10,12 +10,14 @@ object MigrateUtils {
     fun updateSourceId(migrationContext: MigrationContext, newId: Long, oldId: Long) {
         val handler = migrationContext.get<DatabaseHandler>() ?: return
         runBlocking {
-            handler.await { ehQueries.migrateSource(newId, oldId) }
             // KMK -->
-            handler.await { ehQueries.migrateMergedSource(newId, oldId) }
-            // Migrate saved searches & feeds
-            handler.await { ehQueries.migrateSourceSavedSearch(newId, oldId) }
-            handler.await { ehQueries.migrateSourceFeed(newId, oldId) }
+            // Children and saved searches must never see a partially migrated source.
+            handler.await(inTransaction = true) {
+                ehQueries.migrateSource(newId, oldId)
+                ehQueries.migrateMergedSource(newId, oldId)
+                ehQueries.migrateSourceSavedSearch(newId, oldId)
+                ehQueries.migrateSourceFeed(newId, oldId)
+            }
         }
 
         // Also update pin
