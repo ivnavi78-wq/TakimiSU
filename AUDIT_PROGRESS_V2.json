@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-21",
-  "snapshot": "Проверка №208 · baadc7658, Build №126, Android №59. Прогресс по этапам 87,1%, принято 34/85 пакетов. Технические проверки и ограничения в audit/candidate-review.md. Оставшиеся действия в audit/remaining.md. Сборка опубликована в тестовом канале как takimi-dev-208. Установка через приложение на телефоне ещё не подтверждена.",
+  "snapshot": "№209 опубликована в тестовом канале takimi-dev-209. Установка на телефоне с включённой Play Защитой ожидает проверки. См. audit/installer-consent.md. Проверка №208 · baadc7658, Build №126, Android №59. Прогресс по этапам 87,1%, принято 34/85 пакетов. Технические проверки и ограничения в audit/candidate-review.md. Оставшиеся действия в audit/remaining.md.",
   "phases": [
     "audit",
     "implementation",
@@ -103,7 +103,7 @@
           {
             "task": "Clean install, upgrade and updater on Android",
             "state": "partial",
-            "evidence": "Подписанное обновление и чистая установка на Android 16 и 17. Путь через Android PackageInstaller и обновлятор из приложения требует проверки на телефоне. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "Подписанное обновление и чистая установка на Android 16 и 17. Путь через Android PackageInstaller и обновлятор из приложения требует проверки на телефоне. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md · После блокировки на телефоне выпущена №209 с подтверждением Android. Сборка e7fb815a1, Build №127, Android №60. См. audit/installer-consent.md. Повторная проверка Play Защиты на телефоне открыта."
           }
         ],
         "acceptance": [
