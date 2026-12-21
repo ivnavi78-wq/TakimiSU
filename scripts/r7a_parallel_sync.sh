@@ -23,7 +23,6 @@ trap cleanup EXIT
     grep -E '^Mem(Total|Available):' /proc/meminfo
     df -h "$ANDROID_AVD_HOME"
 } | tee evidence/resources.txt
-sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 "$sdk/sdkmanager" --install emulator "$image"
 df -h "$ANDROID_AVD_HOME" | tee -a evidence/resources.txt
 adb start-server
@@ -51,6 +50,10 @@ boot() {
     # The fixture exercises the database and HTTP client. A small framebuffer keeps software rendering cheap.
     printf '%s\n' 'disk.dataPartition.size=3G' 'hw.lcd.width=720' 'hw.lcd.height=1280' 'hw.lcd.density=320' >> "$config"
     "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx "$name"
+    # Each AVD opens KVM independently. The runner may have recreated the device since the first boot.
+    sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+    test -r /dev/kvm && test -w /dev/kvm || exit 1
+    "$ANDROID_HOME/emulator/emulator" -accel-check | tee -a evidence/resources.txt
     "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -memory 2048 -cores 2 -partition-size 3072 \
         -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on > "evidence/$name-boot.txt" 2>&1 &
     pid=$!
