@@ -450,6 +450,18 @@
     <string name="takimi_download_network_speed">Сеть и скорость</string>
     <string name="takimi_download_file_format">Формат файлов</string>
     <string name="takimi_download_cache">Кэш</string>
+    <!-- KMK: distinguish smart downloads from age-based cleanup -->
+    <string name="takimi_smart_cleanup_paused">Автоудаление приостановлено. После ручной замены файла приложение может принять его за автозагрузку.</string>
+    <string name="takimi_smart_run_once">Разовый запуск без проверки Wi-Fi и заряда для умной докачки. Общие ограничения загрузок сохранятся.</string>
+    <string name="takimi_smart_queued">Новых глав в очереди — %1$d.</string>
+    <string name="takimi_smart_queue_failed">Не удалось завершить докачку. Проверь очередь загрузок.</string>
+    <string name="takimi_cleanup_scope">Разовая очистка по дате чтения затронет и главы, скачанные вручную. Перед удалением появится подтверждение.</string>
+    <string name="takimi_cleanup_confirm_title">Удалить старые загрузки?</string>
+    <string name="takimi_cleanup_confirm_details">Очистка затронет главы, прочитанные не менее %1$d дн. назад, включая скачанные вручную. Количество последних прочитанных глав, защищённых от очистки в каждом тайтле, — %2$d.</string>
+    <string name="takimi_cleanup_running">Идёт очистка…</string>
+    <string name="takimi_cleanup_result">Удалено глав — %1$d. Затронуто тайтлов — %2$d.</string>
+    <string name="takimi_cleanup_failed">Очистка прервана. Часть файлов могла быть удалена.</string>
+    <!-- KMK end -->
 
     <!-- KMK: library update progress, recovery and diagnostics -->
     <string name="takimi_source_adaptive">Адаптивно · 2–3 потока</string>
@@ -641,6 +653,15 @@
     <!-- KMK -->
     <!-- KMK -->
     <string name="takimi_diagnostics_group">Диагностика и помощь</string>
+    <!-- KMK: accessible settings search and diagnostics -->
+    <string name="takimi_settings_native_backup">Резервная копия библиотеки .tachibk</string>
+    <string name="takimi_settings_expand">Развернуть раздел</string>
+    <string name="takimi_settings_collapse">Свернуть раздел</string>
+    <string name="takimi_diagnostics_automatic">Автоматические замеры</string>
+    <string name="takimi_diagnostics_performance">Производительность</string>
+    <string name="takimi_diagnostics_checks">Проверка на устройстве</string>
+    <string name="takimi_diagnostics_clear">Очистка диагностики</string>
+    <!-- KMK end -->
     <string name="takimi_diagnostics_entry">Диагностика TakimiSU</string>
     <string name="takimi_diagnostics_entry_hint">Замеры обновления библиотеки, сна устройства и ошибок. Просмотр и сохранение JSON.</string>
     <string name="takimi_debug_info_hint">Версия, устройство, идентификатор установки, фоновые задачи и схема резервной копии.</string>
@@ -736,4 +757,5 @@
     <string name="takimi_auto_strip_manual">Общая настройка. Для этого тайтла выбран ручной режим. Чтобы включить автоопределение, выбери «По умолчанию».</string>
     <string name="takimi_auto_strip_active">Авто · Длинные страницы</string>
     <string name="takimi_inherited_mode">По умолчанию · %1$s</string>
+    <string name="takimi_migration_downloads_retained">Перенос завершён. Не удалось подтвердить очистку загрузок исходного тайтла.</string>
 </resources>

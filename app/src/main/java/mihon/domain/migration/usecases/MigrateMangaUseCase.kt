@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -19,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.source.interactor.UpdateMangaFromRemote
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.manga.MangaMapper
@@ -39,6 +41,7 @@ import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.InsertTrack
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.Instant
@@ -972,21 +975,21 @@ class MigrateMangaUseCase(
             // Optional cleanup is not part of journal recovery and must never replay.
             // A retained or partially deleted folder must not turn a committed migration
             // into a failed migration that the user is encouraged to repeat.
-            if (removedLibraryState != null && MigrationFlag.REMOVE_DOWNLOAD in flags && currentSource != null &&
-                removedLibraryState.first.ogTitle == current.ogTitle
-            ) {
-                try {
-                    if (!downloadManager.cleanupMigratedDownloads(removedLibraryState.first, removedLibraryState.second, currentSource)) {
-                        // KMK -->
-                        logcat(LogPriority.WARN) { "Migration download cleanup skipped or incomplete" }
-                        // KMK <--
-                    }
+            if (removedLibraryState != null && MigrationFlag.REMOVE_DOWNLOAD in flags) {
+                val cleared = try {
+                    currentSource != null && removedLibraryState.first.ogTitle == current.ogTitle &&
+                        downloadManager.cleanupMigratedDownloads(removedLibraryState.first, removedLibraryState.second, currentSource)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    // KMK -->
-                    logcat(LogPriority.WARN) { "Migration download cleanup failed" }
-                    // KMK <--
+                    false
+                }
+                if (!cleared) {
+                    logcat(LogPriority.WARN) { "Migration download cleanup skipped or incomplete" }
+                    withUIContext {
+                        // UI delivery cannot invalidate an already committed transfer.
+                        runCatching { Injekt.get<android.app.Application>().toast(KMR.strings.takimi_migration_downloads_retained) }
+                    }
                 }
             }
             // KMK <--

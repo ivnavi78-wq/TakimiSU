@@ -406,12 +406,67 @@ class DownloadManager(
     }
 
     // KMK -->
+    private data class MigrationFile(val name: String, val length: Long, val modified: Long)
+
+    /** A title folder may also contain manual files, old aliases or partly downloaded chapters. */
+    private suspend fun migrationFiles(manga: Manga, source: Source, folder: UniFile): Map<String, MigrationFile>? {
+        val chapters = Injekt.get<ChapterRepository>().getChapterByMangaId(manga.id)
+        val inventory = provider.inventoryForRename(manga, source) ?: return null
+        if (inventory.directory?.uri != folder.uri) return null
+        val owners = chapters.flatMap { chapter ->
+            provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
+                .map { name -> name to chapter.id }
+        }.groupBy { MigrationDownloadCleanupPolicy.nameKey(it.first) }
+        val observed = mutableMapOf<String, MigrationFile>()
+        val seen = mutableSetOf<Long>()
+        fun remember(file: UniFile, name: String): Boolean {
+            val length = file.length()
+            val modified = file.lastModified()
+            if (!file.isFile || file.isDirectory || modified <= 0L || length <= 0L) return false
+            return observed.put(file.uri.toString(), MigrationFile(name, length, modified)) == null
+        }
+        for (file in inventory.files) {
+            currentCoroutineContext().ensureActive()
+            val name = file.name ?: return null
+            val owner = owners[MigrationDownloadCleanupPolicy.nameKey(name)]?.singleOrNull() ?: return null
+            if (owner.first != name || !seen.add(owner.second)) return null
+            if (file.isFile) {
+                if (!name.endsWith(".cbz", ignoreCase = true) || !remember(file, name)) return null
+                continue
+            }
+            if (!file.isDirectory) return null
+            val pages = file.listFiles() ?: return null
+            val names = pages.map { page ->
+                val pageName = page.name ?: return null
+                if (pageName != tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE &&
+                    pageName != eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE &&
+                    !ImageUtil.isImage(pageName)
+                ) {
+                    return null
+                }
+                if (!remember(page, pageName)) return null
+                pageName
+            }
+            val pageCount = names.mapNotNull { Downloader.existingPageKey(it) }.distinct().size
+            if (!Downloader.hasCompletePages(names, pageCount)) return null
+        }
+        return observed
+    }
+
     /**
      * Optional cleanup after committed migration. Never enqueue a delayed title-based
      * deletion: if ownership or the folder is uncertain, retain the downloads.
      * The migration caller holds the mutation gate; other writers are not all gated.
      */
     internal suspend fun cleanupMigratedDownloads(
+        removedOriginal: Manga,
+        savedDestination: Manga,
+        source: Source,
+    ): Boolean = withChapterRefreshGate(removedOriginal.id) {
+        cleanupMigratedDownloadsLocked(removedOriginal, savedDestination, source)
+    }
+
+    private suspend fun cleanupMigratedDownloadsLocked(
         removedOriginal: Manga,
         savedDestination: Manga,
         source: Source,
@@ -444,6 +499,7 @@ class DownloadManager(
                 )
 
         if (!idle() || !sourceUnambiguous() || hasPendingRenames(removedOriginal.id)) return@withIOContext false
+        val observed = migrationFiles(removedOriginal, source, folder) ?: return@withIOContext false
         val otherNames = repository.getMangaBySourceId(removedOriginal.source)
             .filter { it.id != removedOriginal.id }
             .map { provider.getMangaDirName(it.ogTitle) }
@@ -467,6 +523,13 @@ class DownloadManager(
             provider.getMangaDirName(removedOriginal.ogTitle) != mangaName ||
             provider.findSourceDir(source)?.uri != sourceDir.uri ||
             provider.findMangaDir(removedOriginal.ogTitle, source)?.uri != folder.uri
+        ) {
+            return@withIOContext false
+        }
+        if (repository.getMangaByIdOrNull(removedOriginal.id) != removedOriginal ||
+            repository.getMangaByIdOrNull(savedDestination.id) != savedDestination ||
+            migrationFiles(removedOriginal, source, folder) != observed ||
+            !idle() || !sourceUnambiguous() || hasPendingRenames(removedOriginal.id)
         ) {
             return@withIOContext false
         }

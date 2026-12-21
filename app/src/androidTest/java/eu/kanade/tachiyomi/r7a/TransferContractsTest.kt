@@ -33,6 +33,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.ui.reader.ScanGpuPreset
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
@@ -439,15 +440,35 @@ class TransferContractsTest {
             val verified = saved()
             check(verified.filterValues { it.read }.keys == setOf(1.0, 4.0))
             check(verified.filterValues { it.bookmark }.keys == setOf(1.0, 2.0))
+            MigrationRefreshChecks().verify(registry)
         } finally {
             registry.value = original
         }
     }
     // KMK <--
 
+    // KMK -->
+    private val bridges = TakimiChapterBridgeStore
+
+    private suspend fun attachBridge(key: String, ownerId: Long) {
+        val row = BackupChapter("$key/read", "Chapter 10", read = true, chapterNumber = 10f)
+        MangaRestorer(false).restore(BackupManga(source, "$key/donor", "Donor", favorite = false, chapters = listOf(row)), emptyList())
+        val donor = manga("$key/donor")
+        check(bridges.registerBridge(ownerId, donor.id, source, "fixture", donor.url, 10.0))
+    }
+
+    private suspend fun verifyBridge(key: String, moved: Boolean) {
+        val expected = manga(if (moved) "$key/target" else "$key/source")
+        val donor = manga("$key/donor")
+        val link = checkNotNull(bridges.getLinkForBridge(donor.id))
+        check(link.primaryMangaId == expected.id && link.bridgeUrl == donor.url)
+        check(link.readRecords.single().chapterId == chapter(donor.id).id)
+    }
+
     @Test
     fun seedMigrationCheckpoints() = runBlocking<Unit> {
         check(journal.pending().isEmpty())
+        bridges.init(context)
         for (step in Stage.entries) {
             val key = "/migration/${step.name}"
             for (url in listOf("$key/source", "$key/target")) {
@@ -455,6 +476,7 @@ class TransferContractsTest {
             }
             val from = manga("$key/source")
             val to = manga("$key/target")
+            attachBridge(key, from.id)
             val before = MigrationMetadata.load(from.id)
             notes.setNote(from.id, "ch 12")
             check(before != MigrationMetadata.current(from.id))
@@ -466,12 +488,20 @@ class TransferContractsTest {
                 TakimiMigrationJournal.Identity(from.id, source, from.url),
                 TakimiMigrationJournal.Identity(to.id, source, to.url),
                 true, 0, from.dateAdded, true, operationId = "test-${step.name}",
+                originalBridge = checkNotNull(bridges.getLinkForPrimary(from.id)),
                 destinationFavoriteBefore = true, destinationDateAddedBefore = to.dateAdded, destinationDateAddedAfter = to.dateAdded,
             )
             check(journal.begin(entry))
             for (next in Stage.entries.drop(1).take(step.ordinal)) {
                 entry = checkNotNull(journal.advance(entry, next))
+                if (next == Stage.METADATA_SAVED) {
+                    // The bridge file can commit before BRIDGE_SAVED reaches disk.
+                    check(bridges.migratePrimaryMangaIdChecked(from.id, to.id, true, entry.originalBridge))
+                }
             }
+            val donor = manga("$key/donor")
+            bridges.onBridgeChapterRead(chapter(donor.id))
+            check(!bridges.registerBridge(to.id, donor.id, source, "fixture", donor.url, 11.0))
             check(notes.migrateMangaId(from.id, to.id, replace = false))
             notes.setNote(to.id, "ch 12\n\nmanual")
             check(notes.migrateMangaId(from.id, to.id, replace = false))
@@ -481,22 +511,36 @@ class TransferContractsTest {
         }
         check(journal.pending().size == Stage.entries.size)
         // Simulate termination between the last journal write and SQL commit, both outcomes.
-        for (committed in listOf(false, true)) {
-            val key = "/verified/$committed"
+        for (scenario in listOf("rollback", "commit", "user-edit")) {
+            val key = "/verified/$scenario"
+            val committed = scenario == "commit"
             for (url in listOf("$key/source", "$key/target")) {
                 MangaRestorer(false).restore(BackupManga(source, url, url, dateAdded = 100), emptyList())
             }
             val from = manga("$key/source")
             val to = manga("$key/target")
+            attachBridge(key, from.id)
             var entry = TakimiMigrationJournal.Entry(
                 TakimiMigrationJournal.Identity(from.id, source, from.url),
                 TakimiMigrationJournal.Identity(to.id, source, to.url),
-                true, 0, from.dateAdded, true, operationId = "verified-$committed",
+                true, 0, from.dateAdded, true, operationId = "verified-$scenario",
+                originalBridge = checkNotNull(bridges.getLinkForPrimary(from.id)),
                 destinationFavoriteBefore = true, destinationDateAddedBefore = to.dateAdded, destinationDateAddedAfter = to.dateAdded,
                 originalRevision = from.version,
             )
             check(journal.begin(entry))
-            for (next in Stage.entries.drop(1).dropLast(1)) entry = checkNotNull(journal.advance(entry, next))
+            for (next in Stage.entries.drop(1).dropLast(1)) {
+                entry = checkNotNull(journal.advance(entry, next))
+                if (next == Stage.METADATA_SAVED) {
+                    check(bridges.migratePrimaryMangaIdChecked(from.id, to.id, true, entry.originalBridge))
+                }
+            }
+            bridges.onBridgeChapterRead(chapter(manga("$key/donor").id))
+            if (scenario == "user-edit") {
+                // Independent removal before our final transaction. Recovery must not re-add it.
+                check(Injekt.get<UpdateManga>().awaitUpdateFavorite(from.id, false))
+                continue
+            }
             val rollback = IllegalStateException("rollback fixture")
             val result = runCatching {
                 Injekt.get<DatabaseHandler>().await(true) {
@@ -507,8 +551,21 @@ class TransferContractsTest {
             }
             check(if (committed) result.isSuccess else result.exceptionOrNull() is IllegalStateException)
             check(manga("$key/source").favorite == !committed)
+            check(journal.pending().single { it.original.id == from.id }.stage == Stage.ORIGINAL_REMOVED)
         }
-        check(journal.pending().size == Stage.entries.size + 2)
+        check(journal.pending().size == Stage.entries.size + 3)
+        // Leave real, incomplete AtomicFile writes across the workflow's force-stop.
+        // Neither finishWrite nor failWrite runs, as when the process dies mid-write.
+        for (name in listOf("migration_journal", "chapter_bridge")) {
+            val file = java.io.File(context.filesDir, "takimisu_$name.json")
+            val bytes = file.readBytes()
+            check(bytes.size > 2)
+            android.util.AtomicFile(file).startWrite().use { stream ->
+                stream.write(bytes, 0, bytes.size / 2)
+                stream.fd.sync()
+            }
+            check(java.io.File(file.path + ".new").length() == (bytes.size / 2).toLong())
+        }
     }
 
     @Test
@@ -516,23 +573,29 @@ class TransferContractsTest {
         val useCase = Injekt.get<MigrateMangaUseCase>()
         repeat(2) {
             useCase.recoverInterruptedMigrations()
-            check(journal.pending().isEmpty())
+            val blocked = journal.pending().single()
+            check(blocked.operationId == "verified-user-edit" && blocked.stage == Stage.BRIDGE_SAVED)
+            check(!journal.canStart(blocked.original.id, blocked.destination.id))
             notes.ensureLoaded()
-            for (committed in listOf(false, true)) {
-                check(manga("/verified/$committed/source").favorite == !committed)
-                check(manga("/verified/$committed/target").favorite)
+            for (scenario in listOf("rollback", "commit", "user-edit")) {
+                check(manga("/verified/$scenario/source").favorite == (scenario == "rollback"))
+                check(manga("/verified/$scenario/target").favorite)
+                verifyBridge("/verified/$scenario", moved = scenario != "rollback")
             }
             for (step in Stage.entries) {
                 val key = "/migration/${step.name}"
                 val from = manga("$key/source")
                 val to = manga("$key/target")
                 check(to.favorite && from.favorite == (step != Stage.ORIGINAL_REMOVED))
+                verifyBridge(key, moved = step == Stage.ORIGINAL_REMOVED)
                 check(notes.notesMap.value[to.id] == "ch 12\n\nmanual")
                 check(notes.notesMap.value[from.id] == "ch 12")
                 check(TakimiMetadataStore.getRating(from.id) == 6)
                 check(TakimiScanEnhancer.getPresetForManga(from.id) == ScanGpuPreset.WARM_PAPER)
             }
+            check(bridges.exportLinksStrict().size == Stage.entries.size + 3)
         }
     }
+    // KMK <--
 }
 // KMK <--
