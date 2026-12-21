@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "as_of": "2026-12-14",
-  "snapshot": "Радар и продолжение серии · audit/radar-continuation.md · Verify №116, Android №48 на 0d7a60dfc. На JVM прошли 738 тестов, один дополнительный замер памяти бэкапа пропущен. На трёх эмуляторах Android 16 и 17 прошли 207 проверок. Предыдущий блок в audit/numbered-transfer.md. Контрольная сборка №202 на c42c93f01 · audit/ci-results/feedback-202.json. №202 опубликована в тестовом канале, проверен выбор обновления с №201. Проверка на реальных источниках открыта.",
+  "as_of": "2026-12-21",
+  "snapshot": "Исправления после №202 · audit/feedback-202-fixes.md · Verify №117, Android №49 на 9d641c57c. На JVM прошли 754 теста, пропущен один отдельный замер памяти резервной копии. На трёх эмуляторах Android 16 и 17 прошли 207 проверок. В тестовом канале остаётся №202. Сверка на телефоне и реальных источниках открыта.",
   "phases": [
     "audit",
     "implementation",
@@ -1494,7 +1494,7 @@
           {
             "task": "Keep native portable key, decode payload directly and validate identity before application",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-003, v1 I=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PortablePayloadTest; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79); CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e"
+            "evidence": "AUDIT_PROGRESS.md: P-003, v1 I=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): PortablePayloadTest; Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79); CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974, checkout 494c146e13c19d99124005642dcd05cebade003e · audit/feedback-202-fixes.md (9d641c57c) · Предпросмотр неполной копии, проверка строгого экспорта и повторной записи после сверки. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           },
           {
             "task": "Guard native category definitions/links before restore and transact category inserts",
@@ -2937,7 +2937,7 @@
           {
             "task": "Ускорить крупную ручную очередь при свободных слотах, перепроверять актуальность после загрузки, отделять офлайн.",
             "state": "done",
-            "evidence": "audit/r3-r8-library.md · audit/feedback-197-after-199.md"
+            "evidence": "audit/r3-r8-library.md · audit/feedback-197-after-199.md · audit/feedback-202-fixes.md (9d641c57c) · Свободная ёмкость автоматической очереди при сохранении фонового интервала. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           }
         ],
         "tests": [
@@ -3142,7 +3142,7 @@
           {
             "task": "Выбирать по идентификатору записи, повторять группу целиком, открывать сайт только однозначного источника.",
             "state": "done",
-            "evidence": "audit/r3-r8-library.md · audit/feedback-197-after-199.md"
+            "evidence": "audit/r3-r8-library.md · audit/feedback-197-after-199.md · audit/feedback-202-fixes.md (9d641c57c) · Отдельная выборка для починки адресов на прежнем источнике без ошибок входа. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           }
         ],
         "tests": [
@@ -3229,7 +3229,7 @@
           {
             "task": "Согласовать Unicode, названия источника, варианты, авторов, форму и сезон",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-014, v1 I=1; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open. · audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · af7e31c9 · явные поля альтернатив, составные заголовки и индекс дублей"
+            "evidence": "AUDIT_PROGRESS.md: P-014, v1 I=1; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open. · audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · af7e31c9 · явные поля альтернатив, составные заголовки и индекс дублей · audit/feedback-202-fixes.md (9d641c57c) · Повторный поиск по ограниченному индексу и фильтрация старого адреса до ранжирования. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           }
         ],
         "tests": [
@@ -3360,7 +3360,7 @@
           {
             "task": "Existing gap/completed/unread gating and source priority behavior",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-016, v1 I=1; [TODO:180](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L180); source reviewed · audit/radar-continuation.md · 4b3cffa4a"
+            "evidence": "AUDIT_PROGRESS.md: P-016, v1 I=1; [TODO:180](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L180); source reviewed · audit/radar-continuation.md · 4b3cffa4a · audit/feedback-202-fixes.md (9d641c57c) · Ручные группы до четырёх независимых хостов, отмена группы и неполный результат. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           },
           {
             "task": "Remove redundant chapter read by both batch entry points and reject stale repair configuration",
@@ -3513,7 +3513,7 @@
           {
             "task": "Existing bounded cache and atomic file storage",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-018, v1 I=1; [TODO:191](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L191); source reviewed · audit/radar-continuation.md · 4b3cffa4a"
+            "evidence": "AUDIT_PROGRESS.md: P-018, v1 I=1; [TODO:191](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L191); source reviewed · audit/radar-continuation.md · 4b3cffa4a · audit/feedback-202-fixes.md (9d641c57c) · Проверка смены состава источников и повторного поиска после неполного ответа. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           },
           {
             "task": "Serialize generation/ignore/cache/donor operations; verify persisted bytes; unify freshness; include installed source/pin stamp and exclude deferred negative results",
@@ -4092,7 +4092,7 @@
           {
             "task": "Проверить свежесть сигнала, поиск в своём источнике первым и повторную валидацию донора",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-024, v1 I=1; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open · audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · bb6fec57 и c4546751 · поиск в порядке пользователя и отбор по нужной главе · audit/numbered-transfer.md · 3e06bd29 и f6fe2442 · повторная проверка записи ошибки и уникальности владельцев при явной починке"
+            "evidence": "AUDIT_PROGRESS.md: P-024, v1 I=1; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open · audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · bb6fec57 и c4546751 · поиск в порядке пользователя и отбор по нужной главе · audit/numbered-transfer.md · 3e06bd29 и f6fe2442 · повторная проверка записи ошибки и уникальности владельцев при явной починке · audit/feedback-202-fixes.md (9d641c57c) · Ограничение ручной починки прежним источником, прежние условия автопереноса. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           }
         ],
         "tests": [
@@ -4467,7 +4467,7 @@
           {
             "task": "Fence retiring worker generations, await retiring jobs, protect pending persisted ownership and avoid repeated queued membership lookups",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/5db86724ceefbc4405310e424d9269373602d036...c0989336747b17182e1acdf3a2fc8e5b28c275b8"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/compare/5db86724ceefbc4405310e424d9269373602d036...c0989336747b17182e1acdf3a2fc8e5b28c275b8 · audit/feedback-202-fixes.md (9d641c57c) · Завершение рабочего задания без самоотмены, фиксация и снятие из очереди под одним замком. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           },
           {
             "task": "Persist verified write-ahead rename intent with exact DB owner and observed directory/artifact identity; retain prior metadata on failed or ambiguous admission",
@@ -4607,7 +4607,7 @@
           {
             "task": "Проверять запись журнала, сохранять подтверждённое состояние при недоступном файле",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-028, v1 I=1; [TODO:255](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L255) · audit/audit-70.md#p-028 · c078e2486, Verify #101, Android #33"
+            "evidence": "AUDIT_PROGRESS.md: P-028, v1 I=1; [TODO:255](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L255) · audit/audit-70.md#p-028 · c078e2486, Verify #101, Android #33 · audit/feedback-202-fixes.md (9d641c57c) · Подтверждение старых отметок до выбора файла и отказ после смены полки. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           }
         ],
         "tests": [
@@ -4822,7 +4822,7 @@
           {
             "task": "Сбрасывать состояние страницы только при приёме заявки. Повторять нужную половину разворота и прерывать чтение при отмене",
             "state": "done",
-            "evidence": "298139b38, a5fb1a6bb · audit/feedback-201-migration.md · c4546751 · повтор запроса по изменившимся данным одной главы"
+            "evidence": "298139b38, a5fb1a6bb · audit/feedback-201-migration.md · c4546751 · повтор запроса по изменившимся данным одной главы · audit/feedback-202-fixes.md (9d641c57c) · Отмена загрузки при потере владельца и остановка повторов после долгой ошибки. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           }
         ],
         "tests": [
@@ -6456,7 +6456,7 @@
           {
             "task": "Добавить отметку 70%, длительность хвоста, причины, скорость, распределение задержек и интервалы GC.",
             "state": "done",
-            "evidence": "audit/r3-r8-library.md"
+            "evidence": "audit/r3-r8-library.md · audit/feedback-202-fixes.md (9d641c57c) · Вложенная фаза дополнительного потока, последнее сетевое событие и причины ошибок загрузки. Проверки в audit/ci-results/feedback-202-fixes.json (Verify №117, Android №49)."
           }
         ],
         "tests": [

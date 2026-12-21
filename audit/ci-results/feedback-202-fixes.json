@@ -1,0 +1,118 @@
+{
+  "verifyNumber": 117,
+  "verify": 50778893310,
+  "androidNumber": 49,
+  "android": 50778893426,
+  "commit": "9d641c57cf0728f2f16b88e7eeb40e3e6f2bcf0e",
+  "jvm": {
+    "tests": 755,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "jvmModules": {
+    "domain": {
+      "tests": 156,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/common": {
+      "tests": 27,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "app": {
+      "tests": 572,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 1
+    }
+  },
+  "jvmSha256": "64a8f093de24572b2dfc69a8a571e9ca96ac751044354459fb71e505fe93121c",
+  "focusedSuites": {
+    "LibrarySourceWorkersTest": 7,
+    "LibraryCallCancellationTest": 2,
+    "LibrarySourcePhaseTimingsTest": 6,
+    "SourceFailureSignalTest": 11,
+    "TakimiUpdateAcceleratorTest": 7,
+    "TakimiLibraryAuditTest": 9,
+    "LibrarySearchIndexTest": 4,
+    "ChapterRequestPolicyTest": 3,
+    "ReaderChapterOwnershipTest": 10,
+    "RadarSourceBatchesTest": 3,
+    "LibraryErrorSelectionTest": 3,
+    "MigrationSearchTest": 3
+  },
+  "lint": {
+    "Warning": 180
+  },
+  "lintSha256": "8ae4cc71a26f32708b2453a73e920a6011ac8b21b42e5f3dd861424184e34d32",
+  "devices": [
+    {
+      "api": 36,
+      "pageBytes": 4096,
+      "sha256": "dd5c821744823142ff0e4ca92e90564fd2ea537e7cc7a59b1d415019062b1249",
+      "passed": 69,
+      "failed": [],
+      "manualSyntheticRun": {
+        "configured": 2,
+        "elapsedMs": 387926,
+        "successful": 1805,
+        "queued": 1805,
+        "reached70Ms": 198138,
+        "remaining": 541,
+        "sourcesRemaining": 2,
+        "largestQueue": 442,
+        "tailMs": 189774
+      },
+      "radarAndCache": true,
+      "libraryAndBackup": true,
+      "fullLibrary": true
+    },
+    {
+      "api": 37,
+      "pageBytes": 4096,
+      "sha256": "a5c66c1a9aa40b20525b9b9e5ec9ccad97533e989efd19291e740b5f3c3f4de2",
+      "passed": 69,
+      "failed": [],
+      "manualSyntheticRun": {
+        "configured": 2,
+        "elapsedMs": 387555,
+        "successful": 1805,
+        "queued": 1805,
+        "reached70Ms": 197892,
+        "remaining": 541,
+        "sourcesRemaining": 2,
+        "largestQueue": 441,
+        "tailMs": 189626
+      },
+      "radarAndCache": true,
+      "libraryAndBackup": true,
+      "fullLibrary": true
+    },
+    {
+      "api": 37,
+      "pageBytes": 16384,
+      "sha256": "7149fc7bd1ccd0ef926d11a6714df26000cae6544ad3e76cb226ff079f28e94b",
+      "passed": 69,
+      "failed": [],
+      "manualSyntheticRun": {
+        "configured": 0,
+        "elapsedMs": 277661,
+        "successful": 1805,
+        "queued": 1805,
+        "reached70Ms": 162241,
+        "remaining": 541,
+        "sourcesRemaining": 2,
+        "largestQueue": 387,
+        "tailMs": 115409,
+        "extraWorkerTitles": 289
+      },
+      "radarAndCache": true,
+      "libraryAndBackup": true,
+      "fullLibrary": true
+    }
+  ]
+}
