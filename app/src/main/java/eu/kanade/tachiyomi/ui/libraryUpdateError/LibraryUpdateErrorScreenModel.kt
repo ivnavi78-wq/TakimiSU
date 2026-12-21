@@ -51,15 +51,11 @@ class LibraryUpdateErrorScreenModel(
                 .collectLatest { errors ->
                     val errorMessages = getLibraryUpdateErrorMessages.await()
                     val names = errors.map { it.mangaSource }.distinct().associateWith { sourceManager.resolveSource(it).name }
+                    val rows = errors.map { error ->
+                        LibraryUpdateErrorItem(error, names.getValue(error.mangaSource), selected = false)
+                    }
                     mutableState.update { current ->
-                        val selectedIds = current.selected.mapTo(HashSet()) { it.error.errorId }
-                        current.copy(
-                            isLoading = false,
-                            items = errors.map { error ->
-                                LibraryUpdateErrorItem(error, names.getValue(error.mangaSource), error.errorId in selectedIds)
-                            }.ordered(current.bySource),
-                            messages = errorMessages,
-                        )
+                        current.withRows(rows.ordered(current.bySource), errorMessages)
                     }
                 }
         }
@@ -70,7 +66,7 @@ class LibraryUpdateErrorScreenModel(
         selected: Boolean,
         fromLongPress: Boolean = false,
     ) {
-        mutableState.update { state -> state.withSelection(item.error.errorId, selected, fromLongPress) }
+        mutableState.update { state -> state.withSelection(item.error.snapshot(), selected, fromLongPress) }
     }
 
     fun toggleAllSelection(selected: Boolean) {
@@ -81,15 +77,17 @@ class LibraryUpdateErrorScreenModel(
         mutableState.update { state -> state.copy(items = state.items.map { it.copy(selected = !it.selected) }) }
     }
 
-    fun deleteSelected() = deleteItems(state.value.selected)
-
-    fun delete(errorId: Long) = deleteItems(state.value.items.filter { it.error.errorId == errorId })
-
-    private fun deleteItems(items: List<LibraryUpdateErrorItem>) {
-        if (items.isEmpty()) return
+    fun deleteReviewed(reviewed: List<LibraryUpdateError>) {
+        if (reviewed.isEmpty()) return
         screenModelScope.launchIO {
-            deleteLibraryUpdateErrors.deleteUnchanged(items.map { it.error.snapshot() }).forEach { SourceRadar.clearBrokenError(it) }
+            val removed = deleteLibraryUpdateErrors.deleteUnchanged(reviewed)
+            removed.forEach { SourceRadar.clearBrokenError(it) }
+            if (removed.size != reviewed.size) mutableState.update { it.copy(incompleteRemoval = true) }
         }
+    }
+
+    fun acknowledgeRemoval() {
+        mutableState.update { it.copy(incompleteRemoval = false) }
     }
     // KMK <--
 }
@@ -117,14 +115,31 @@ data class LibraryUpdateErrorScreenState(
     val bySource: Boolean = true,
     val items: List<LibraryUpdateErrorItem> = emptyList(),
     val messages: List<LibraryUpdateErrorMessage> = emptyList(),
+    // KMK -->
+    val incompleteRemoval: Boolean = false,
+    // KMK <--
 ) {
 
     val selected = items.filter { it.selected }
     val selectionMode = selected.isNotEmpty()
 
     // KMK -->
-    internal fun withSelection(errorId: Long, select: Boolean, fromLongPress: Boolean): LibraryUpdateErrorScreenState {
-        val index = items.indexOfFirst { it.error.errorId == errorId }
+    // Upsert retains the row ID. Even two identical failures have different lastUpdate values.
+    internal fun withRows(
+        rows: List<LibraryUpdateErrorItem>,
+        labels: List<LibraryUpdateErrorMessage>,
+    ): LibraryUpdateErrorScreenState {
+        val reviewed = selected.associate { it.error.errorId to it.error.snapshot() }
+        val updated = rows.map { row ->
+            val expected = reviewed[row.error.errorId]
+            val keep = expected != null && expected == row.error.snapshot()
+            if (row.selected == keep) row else row.copy(selected = keep)
+        }
+        return copy(isLoading = false, items = updated, messages = labels)
+    }
+
+    internal fun withSelection(expected: LibraryUpdateError, select: Boolean, fromLongPress: Boolean): LibraryUpdateErrorScreenState {
+        val index = items.indexOfFirst { it.error.errorId == expected.id && it.error.snapshot() == expected }
         if (index < 0 || items[index].selected == select) return this
         val range = if (select && fromLongPress && selectionMode) {
             val first = items.indexOfFirst { it.selected }
@@ -139,7 +154,9 @@ data class LibraryUpdateErrorScreenState(
     }
     // KMK <--
 
-    fun getUiModel(collapsed: Set<Long>): List<LibraryUpdateErrorUiModel> = buildList {
+    // KMK -->
+    fun getUiModel(collapsed: Set<Long>, unknownError: String): List<LibraryUpdateErrorUiModel> = buildList {
+        // KMK <--
         val labels = messages.associate { it.id to it.message }
         // KMK --> Classify once per distinct message, including mixed groups in the default source view.
         val kinds = mutableMapOf<Long, RadarErrorPolicy.Kind>()
@@ -149,17 +166,23 @@ data class LibraryUpdateErrorScreenState(
         // KMK <--
         val groups = items.groupBy { if (bySource) it.error.mangaSource else it.error.messageId }
         groups.forEach { (id, entries) ->
-            val title = if (bySource) entries.first().sourceName else labels[id] ?: "Неизвестная ошибка"
+            // KMK -->
+            val title = if (bySource) entries.first().sourceName else labels[id] ?: unknownError
+            // KMK <--
             val expanded = selectionMode || id !in collapsed
             // KMK -->
             val actionable = if (expanded && !selectionMode) entries else emptyList()
             val repair = actionable.filter { RepairScope.DEFAULT.accepts(RadarErrorPolicy.repairCategory(kind(it))) }
             val login = actionable.filter { kind(it) == RadarErrorPolicy.Kind.AUTH_REQUIRED }
-            add(LibraryUpdateErrorUiModel.Header(id, title, entries, expanded, repair, login))
+            val header = LibraryUpdateErrorUiModel.Header(id, title, entries, expanded, repair, login)
+            add(header)
+            if (actionable.isNotEmpty()) add(LibraryUpdateErrorUiModel.Actions(header))
             // KMK <--
             if (expanded) {
                 entries.forEach { item ->
-                    val detail = if (bySource) labels[item.error.messageId] ?: "Неизвестная ошибка" else item.sourceName
+                    // KMK -->
+                    val detail = if (bySource) labels[item.error.messageId] ?: unknownError else item.sourceName
+                    // KMK <--
                     add(LibraryUpdateErrorUiModel.Item(item, detail))
                 }
             }

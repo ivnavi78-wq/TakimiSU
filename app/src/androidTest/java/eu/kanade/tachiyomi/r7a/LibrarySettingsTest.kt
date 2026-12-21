@@ -4,6 +4,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
 import androidx.paging.PagingSource
 import androidx.test.platform.app.InstrumentationRegistry
 import cafe.adriel.voyager.core.model.rememberScreenModel
@@ -21,6 +23,7 @@ import eu.kanade.presentation.more.settings.screen.TakimiSetting
 import eu.kanade.presentation.more.settings.screen.TakimiSettingsGroup
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.more.settings.screen.takimiSearchResults
+import eu.kanade.presentation.theme.colorscheme.contrastRatio
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
@@ -38,7 +41,9 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreenModel
 import eu.kanade.tachiyomi.ui.library.TakimiReleaseCalendarScreen
+import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorItem
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
+import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreenState
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.debug.SettingsDebugScreen
@@ -66,6 +71,8 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.ChapterMovePlan
+import tachiyomi.domain.libraryUpdateError.model.LibraryUpdateErrorWithRelations
+import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessage
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -461,6 +468,62 @@ class LibrarySettingsTest {
     }
     // KMK <--
 
+    // KMK --> Exercise the actual error list independently of the contents of the emulator database.
+    private fun checkErrorAccessibility(activity: MainActivity) {
+        val label = "Retry fixture"
+        val issue = "HTTP 401. " + "Long access warning ".repeat(60)
+        val row = LibraryUpdateErrorWithRelations(900001, label, 901, true, null, 0, 110, 51, 1000)
+        val entry = LibraryUpdateErrorItem(row, "Fixture source", false)
+        val snapshot = LibraryUpdateErrorScreenState(
+            isLoading = false,
+            bySource = false,
+            items = listOf(entry),
+            messages = listOf(LibraryUpdateErrorMessage(row.messageId, issue)),
+        )
+        val requested = java.util.concurrent.atomic.AtomicReference<List<LibraryUpdateErrorItem>>()
+        val contrast = java.util.concurrent.atomic.AtomicReference<Float>()
+        instrumentation.runOnMainSync {
+            activity.setComposeContent {
+                val colors = MaterialTheme.colorScheme
+                SideEffect { contrast.set(contrastRatio(colors.onSurfaceVariant, colors.background)) }
+                eu.kanade.presentation.libraryUpdateError.LibraryUpdateErrorScreen(
+                    state = snapshot,
+                    onGroupingChange = {},
+                    onClick = {},
+                    onClickCover = {},
+                    onMultiMigrateClicked = {},
+                    onSelectAll = {},
+                    onInvertSelection = {},
+                    onDelete = { requested.set(it) },
+                    onErrorSelected = { _, _, _ -> },
+                    onSmartRepairClicked = {},
+                    navigateUp = {},
+                )
+            }
+        }
+        val header = FixtureUi.clickable("Long access warning")
+        check(header.isHeading)
+        check(contrast.get() >= 4.5f)
+        check(header.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        instrumentation.waitForIdleSync()
+        instrumentation.uiAutomation.waitForIdle(250L, 8000L)
+        instrumentation.uiAutomation.clearCache()
+        val folded = FixtureUi.clickable("Long access warning")
+        check(folded.stateDescription?.toString() == context.stringResource(KMR.strings.error_log_collapsed))
+        check(folded.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        instrumentation.waitForIdleSync()
+        visible(context.stringResource(KMR.strings.takimi_update_retry_group, 1))
+        val actionName = context.stringResource(KMR.strings.error_log_remove_confirm)
+        val item = generateSequence(visible("Fixture source")) { it.parent }.first { node ->
+            node.actionList.any { it.label?.toString() == actionName }
+        }
+        val remove = item.actionList.single { it.label?.toString() == actionName }
+        check(item.performAction(remove.id))
+        instrumentation.waitForIdleSync()
+        assertEquals(listOf(entry), requested.get())
+    }
+    // KMK <--
+
     @Test
     fun diagnosticsAndConcurrency() {
         check(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk"))
@@ -569,6 +632,7 @@ class LibrarySettingsTest {
             // KMK -->
             check(TakimiTimings.exportSnapshot(store, consent) == null)
             check(searches.all { TakimiTimings.begin(it) == null })
+            checkErrorAccessibility(activity)
             // KMK <--
         } finally {
             instrumentation.runOnMainSync { activity.finish() }

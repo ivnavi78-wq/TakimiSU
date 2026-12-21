@@ -42,7 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,10 +69,10 @@ import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.Scroller.STICKY_HEADER_KEY_PREFIX
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.util.secondaryItemAlpha
 import tachiyomi.presentation.core.util.selectedBackground
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import androidx.compose.ui.semantics.selected as rowSelected
 import tachiyomi.core.common.i18n.stringResource as contextString
 
 internal fun LazyListScope.libraryUpdateErrorUiItems(
@@ -80,7 +83,9 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
     onErrorSelected: (LibraryUpdateErrorItem, Boolean, Boolean) -> Unit,
     onClick: (LibraryUpdateErrorItem) -> Unit,
     onClickCover: (LibraryUpdateErrorItem) -> Unit,
-    onDelete: (Long) -> Unit,
+    // KMK -->
+    onDelete: (LibraryUpdateErrorItem) -> Unit,
+    // KMK <--
     // KMK -->
     onRepair: (List<LibraryUpdateErrorItem>) -> Unit,
     // KMK <--
@@ -98,19 +103,28 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
                         count = uiModel.entries.size,
                         expanded = uiModel.expanded,
                         onToggle = { onToggle(uiModel.id) },
-                        groupItems = uiModel.entries,
-                        // KMK -->
-                        loginItems = uiModel.login,
-                        repairCount = uiModel.repair.size,
-                        onRepair = { onRepair(uiModel.repair) },
-                        // KMK <--
                         selectionMode = selectionMode,
                     )
                 }
             }
+            // KMK --> Only the compact heading sticks. Large controls can scroll out of the way.
+            is LibraryUpdateErrorUiModel.Actions -> {
+                val header = uiModel.header
+                item(key = "error-actions-$bySource-${header.id}", contentType = "actions") {
+                    TakimiErrorGroupActions(
+                        groupItems = header.entries,
+                        loginItems = header.login,
+                        repairCount = header.repair.size,
+                        onRepair = { onRepair(header.repair) },
+                    )
+                }
+            }
+            // KMK <--
             is LibraryUpdateErrorUiModel.Item -> {
                 item(
-                    key = "error-${uiModel.item.error.errorId}-${uiModel.item.error.mangaId}",
+                    // KMK --> A replacement must not inherit a previous swipe or pending pointer.
+                    key = with(uiModel.item.error) { "error-$errorId-$mangaId-$messageId-$lastUpdate" },
+                    // KMK <--
                     contentType = "item",
                 ) {
                     val libraryUpdateErrorItem = uiModel.item
@@ -139,7 +153,10 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
                             )
                         },
                         onClickCover = { onClickCover(libraryUpdateErrorItem) }.takeIf { !selectionMode },
-                        onSwipe = { onDelete(libraryUpdateErrorItem.error.errorId) },
+                        // KMK -->
+                        selectionMode = selectionMode,
+                        onSwipe = { onDelete(libraryUpdateErrorItem) },
+                        // KMK <--
                     )
                 }
             }
@@ -157,19 +174,24 @@ private fun LibraryUpdateErrorUiItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onClickCover: (() -> Unit)?,
+    // KMK -->
+    selectionMode: Boolean,
+    // KMK <--
     onSwipe: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
 
+    // KMK -->
+    val deleteLabel = stringResource(KMR.strings.error_log_remove_confirm)
+    val selectLabel = stringResource(if (selected) KMR.strings.error_log_unselect_row else KMR.strings.error_log_select_row)
+    val openLabel = stringResource(KMR.strings.error_log_open_transfer)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = {
-            when (it) {
-                StartToEnd -> onSwipe()
-                EndToStart -> onSwipe()
-                else -> {}
-            }
-            return@rememberSwipeToDismissBoxState true
+            // The DB subscription is the sole authority for removing rows. Cancel and failed deletes stay visible.
+            if (it != Settled) onSwipe()
+            false
         },
+        // KMK <--
         // Set threshold to 25% of the width
         positionalThreshold = { totalDistance -> totalDistance * 0.25f },
     )
@@ -178,13 +200,34 @@ private fun LibraryUpdateErrorUiItem(
         state = dismissState,
         modifier = modifier,
         backgroundContent = { DismissBackground(dismissState) },
+        // KMK -->
+        enableDismissFromStartToEnd = !selectionMode,
+        enableDismissFromEndToStart = !selectionMode,
+        // KMK <--
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.background)
                 .selectedBackground(selected)
+                // KMK -->
+                .semantics {
+                    if (selectionMode) {
+                        rowSelected = selected
+                    } else {
+                        customActions = listOf(
+                            CustomAccessibilityAction(deleteLabel) {
+                                onSwipe()
+                                true
+                            },
+                        )
+                    }
+                }
                 .combinedClickable(
+                    role = Role.Button,
+                    onClickLabel = if (selectionMode) selectLabel else openLabel,
+                    onLongClickLabel = selectLabel,
+                    // KMK <--
                     onClick = onClick,
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -199,6 +242,9 @@ private fun LibraryUpdateErrorUiItem(
                     .padding(vertical = 6.dp)
                     .height(48.dp),
                 data = mangaCover,
+                // KMK -->
+                contentDescription = if (selectionMode) "" else stringResource(KMR.strings.error_log_open_title, error.mangaTitle),
+                // KMK <--
                 onClick = onClickCover,
             )
 
@@ -217,11 +263,12 @@ private fun LibraryUpdateErrorUiItem(
                     Text(
                         text = sourceName,
                         style = MaterialTheme.typography.bodySmall,
-                        overflow = TextOverflow.Visible,
+                        // KMK -->
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        overflow = TextOverflow.Ellipsis,
                         maxLines = 3,
-                        modifier = Modifier
-                            .secondaryItemAlpha()
-                            .weight(weight = 1f, fill = false),
+                        modifier = Modifier.weight(weight = 1f, fill = false),
+                        // KMK <--
                     )
                 }
             }
@@ -261,7 +308,9 @@ fun DismissBackground(dismissState: SwipeToDismissBoxState) {
     ) {
         Icon(
             imageVector = Icons.Outlined.Delete,
-            contentDescription = stringResource(MR.strings.action_delete),
+            // KMK --> The foreground exposes a named accessibility action.
+            contentDescription = null,
+            // KMK <--
             tint = MaterialTheme.colorScheme.onErrorContainer,
         )
     }
@@ -274,20 +323,51 @@ private fun TakimiErrorGroupHeader(
     count: Int,
     expanded: Boolean,
     onToggle: () -> Unit,
-    groupItems: List<LibraryUpdateErrorItem>,
+    selectionMode: Boolean,
+) {
     // KMK -->
+    val expandedLabel = stringResource(if (expanded) KMR.strings.error_log_expanded else KMR.strings.error_log_collapsed)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(enabled = !selectionMode, role = Role.Button, onClick = onToggle)
+                .semantics {
+                    heading()
+                    stateDescription = expandedLabel
+                }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                errorMessage,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(count.toString(), modifier = Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleMedium)
+            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
+        }
+    }
+}
+
+@Composable
+private fun TakimiErrorGroupActions(
+    groupItems: List<LibraryUpdateErrorItem>,
     loginItems: List<LibraryUpdateErrorItem>,
     repairCount: Int,
     onRepair: () -> Unit,
-    // KMK <--
-    selectionMode: Boolean,
 ) {
+    // KMK <--
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // KMK -->
     val groupMangaIds = remember(groupItems) { groupItems.map { it.error.mangaId }.distinct() }
     val singleSource = remember(groupItems) { groupItems.map { it.error.mangaSource }.distinct().singleOrNull() }
-    val expandedLabel = stringResource(if (expanded) KMR.strings.backup_group_expanded else KMR.strings.backup_group_collapsed)
     var submitting by remember(groupMangaIds) { mutableStateOf(false) }
     // KMK <--
     // KMK -->
@@ -316,66 +396,46 @@ private fun TakimiErrorGroupHeader(
     }
     // KMK <--
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.background,
+    // KMK -->
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(enabled = !selectionMode, role = Role.Button, onClick = onToggle)
-                    .semantics { stateDescription = expandedLabel }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("$errorMessage · $count", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
+        FilledTonalButton(enabled = !submitting, onClick = { retry(groupItems) }) {
+            Text(stringResource(KMR.strings.takimi_update_retry_group, groupMangaIds.size))
+        }
+        if (loginItems.isNotEmpty() && loginItems.size < groupItems.size) {
+            TextButton(enabled = !submitting, onClick = { retry(loginItems) }) {
+                Text(stringResource(KMR.strings.takimi_update_retry_login, loginItems.size))
             }
-            // KMK -->
-            if (expanded && !selectionMode && groupMangaIds.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilledTonalButton(enabled = !submitting, onClick = { retry(groupItems) }) {
-                        Text(stringResource(KMR.strings.takimi_update_retry_group, groupMangaIds.size))
-                    }
-                    if (loginItems.isNotEmpty() && loginItems.size < count) {
-                        TextButton(enabled = !submitting, onClick = { retry(loginItems) }) {
-                            Text(stringResource(KMR.strings.takimi_update_retry_login, loginItems.size))
+        }
+        if (repairCount > 0) {
+            TextButton(onClick = onRepair) {
+                Text(stringResource(KMR.strings.takimi_update_repair_group, repairCount))
+            }
+        }
+        if (singleSource != null) {
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        try {
+                            val source = withIOContext { Injekt.get<SourceManager>().get(singleSource) as? HttpSource }
+                            if (source == null || source.baseUrl.isBlank()) {
+                                context.toast(KMR.strings.takimi_update_site_missing)
+                            } else {
+                                context.startActivity(WebViewActivity.newIntent(context, source.baseUrl, source.id, source.name))
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            context.toast(KMR.strings.takimi_update_site_missing)
                         }
                     }
-                    if (repairCount > 0) {
-                        TextButton(onClick = onRepair) {
-                            Text(stringResource(KMR.strings.takimi_update_repair_group, repairCount))
-                        }
-                    }
-                    if (singleSource != null) {
-                        TextButton(
-                            onClick = {
-                                scope.launch {
-                                    try {
-                                        val source = withIOContext { Injekt.get<SourceManager>().get(singleSource) as? HttpSource }
-                                        if (source == null || source.baseUrl.isBlank()) {
-                                            context.toast(KMR.strings.takimi_update_site_missing)
-                                        } else {
-                                            context.startActivity(WebViewActivity.newIntent(context, source.baseUrl, source.id, source.name))
-                                        }
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (_: Exception) {
-                                        context.toast(KMR.strings.takimi_update_site_missing)
-                                    }
-                                }
-                            },
-                        ) { Text(stringResource(KMR.strings.takimi_update_open_site)) }
-                    }
-                }
-            }
-            // KMK <--
+                },
+            ) { Text(stringResource(KMR.strings.takimi_update_open_site)) }
         }
     }
+    // KMK <--
 }
 
 sealed class LibraryUpdateErrorUiModel {
@@ -390,6 +450,10 @@ sealed class LibraryUpdateErrorUiModel {
         val login: List<LibraryUpdateErrorItem>,
         // KMK <--
     ) : LibraryUpdateErrorUiModel()
+
+    // KMK -->
+    data class Actions(val header: Header) : LibraryUpdateErrorUiModel()
+    // KMK <--
 
     data class Item(val item: LibraryUpdateErrorItem, val detail: String) : LibraryUpdateErrorUiModel()
 }

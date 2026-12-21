@@ -58,6 +58,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
@@ -76,6 +77,7 @@ import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -444,6 +446,16 @@ class LibraryWorkloadTest {
         fun currentError() = notifications.activeNotifications.firstOrNull { it.id == Notifications.ID_LIBRARY_ERROR }
         withTimeout(10_000) { while (currentError() == null) delay(100) }
         val notification = checkNotNull(currentError()).notification
+        // KMK --> The notification exposes only a count and an action. Never show the raw login error.
+        assertEquals(
+            context.pluralStringResource(MR.plurals.notification_update_error, 3, 3),
+            notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+        )
+        assertEquals(
+            context.stringResource(MR.strings.action_show_errors),
+            notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+        )
+        // KMK <--
         assertTrue(notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
         val pending = checkNotNull(notification.contentIntent)
         assertTrue(pending.isActivity && pending.isImmutable)
@@ -508,11 +520,43 @@ class LibraryWorkloadTest {
             tap("Закрыть")
             assertTrue(!prefs.groupUpdateErrorsBySource().get())
             retry(Scenario.HEALTHY)
+            // KMK -->
+            visible(context.stringResource(KMR.strings.info_empty_library_update_errors))
+            checkReviewedRemoval(reviewed.take(2))
+            // KMK <--
             android.util.Log.i("R3-queue", "posted error intent, site, source retry and message retry passed")
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
     }
+
+    // KMK --> A second failure can arrive after the user has reviewed the selection.
+    private suspend fun checkReviewedRemoval(previous: List<LibraryUpdateError>) {
+        val errors = Injekt.get<GetLibraryUpdateErrors>()
+        val write = Injekt.get<InsertLibraryUpdateErrors>()
+        val messages = Injekt.get<InsertLibraryUpdateErrorMessages>()
+        val first = messages.insert(LibraryUpdateErrorMessage(-1L, "Stale review fixture"))
+        val next = messages.insert(LibraryUpdateErrorMessage(-1L, "Fresh review fixture"))
+        previous.forEach { write.upsert(LibraryUpdateError(-1L, it.mangaId, first)) }
+        visible(context.stringResource(KMR.strings.takimi_update_retry_group, 2))
+        val before = errors.await().single { it.mangaId == previous.first().mangaId }
+        tap(context.stringResource(MR.strings.action_menu_overflow_description))
+        tap(context.stringResource(MR.strings.action_select_all))
+        tap(context.stringResource(MR.strings.action_delete))
+        visible(context.stringResource(KMR.strings.error_log_remove_details, 2))
+        write.upsert(before.copy(messageId = next))
+        val replacement = errors.await().single { it.mangaId == before.mangaId }
+        check(replacement.id == before.id && replacement.lastUpdate > before.lastUpdate && replacement.messageId == next)
+        tap(context.stringResource(KMR.strings.error_log_remove_confirm))
+        withTimeout(10_000) {
+            while (errors.await() != listOf(replacement)) delay(50)
+        }
+        visible("Fresh review fixture")
+        visible(context.stringResource(KMR.strings.takimi_update_retry_group, 1))
+        assertEquals(listOf(before.mangaId), Injekt.get<DeleteLibraryUpdateErrors>().deleteUnchanged(listOf(replacement)))
+        visible(context.stringResource(KMR.strings.info_empty_library_update_errors))
+    }
+    // KMK <--
 
     private suspend fun checkPeriodicUpdate(ids: List<Long>, name: String, prefs: LibraryPreferences) {
         val work = context.workManager

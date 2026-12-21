@@ -70,8 +70,9 @@ fun LibraryUpdateErrorScreen(
     onMultiMigrateClicked: () -> Unit,
     onSelectAll: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
-    onErrorsDelete: () -> Unit,
-    onErrorDelete: (Long) -> Unit,
+    // KMK -->
+    onDelete: (List<LibraryUpdateErrorItem>) -> Unit,
+    // KMK <--
     onErrorSelected: (LibraryUpdateErrorItem, Boolean, Boolean) -> Unit,
     // KMK -->
     onSmartRepairClicked: (List<LibraryUpdateErrorItem>) -> Unit,
@@ -84,7 +85,10 @@ fun LibraryUpdateErrorScreen(
     val listState = rememberLazyListState()
 
     var collapsed by remember(state.bySource) { mutableStateOf(emptySet<Long>()) }
-    val uiModels = remember(state, collapsed) { state.getUiModel(collapsed) }
+    // KMK -->
+    val unknownError = stringResource(MR.strings.unknown_error)
+    val uiModels = remember(state, collapsed, unknownError) { state.getUiModel(collapsed, unknownError) }
+    // KMK <--
     val headerIndexes = remember(uiModels) {
         uiModels.withIndex()
             .filter { it.value is LibraryUpdateErrorUiModel.Header }
@@ -141,7 +145,9 @@ fun LibraryUpdateErrorScreen(
                 onClickUnselectAll = { onSelectAll(false) },
                 onClickSelectAll = { onSelectAll(true) },
                 onClickInvertSelection = onInvertSelection,
-                onClickDeleteErrors = onErrorsDelete,
+                // KMK -->
+                onClickDeleteErrors = { onDelete(state.selected) },
+                // KMK <--
                 // KMK -->
                 onSmartRepairClicked = { onSmartRepairClicked(state.selected) },
                 // KMK <--
@@ -194,7 +200,9 @@ fun LibraryUpdateErrorScreen(
                         onErrorSelected = onErrorSelected,
                         onClick = onClick,
                         onClickCover = onClickCover,
-                        onDelete = onErrorDelete,
+                        // KMK -->
+                        onDelete = { onDelete(listOf(it)) },
+                        // KMK <--
                         // KMK -->
                         onRepair = onSmartRepairClicked,
                         // KMK <--
@@ -362,7 +370,9 @@ private fun LibraryUpdateErrorAppBar(
             AppBarActions(
                 persistentListOf(
                     AppBar.Action(
-                        title = "Починить выбранные (Радар)",
+                        // KMK -->
+                        title = stringResource(KMR.strings.error_log_repair_selected),
+                        // KMK <--
                         icon = Icons.Outlined.Build,
                         onClick = onSmartRepairClicked,
                     ),
