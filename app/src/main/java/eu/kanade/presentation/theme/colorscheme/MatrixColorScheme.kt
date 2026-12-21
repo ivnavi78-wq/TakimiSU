@@ -35,7 +35,9 @@ internal object MatrixColorScheme : BaseColorScheme() {
         surface = Color(0xFF111111),
         onSurface = Color(0xFFFFFFFF),
         surfaceVariant = Color(0xFF212121),
-        onSurfaceVariant = Color(0xFFD8FFFFFF),
+        // KMK -->
+        onSurfaceVariant = Color(0xFFE2E2E6),
+        // KMK <--
         surfaceTint = Color(0xFF00FF00),
         inverseSurface = Color(0xFFFAFAFA),
         inverseOnSurface = Color(0xFF313131),
@@ -61,7 +63,9 @@ internal object MatrixColorScheme : BaseColorScheme() {
         surface = Color(0xFF000000),
         onSurface = Color(0xFFFFFFFF),
         surfaceVariant = Color(0xFF111111),
-        onSurfaceVariant = Color(0xFFD849454E),
+        // KMK -->
+        onSurfaceVariant = Color(0xFFE2E2E6),
+        // KMK <--
         surfaceTint = Color(0xFF00FF00),
         inverseSurface = Color(0xFF424242),
         inverseOnSurface = Color(0xFFFAFAFA),

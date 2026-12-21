@@ -63,6 +63,20 @@ class AmoledColorSchemeTest {
         }
     }
 
+    // KMK -->
+    @Test
+    fun `variant text is opaque and legible even in light schemes with dark panels`() {
+        for (palette in listOf(CloudflareColorScheme, DoomColorScheme, MatrixColorScheme, SapphireColorScheme)) {
+            for (scheme in listOf(palette.darkScheme, palette.lightScheme)) {
+                assertEquals(1f, scheme.onSurfaceVariant.alpha)
+                for (surface in listOf(scheme.surface, scheme.surfaceVariant)) {
+                    assertTrue(contrastRatio(scheme.onSurfaceVariant, surface) >= 4.5f, palette.javaClass.simpleName)
+                }
+            }
+        }
+    }
+    // KMK <--
+
     @Test
     fun `normal themes and dynamic elevated roles remain intact`() {
         val palette = TachiyomiColorScheme

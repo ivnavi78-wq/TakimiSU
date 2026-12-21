@@ -17,6 +17,7 @@
 
         <ImageView
             android:id="@+id/reorder"
+            android:contentDescription="@string/action_sort"
             android:layout_width="48dp"
             android:layout_height="0dp"
             android:layout_alignParentStart="true"
@@ -31,6 +32,7 @@
 
         <ImageView
             android:id="@+id/cover"
+            android:contentDescription="@string/manga_cover"
             android:layout_width="0dp"
             android:layout_height="90dp"
             android:scaleType="centerCrop"
@@ -84,7 +86,7 @@
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:orientation="horizontal"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toEndOf="@+id/cover"
@@ -92,11 +94,11 @@
 
             <ImageButton
                 android:id="@+id/remove"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:contentDescription="@string/action_delete"
-                android:padding="8dp"
+                android:padding="12dp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toStartOf="@+id/download"
                 app:layout_constraintStart_toStartOf="parent"
@@ -105,11 +107,11 @@
 
             <ImageButton
                 android:id="@+id/download"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:contentDescription="@string/pref_download_new"
-                android:padding="8dp"
+                android:padding="12dp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toStartOf="@+id/get_chapter_updates"
                 app:layout_constraintStart_toEndOf="@+id/remove"
@@ -118,11 +120,11 @@
 
             <ImageButton
                 android:id="@+id/get_chapter_updates"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:contentDescription="@string/fetch_chapter_updates"
-                android:padding="8dp"
+                android:padding="12dp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toEndOf="@+id/download"

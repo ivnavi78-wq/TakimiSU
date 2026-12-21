@@ -10,7 +10,7 @@ import eu.kanade.presentation.theme.colorscheme.AndroidViewColorScheme
  * @param isPriorityOrder if deduplication mode is based on priority
  */
 class EditMergedMangaAdapter(
-    listener: EditMergedSettingsState,
+    private val listener: EditMergedSettingsState,
     var isPriorityOrder: Boolean,
     // KMK -->
     val colorScheme: AndroidViewColorScheme,
@@ -32,8 +32,14 @@ class EditMergedMangaAdapter(
 
         // KMK -->
         fun onOpenEntryClick(position: Int)
+        fun moveByPriority(id: Long, delta: Int): Boolean
         // KMK <--
     }
+
+    // KMK --> Recycled rows must use pending dialog choices, not the initial snapshot.
+    fun pendingReference(item: EditMergedMangaItem) = listener.mergedMangas
+        .firstOrNull { it.second.id == item.mergedMangaReference.id }?.second ?: item.mergedMangaReference
+    // KMK <--
 
     override fun onSetPrioritySort(isPriorityOrder: Boolean) {
         isHandleDragEnabled = isPriorityOrder

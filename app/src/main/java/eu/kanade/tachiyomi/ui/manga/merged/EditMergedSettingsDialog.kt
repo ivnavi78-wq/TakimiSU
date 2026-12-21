@@ -109,6 +109,24 @@ class EditMergedSettingsState(
     }
 
     // KMK -->
+    override fun moveByPriority(id: Long, delta: Int): Boolean {
+        val adapter = mergedMangaAdapter ?: return false
+        if (!adapter.isPriorityOrder || (delta != -1 && delta != 1)) return false
+        val byId = mergedMangas.associateBy { it.second.id }
+        val order = adapter.currentItems.map { it.mergedMangaReference.id }.toMutableList()
+        if (order.size != mergedMangas.size || order.toSet() != byId.keys) return false
+        val from = order.indexOf(id)
+        val to = from + delta
+        if (from == -1 || to !in order.indices) return false
+        order.add(to, order.removeAt(from))
+        mergedMangas = order.mapIndexed { index, key ->
+            val (manga, reference) = byId.getValue(key)
+            manga to reference.copy(chapterPriority = index)
+        }
+        adapter.updateDataSet(mergedMangas.map { it.toModel() })
+        return true
+    }
+
     override fun onOpenEntryClick(position: Int) {
         val mergedMangaAdapter = mergedMangaAdapter ?: return
         val mergeMangaReference = mergedMangaAdapter.currentItems.getOrNull(position)?.mergedMangaReference ?: return

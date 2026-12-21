@@ -1,14 +1,19 @@
 package eu.kanade.tachiyomi.ui.manga.merged
 
 import android.view.View
+import androidx.core.view.ViewCompat
+import coil3.dispose
 import coil3.load
 import coil3.request.transformations
 import coil3.transform.RoundedCornersTransformation
 import eu.davidea.viewholders.FlexibleViewHolder
 import eu.kanade.tachiyomi.databinding.EditMergedSettingsItemBinding
 import eu.kanade.tachiyomi.util.system.dpToPx
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.manga.model.MergedMangaReference
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -20,6 +25,13 @@ class EditMergedMangaHolder(view: View, val adapter: EditMergedMangaAdapter) : F
     init {
         setDragHandleView(binding.reorder)
         // KMK -->
+        // Use the bound identity. Positions can change when another entry is moved.
+        for ((label, offset) in listOf(KMR.strings.action_move_up to -1, KMR.strings.action_move_down to 1)) {
+            ViewCompat.addAccessibilityAction(binding.reorder, view.context.stringResource(label)) { _, _ ->
+                adapter.isPriorityOrder && ::reference.isInitialized &&
+                    adapter.editMergedMangaItemListener.moveByPriority(reference.id, offset)
+            }
+        }
         binding.cover.setOnClickListener {
             adapter.editMergedMangaItemListener.onOpenEntryClick(bindingAdapterPosition)
         }
@@ -42,7 +54,14 @@ class EditMergedMangaHolder(view: View, val adapter: EditMergedMangaAdapter) : F
     }
 
     fun bind(item: EditMergedMangaItem) {
-        reference = item.mergedMangaReference
+        // KMK -->
+        reference = adapter.pendingReference(item)
+        setHandelAlpha(adapter.isPriorityOrder)
+        if (item.mergedManga == null) {
+            binding.cover.dispose()
+            binding.cover.setImageDrawable(null)
+        }
+        // KMK <--
         item.mergedManga?.let {
             binding.cover.load(it) {
                 transformations(RoundedCornersTransformation(4.dpToPx.toFloat()))
@@ -51,16 +70,21 @@ class EditMergedMangaHolder(view: View, val adapter: EditMergedMangaAdapter) : F
 
         binding.title.text = Injekt.get<SourceManager>().getOrStub(item.mergedMangaReference.mangaSourceId).toString()
         binding.subtitle.text = item.mergedManga?.title
-        updateDownloadChaptersIcon(item.mergedMangaReference.downloadChapters)
-        updateChapterUpdatesIcon(item.mergedMangaReference.getChapterUpdates)
+        updateDownloadChaptersIcon(reference.downloadChapters)
+        updateChapterUpdatesIcon(reference.getChapterUpdates)
 
         // KMK -->
+        binding.cover.contentDescription = listOfNotNull(binding.subtitle.text, binding.title.text)
+            .filter { it.isNotBlank() }.joinToString(", ")
         binding.holder.setCardBackgroundColor(adapter.colorScheme.surfaceElevation)
         binding.remove.imageTintList = adapter.colorScheme.imageButtonTintList
         // KMK <--
     }
 
     fun setHandelAlpha(isPriorityOrder: Boolean) {
+        // KMK -->
+        binding.reorder.importantForAccessibility = if (isPriorityOrder) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        // KMK <--
         binding.reorder.alpha = when (isPriorityOrder) {
             true -> 1F
             false -> 0.5F
@@ -76,6 +100,9 @@ class EditMergedMangaHolder(view: View, val adapter: EditMergedMangaAdapter) : F
             // KMK <--
         }
 
+        // KMK -->
+        binding.download.stateDescription = binding.root.context.stringResource(if (setTint) MR.strings.on else MR.strings.off)
+        // KMK <--
         binding.download.drawable.setTint(color)
     }
 
@@ -88,6 +115,9 @@ class EditMergedMangaHolder(view: View, val adapter: EditMergedMangaAdapter) : F
             // KMK <--
         }
 
+        // KMK -->
+        binding.getChapterUpdates.stateDescription = binding.root.context.stringResource(if (setTint) MR.strings.on else MR.strings.off)
+        // KMK <--
         binding.getChapterUpdates.drawable.setTint(color)
     }
 }
