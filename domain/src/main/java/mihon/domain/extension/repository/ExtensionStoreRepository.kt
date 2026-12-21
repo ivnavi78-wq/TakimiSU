@@ -11,8 +11,8 @@ interface ExtensionStoreRepository {
     suspend fun insertFromPreference(indexUrl: String, name: String)
 
     // KMK -->
-    /** Refreshes the metadata of every saved store. */
-    suspend fun refreshAll(): ExtensionStoresRefresh
+    /** Refreshes metadata only for enabled stores. */
+    suspend fun refreshAll(disabledRepos: Set<String>): ExtensionStoresRefresh
     // KMK <--
 
     suspend fun fetchExtensions(

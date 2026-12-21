@@ -7,8 +7,8 @@ class UpdateExtensionStores(
     private val repository: ExtensionStoreRepository,
 ) {
     // KMK -->
-    suspend operator fun invoke(): ExtensionStoresRefresh {
-        return repository.refreshAll()
+    suspend operator fun invoke(disabledRepos: Set<String>): ExtensionStoresRefresh {
+        return repository.refreshAll(disabledRepos)
     }
     // KMK <--
 }

@@ -21,7 +21,9 @@ class RefreshExtensionStores(
      * Disabled stores are left out: nothing is fetched from them, so the user doesn't need to act.
      */
     suspend operator fun invoke(): List<ChangedExtensionStore> {
-        val refresh = updateExtensionStores()
+        // KMK --> Apply the opt-out before metadata requests too. A store can be disabled while a refresh is in flight.
+        val refresh = updateExtensionStores(sourcePreferences.disabledRepos().get())
+        // KMK <--
         if (refresh.renamed.isNotEmpty()) {
             sourcePreferences.disabledRepos().getAndSet { it.remapIndexUrls(refresh.renamed) }
         }

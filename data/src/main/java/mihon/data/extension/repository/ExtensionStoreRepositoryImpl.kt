@@ -1,5 +1,6 @@
 package mihon.data.extension.repository
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
@@ -43,7 +44,7 @@ class ExtensionStoreRepositoryImpl(
     }
 
     // KMK -->
-    override suspend fun refreshAll(): ExtensionStoresRefresh {
+    override suspend fun refreshAll(disabledRepos: Set<String>): ExtensionStoresRefresh {
         val renamed = mutableMapOf<String, String>()
         val changed = mutableListOf<ChangedExtensionStore>()
         // KMK <--
@@ -55,7 +56,9 @@ class ExtensionStoreRepositoryImpl(
                 .associateBy { it.indexUrl }
                 .toMutableMap()
             savedStores.values.toList().forEach { store ->
-                service.fetch(store.indexUrl)
+                // Leave disabled identities in savedStores to prevent another store from taking their URL.
+                if (store.indexUrl in disabledRepos) return@forEach
+                service.fetch(store.indexUrl, disabledRepos)
                     // KMK <--
                     .mapCatching {
                         // KMK -->
@@ -64,9 +67,7 @@ class ExtensionStoreRepositoryImpl(
                         // under this store's signing key and name.
                         if (!store.canBeRefreshedTo(it, savedStores.values)) {
                             logcat(LogPriority.WARN) {
-                                "Not refreshing extension store '${store.name} (${store.indexUrl})': it now serves " +
-                                    "'${it.name} (${it.indexUrl})' signed by ${it.signingKey} " +
-                                    "instead of ${store.signingKey}"
+                                "Extension store identity changed. Refresh skipped."
                             }
                             changed += ChangedExtensionStore(store, servedName = it.name)
                             return@mapCatching
@@ -95,15 +96,17 @@ class ExtensionStoreRepositoryImpl(
                         // KMK <--
                     }
                     .onFailure {
-                        logcat(LogPriority.ERROR, it) {
-                            // KMK -->
-                            "Failed to refresh extension store '${store.name} (${store.indexUrl})'"
-                            // KMK <--
-                        }
+                        // KMK --> An exception message or URL can contain a private repository credential.
+                        if (it is CancellationException) throw it
+                        logcat(LogPriority.ERROR) { "Extension store refresh failed (${it.javaClass.simpleName})" }
+                        // KMK <--
                     }
             }
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
+            // KMK -->
+            if (e is CancellationException) throw e
+            logcat(LogPriority.ERROR) { "Extension store operation failed (${e.javaClass.simpleName})" }
+            // KMK <--
         }
         // KMK -->
         return ExtensionStoresRefresh(renamed = renamed, changed = changed)
@@ -142,11 +145,14 @@ class ExtensionStoreRepositoryImpl(
                     // KMK <--
                     .map { store ->
                         async {
-                            service.getExtensions(store).onFailure {
-                                this@ExtensionStoreRepositoryImpl.logcat(LogPriority.ERROR, it) {
-                                    "Failed to fetch extensions for store '${store.name} (${store.indexUrl})'"
+                            // KMK -->
+                            service.getExtensions(store, disabledRepos).onFailure {
+                                if (it is CancellationException) throw it
+                                this@ExtensionStoreRepositoryImpl.logcat(LogPriority.ERROR) {
+                                    "Extension list fetch failed (${it.javaClass.simpleName})"
                                 }
                             }
+                            // KMK <--
                         }
                     }
                     .awaitAll()
@@ -160,7 +166,10 @@ class ExtensionStoreRepositoryImpl(
                 // KMK <--
             }
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
+            // KMK -->
+            if (e is CancellationException) throw e
+            logcat(LogPriority.ERROR) { "Extension store operation failed (${e.javaClass.simpleName})" }
+            // KMK <--
             // KMK -->
             FetchedExtensions()
             // KMK <--

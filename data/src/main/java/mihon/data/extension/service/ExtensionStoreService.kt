@@ -8,7 +8,7 @@ import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.okio.decodeFromBufferedSource
 import kotlinx.serialization.protobuf.ProtoBuf
-import logcat.LogPriority
+import mihon.data.extension.model.BaseNetworkExtensionStore
 import mihon.data.extension.model.NetworkExtensionStore
 import mihon.data.extension.model.NetworkLegacyExtension
 import mihon.data.extension.model.NetworkLegacyExtensionRepo
@@ -20,7 +20,6 @@ import mihon.domain.extension.model.NO_SIGNING_KEY
 import okio.BufferedSource
 import okio.buffer
 import okio.gzip
-import tachiyomi.core.common.util.system.logcat
 import kotlin.coroutines.cancellation.CancellationException
 
 class ExtensionStoreService(
@@ -28,58 +27,71 @@ class ExtensionStoreService(
     private val json: Json,
     private val protoBuf: ProtoBuf,
 ) {
-    suspend fun fetch(indexUrl: String): Result<ExtensionStore> {
-        var updatedIndexUrl: String = indexUrl
-        return try {
-            // KMK -->
-            val store = network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().use { response ->
-                val source = response.body.source().decompressIfGzipped()
-                // KMK <--
-                val networkStore = when (source.peek().readByte()) {
-                    // "[..."
-                    0x5B.toByte() -> run {
-                        if (!indexUrl.endsWith("/index.min.json")) {
-                            throw IllegalArgumentException("Provided legacy store url is not valid")
-                        }
-                        updatedIndexUrl = indexUrl.replace("/index.min.json", "/repo.json")
-                        network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().use {
-                            json.decodeFromBufferedSource<NetworkLegacyExtensionRepo>(it.body.source())
-                        }
-                    }
-                    // "{..."
-                    0x7B.toByte() -> try {
-                        json.decodeFromBufferedSource<NetworkLegacyExtensionRepo>(source.peek())
-                        // KMK -->
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        // KMK <--
-                        json.decodeFromBufferedSource<NetworkExtensionStore>(source)
-                    }
-                    else -> protoBuf.decodeFromByteArray<NetworkExtensionStore>(source.readByteArray())
-                }
-
-                if (networkStore is NetworkLegacyExtensionRepo && networkStore.indexV2 != null) {
-                    return fetch(networkStore.indexV2)
-                }
-
-                networkStore.toExtensionStore(updatedIndexUrl)
+    // KMK -->
+    suspend fun fetch(indexUrl: String, disabledRepos: Set<String> = emptySet()): Result<ExtensionStore> {
+        val seen = mutableSetOf<String>()
+        var url = indexUrl
+        try {
+            while (true) {
+                check(url !in disabledRepos) { "Extension store disabled" }
+                check(seen.size < 5 && seen.add(url)) { "Invalid extension store forwarding chain" }
+                val (resolved, store) = fetchMetadata(url, disabledRepos)
+                val next = (store as? NetworkLegacyExtensionRepo)?.indexV2
+                if (next == null) return Result.success(store.toExtensionStore(resolved))
+                url = next
             }
-            Result.success(store)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) {
-                "Failed to add extension store '$updatedIndexUrl'"
-            }
-            Result.failure(e)
+            // Report the original failure to the caller, without copying the URL to logcat.
+            return Result.failure(e)
         }
     }
 
-    suspend fun getExtensions(store: ExtensionStore): Result<List<Extension.Available>> {
+    private suspend fun fetchMetadata(indexUrl: String, disabledRepos: Set<String>): Pair<String, BaseNetworkExtensionStore> {
+        var updatedIndexUrl: String = indexUrl
+        val store = network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().use { response ->
+            val source = response.body.source().decompressIfGzipped()
+            val networkStore = when (source.peek().readByte()) {
+                // "[..."
+                0x5B.toByte() -> run {
+                    if (!indexUrl.endsWith("/index.min.json")) {
+                        throw IllegalArgumentException("Provided legacy store url is not valid")
+                    }
+                    updatedIndexUrl = indexUrl.replace("/index.min.json", "/repo.json")
+                    check(updatedIndexUrl !in disabledRepos) { "Extension store disabled" }
+                    network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().use {
+                        json.decodeFromBufferedSource<NetworkLegacyExtensionRepo>(it.body.source())
+                    }
+                }
+                // "{..."
+                0x7B.toByte() -> try {
+                    json.decodeFromBufferedSource<NetworkLegacyExtensionRepo>(source.peek())
+                    // KMK -->
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    // KMK <--
+                    json.decodeFromBufferedSource<NetworkExtensionStore>(source)
+                }
+                else -> protoBuf.decodeFromByteArray<NetworkExtensionStore>(source.readByteArray())
+            }
+            updatedIndexUrl to networkStore
+        }
+        return store
+    }
+
+    suspend fun getExtensions(store: ExtensionStore, disabledRepos: Set<String>): Result<List<Extension.Available>> {
         return try {
+            val endpoint = store.extensionListUrl ?: if (store.isLegacy) {
+                store.indexUrl.removeSuffix("/repo.json") + "/index.min.json"
+            } else {
+                store.indexUrl
+            }
+            check(store.indexUrl !in disabledRepos && endpoint !in disabledRepos) { "Extension store disabled" }
+            // KMK <--
             val extensions = if (store.extensionListUrl != null) {
                 // KMK -->
-                network.client.newCall(GET(store.extensionListUrl!!)).awaitSuccess().use { response ->
+                network.client.newCall(GET(endpoint)).awaitSuccess().use { response ->
                     val source = response.body.source().decompressIfGzipped()
                     // KMK <--
                     when (source.peek().readByte()) {
@@ -93,7 +105,7 @@ class ExtensionStoreService(
                 }
             } else if (!store.isLegacy) {
                 // KMK -->
-                network.client.newCall(GET(store.indexUrl)).awaitSuccess().use { response ->
+                network.client.newCall(GET(endpoint)).awaitSuccess().use { response ->
                     val source = response.body.source().decompressIfGzipped()
                     // KMK <--
                     when (source.peek().readByte()) {
@@ -119,7 +131,7 @@ class ExtensionStoreService(
             } else {
                 val storeBaseUrl = store.indexUrl.removeSuffix("/repo.json")
                 // KMK -->
-                network.client.newCall(GET("$storeBaseUrl/index.min.json")).awaitSuccess().use { response ->
+                network.client.newCall(GET(endpoint)).awaitSuccess().use { response ->
                     val source = response.body.source()
                     // KMK <--
                     json.decodeFromBufferedSource<List<NetworkLegacyExtension>>(source)

@@ -1,5 +1,5 @@
 name: TakimiSU Verification Only
-# Verify feedback 202 fixes for library updates, search, Radar, offline reading and backup review.
+# Verify repository opt-outs, extension updates, backup review, and the app regressions without publication.
 
 on:
   push:
