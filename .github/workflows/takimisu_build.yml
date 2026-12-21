@@ -85,6 +85,11 @@ jobs:
       - name: Benchmark synthetic database identity queries
         run: python3 scripts/benchmark_database_identity_queries.py
 
+      - name: Verify interrupted restores with 450000 chapters on both page sizes
+        run: |
+          python3 scripts/benchmark_database_restore.py --page-size 4096
+          python3 scripts/benchmark_database_restore.py --page-size 16384
+
       - name: Formatting check (before APK)
         run: ./gradlew spotlessCheck --daemon
 
@@ -94,7 +99,7 @@ jobs:
       - name: Run regression tests
         id: regression
         env:
-          # Exercise the optional 2,000-title synthetic backup only at named performance checkpoints.
+          # Exercise the 64,000- and 450,000-chapter synthetic backups at performance checkpoints.
           TAKIMISU_BACKUP_BENCHMARK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[backup-benchmark]') && '1' || '0' }}
         run: ./gradlew -I "$RUNNER_TEMP/r7a-metadata.init.gradle" :domain:testDebugUnitTest :core:common:testDebugUnitTest :app:testDebugUnitTest --daemon --profile -PtakimisuStableTestBuildTime=true
 
