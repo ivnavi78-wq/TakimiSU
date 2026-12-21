@@ -20,15 +20,24 @@ class SmartSourceSearchEngine(
 
     override fun rejectAmbiguousResults(): Boolean = strictSelection
 
-    suspend fun regularSearch(
+    // KMK -->
+    internal suspend fun findReplacement(
         source: Source,
-        title: String,
-        referenceTitles: List<String> = emptyList(),
+        original: Manga,
+        referenceTitles: List<String>,
+        deep: Boolean,
     ): Manga? {
-        return regularSearch(makeSearchAction(source), title, referenceTitles).let {
-            it?.toDomainManga(source.id)
+        val search = makeSearchAction(source)
+        // An obsolete card often has the same title and would tie with its replacement.
+        val replacements: SearchAction<SManga> = { query -> search(query).migrationCandidates(source.id, original) }
+        val match = if (deep) {
+            deepSearch(replacements, original.title, referenceTitles)
+        } else {
+            regularSearch(replacements, original.title, referenceTitles)
         }
+        return match?.toDomainManga(source.id)
     }
+    // KMK <--
 
     suspend fun deepSearch(
         source: Source,
@@ -46,6 +55,11 @@ class SmartSourceSearchEngine(
         }
     }
 }
+
+// KMK -->
+internal fun List<SManga>.migrationCandidates(sourceId: Long, original: Manga): List<SManga> =
+    filter { it.url.isNotBlank() && (sourceId != original.source || it.url != original.url) }
+// KMK <--
 
 internal suspend fun <T> migrationRequest(sourceId: Long, block: suspend () -> T): T =
     SourceRateLimiter.withPermitOrDefer(sourceId, SourceRequestPriority.USER_ACTION) {

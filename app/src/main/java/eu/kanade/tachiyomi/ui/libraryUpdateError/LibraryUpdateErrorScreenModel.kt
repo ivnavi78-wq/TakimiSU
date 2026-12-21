@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.presentation.libraryUpdateError.components.LibraryUpdateErrorUiModel
+import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
 import eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import kotlinx.coroutines.flow.collectLatest
@@ -95,6 +96,19 @@ class LibraryUpdateErrorScreenModel(
 
 // KMK -->
 internal fun LibraryUpdateErrorWithRelations.snapshot() = LibraryUpdateError(errorId, mangaId, messageId, lastUpdate)
+
+internal enum class RepairScope {
+    DEFAULT,
+    SAME_SOURCE_ONLY,
+    INCLUDE_TEMPORARY,
+    ;
+
+    fun accepts(category: RadarErrorCategory): Boolean = when (category) {
+        RadarErrorCategory.URL_OR_404 -> true
+        RadarErrorCategory.DEAD_OR_MISSING_SOURCE -> this != SAME_SOURCE_ONLY
+        RadarErrorCategory.TEMPORARY_OR_AUTH -> this == INCLUDE_TEMPORARY
+    }
+}
 // KMK <--
 
 @Immutable
@@ -139,12 +153,7 @@ data class LibraryUpdateErrorScreenState(
             val expanded = selectionMode || id !in collapsed
             // KMK -->
             val actionable = if (expanded && !selectionMode) entries else emptyList()
-            val repair = actionable.filter {
-                when (kind(it)) {
-                    RadarErrorPolicy.Kind.MISSING_SOURCE, RadarErrorPolicy.Kind.URL_CHANGED -> true
-                    else -> false
-                }
-            }
+            val repair = actionable.filter { RepairScope.DEFAULT.accepts(RadarErrorPolicy.repairCategory(kind(it))) }
             val login = actionable.filter { kind(it) == RadarErrorPolicy.Kind.AUTH_REQUIRED }
             add(LibraryUpdateErrorUiModel.Header(id, title, entries, expanded, repair, login))
             // KMK <--

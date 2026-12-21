@@ -50,6 +50,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.TakimiTitleEngine
 import tachiyomi.core.common.util.lang.withIOContext
@@ -66,6 +68,7 @@ import tachiyomi.domain.manga.model.workTitles
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -175,7 +178,19 @@ internal data class RadarScanResult(
     val review: RadarReview?,
     val cached: Boolean = false,
     val reasons: Map<String, Int>? = null,
-)
+    val incomplete: Boolean = false,
+) {
+    val dataPath: String
+        get() = when {
+            cached -> "cache"
+            review != null -> "review"
+            match != null -> "match"
+            incomplete -> "partial"
+            else -> "no_match"
+        }
+}
+
+private class RadarSourceTimeout : java.net.SocketTimeoutException("Radar source timeout")
 
 @Serializable
 private data class RadarCacheEntry(
@@ -282,7 +297,13 @@ class SourceRadar(
         automatic: Boolean = !force,
     ): RadarScanResult? {
         suspend fun scan(): RadarScanResult? = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
-            scanUnlocked(manga, force, replacementMode, automatic)
+            try {
+                scanUnlocked(manga, force, replacementMode, automatic)
+            } catch (e: CancellationException) {
+                // Only the scan holding this title's lock may clear its progress.
+                setStatus(manga.id, null)
+                throw e
+            }
         }
         // Batch timing is recorded once, not for every title in a large library.
         return if (batchState.value.isRunning || automatic) {
@@ -495,12 +516,22 @@ class SourceRadar(
         // KMK <--
 
         if (candidateSources.isEmpty()) {
+            // KMK -->
+            if (deferredSources.isNotEmpty()) {
+                val paused = deferredSources.size
+                setStatus(manga.id, Injekt.get<Application>().stringResource(KMR.strings.takimi_radar_partial, paused))
+                return@withIOContext RadarScanResult(
+                    match = null,
+                    review = null,
+                    reasons = mapOf("checked" to 0, "matched" to 0, "failed" to 0, "deferred" to paused),
+                    incomplete = true,
+                )
+            }
+            // KMK <--
             setStatus(
                 manga.id,
                 "Нет других активных источников (язык: ${currentLang ?: "любой"}). Проверьте настройки Радара.",
             )
-            // No eligible source may simply mean that all sources are cooling down.
-            // Do not cache this as a verified negative search.
             return@withIOContext null
         }
 
@@ -542,11 +573,22 @@ class SourceRadar(
         } else {
             candidateSources.firstOrNull { it.id == preferredDonorSource }
         }
-        val batches = if (knownSource != null) {
-            listOf(listOf(knownSource)) + candidateSources.filterNot { it.id == knownSource.id }.chunked(2)
-        } else {
-            candidateSources.chunked(2)
+        // KMK -->
+        val stopAfterPriority = !effectiveReplacement && localGapRanges.isEmpty() && priorityTokens.isNotEmpty()
+        val remaining = candidateSources.filterNot { it.id == knownSource?.id }
+        val batches = listOfNotNull(knownSource?.let { listOf(it) }) + remaining.radarSourceBatches(
+            manual = force && !automatic && !batchState.value.isRunning,
+            canStopAfterPair = stopAfterPriority,
+        ) { source ->
+            try {
+                source.baseUrl.toHttpUrlOrNull()?.host?.trimEnd('.')?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
         }
+        // KMK <--
         for ((batchIndex, batch) in batches.withIndex()) {
             val confirmed = bestMatch
             if (!force && !effectiveReplacement && confirmed != null) {
@@ -556,10 +598,12 @@ class SourceRadar(
                 val needsContinuation = !isCompletedAndRead && initialChapters.count { !it.read } <= 1
                 if (coversGaps && (!needsContinuation || confirmed.aheadBy > 0)) break
             }
-            if (!effectiveReplacement && localGapRanges.isEmpty() && priorityTokens.isNotEmpty() && bestMatch != null) {
+            // KMK -->
+            if (stopAfterPriority && bestMatch != null) {
                 val allNonPriority = batch.all { priorityRankForSourceName(it.name, priorityTokens) == Int.MAX_VALUE }
                 if (allNonPriority) break
             }
+            // KMK <--
             if (!force && batchIndex > 0) delay(RADAR_REQUEST_DELAY_MILLIS)
             val batchResults = LibraryUpdateJob.withRadarNetworkAccess(automatic = automatic) {
                 if (!snapshotStillCurrent()) return@withRadarNetworkAccess null
@@ -638,7 +682,9 @@ class SourceRadar(
                                 }
                             }
                             if (!completedNormally && sourceError == null) {
-                                sourceError = java.net.SocketTimeoutException("Radar source timeout")
+                                // KMK -->
+                                sourceError = RadarSourceTimeout()
+                                // KMK <--
                             }
                             Triple(candidateSource, sourceError, remoteHit)
                         }
@@ -655,6 +701,11 @@ class SourceRadar(
                 if (sourceError != null) {
                     val errorReason = shortErrorLabel(sourceError)
                     failedSources++
+                    // KMK -->
+                    val cause = if (sourceError is RadarSourceTimeout) "deadline" else SourceFailureSignal.remoteReason(sourceError)
+                    val label = "source_$cause"
+                    reasons[label] = (reasons[label] ?: 0) + 1
+                    // KMK <--
                     if (errorDetails.size < 4) {
                         errorDetails.add("${candidateSource.name} ($errorReason)")
                     }
@@ -664,6 +715,9 @@ class SourceRadar(
                     recordSourceSuccess(candidateSource.id)
                 }
                 if (remoteHit == null) {
+                    // KMK -->
+                    reasons["unmatched"] = (reasons["unmatched"] ?: 0) + 1
+                    // KMK <--
                     if (emptyDetails.size < 4) {
                         emptyDetails.add(candidateSource.name)
                     }
@@ -708,6 +762,10 @@ class SourceRadar(
                     coveredMissingChapters = coveredMissing,
                 )
                 val reason = continuation.review
+                if (remoteMax <= currentMax) {
+                    val label = if (remoteMax == currentMax) "same_max" else "behind"
+                    reasons[label] = (reasons[label] ?: 0) + 1
+                }
                 if (reason != null) {
                     val label = reason.name.lowercase()
                     reasons[label] = (reasons[label] ?: 0) + 1
@@ -776,6 +834,10 @@ class SourceRadar(
             bestMatch = bestMatch.copy(alternatives = topAlternatives)
         }
 
+        // KMK -->
+        val unavailable = failedSources + deferredSources.size
+        if (deferredSources.isNotEmpty()) reasons["deferred"] = deferredSources.size
+        // KMK <--
         if (bestMatch != null) {
             setStatus(manga.id, null)
         } else {
@@ -800,7 +862,15 @@ class SourceRadar(
             } else {
                 summaryLine
             }
-            setStatus(manga.id, fullStatus)
+            // KMK -->
+            val headline = when {
+                unavailable > 0 -> Injekt.get<Application>().stringResource(KMR.strings.takimi_radar_partial, unavailable)
+                !effectiveReplacement && !hasGaps && matchedSources > 0 && highestRemoteSeen <= currentMax ->
+                    Injekt.get<Application>().stringResource(KMR.strings.takimi_radar_up_to_date)
+                else -> null
+            }
+            setStatus(manga.id, if (headline == null) fullStatus else "$headline\n$fullStatus")
+            // KMK <--
         }
 
         // Publication is local cache work, not another network request. Recheck
@@ -810,10 +880,12 @@ class SourceRadar(
             return@withIOContext null
         }
         // KMK -->
+        currentCoroutineContext().ensureActive()
         val result = RadarScanResult(
             bestMatch,
             review.takeIf { bestMatch == null },
             reasons = reasons + mapOf("checked" to checkedSources, "matched" to matchedSources, "failed" to failedSources),
+            incomplete = unavailable > 0,
         )
         // A partial or failed scan is not proof that no donor exists.
         if (bestMatch != null || RadarCachePolicy.canCacheNegative(checkedSources, candidateSources.size, failedSources, deferredSources.size)) {
@@ -1240,12 +1312,18 @@ class SourceRadar(
         localChapters: List<Chapter>,
         trySameSourceFirst: Boolean,
         automatic: Boolean = true,
+        // KMK -->
+        sameSourceOnly: Boolean = false,
+        // KMK <--
     ): RadarRepairCandidate? = findRepairCandidates(
         manga = manga,
         localChapters = localChapters,
         trySameSourceFirst = trySameSourceFirst,
         maxCandidates = 1,
         automatic = automatic,
+        // KMK -->
+        sameSourceOnly = sameSourceOnly,
+        // KMK <--
     ).firstOrNull()
 
     suspend fun findRepairCandidates(
@@ -1256,12 +1334,21 @@ class SourceRadar(
         automatic: Boolean = true,
         // KMK -->
         requestedChapter: ChapterIdentity.Key? = null,
+        sameSourceOnly: Boolean = false,
         // KMK <--
     ): List<RadarRepairCandidate> = scanLocks[(manga.id.hashCode() and Int.MAX_VALUE) % scanLocks.size].withLock {
         if (automatic && (!isAutoScanEnabled() || isMangaIgnored(manga.id))) return@withLock emptyList()
         // KMK -->
         TakimiTimings.measure(TakimiTimings.Metric.REPAIR_SEARCH, maxCandidates) {
-            findRepairCandidatesUnlocked(manga, localChapters, trySameSourceFirst, maxCandidates, automatic, requestedChapter)
+            findRepairCandidatesUnlocked(
+                manga,
+                localChapters,
+                trySameSourceFirst,
+                maxCandidates,
+                automatic,
+                requestedChapter,
+                sameSourceOnly = sameSourceOnly,
+            )
         }
         // KMK <--
     }
@@ -1274,6 +1361,7 @@ class SourceRadar(
         automatic: Boolean,
         // KMK -->
         requestedChapter: ChapterIdentity.Key?,
+        sameSourceOnly: Boolean,
     ): List<RadarRepairCandidate> = withIOContext {
         fun includesRequested(hit: RemoteChapterHit): Boolean {
             val key = requestedChapter ?: return true
@@ -1328,7 +1416,9 @@ class SourceRadar(
         val found = mutableListOf<RadarRepairCandidate>()
 
         // Step 1: Try repairing broken URL on the SAME source first
-        if (trySameSourceFirst) {
+        // KMK -->
+        if (trySameSourceFirst || sameSourceOnly) {
+            // KMK <--
             val sameSource = sourceManager.get(manga.source) as? CatalogueSource
             if (sameSource != null && sourceAllowed(sameSource.id)) {
                 val sameHit = LibraryUpdateJob.withRadarNetworkAccess(automatic) {
@@ -1376,6 +1466,10 @@ class SourceRadar(
                 }
             }
         }
+
+        // KMK -->
+        if (sameSourceOnly) return@withIOContext found
+        // KMK <--
 
         // Step 2: Search replacement on other online sources
         val pinnedIds = sourcePreferences.pinnedSources().get()

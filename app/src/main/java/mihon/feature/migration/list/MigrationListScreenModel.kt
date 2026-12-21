@@ -230,12 +230,7 @@ class MigrationListScreenModel(
         if (SourceRateLimiter.remainingCooldownMillis(source.id) > 0L) return null
         return try {
             withTimeoutOrNull(15_000L) {
-                val result = if (deep) {
-                    smartSearchEngine.deepSearch(source, manga.title, queries)
-                } else {
-                    smartSearchEngine.regularSearch(source, manga.title, queries)
-                }
-                result?.takeIf { it.url.isNotBlank() && (it.url != manga.url || source.id != manga.source) }
+                smartSearchEngine.findReplacement(source, manga, queries, deep)
             }
         } catch (e: CancellationException) {
             throw e

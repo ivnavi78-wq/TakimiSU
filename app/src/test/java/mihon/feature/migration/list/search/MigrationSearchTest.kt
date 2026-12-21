@@ -1,13 +1,33 @@
 package mihon.feature.migration.list.search
 
+import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.manga.model.Manga
 
 // KMK -->
 class MigrationSearchTest {
+    @Test
+    fun obsoleteCardDoesNotCompeteWithAReplacementOnItsOwnSource() = runBlocking {
+        val original = Manga.create().copy(source = 7L, url = "/old", ogTitle = "Amber Lake")
+        val search = object : BaseSmartSearchEngine<SManga>() {
+            override fun getTitle(result: SManga) = result.originalTitle
+            override fun candidateKey(result: SManga) = result.url
+            override fun rejectAmbiguousResults() = true
+            suspend fun find(sourceId: Long, vararg urls: String): String? {
+                val hits = urls.map { SManga(it, original.title) }
+                return regularSearch({ hits.migrationCandidates(sourceId, original) }, original.title)?.url
+            }
+        }
+        check(search.find(7L, "/old", " ", "/new") == "/new")
+        check(search.find(7L, "/old", "/new", "/other") == null)
+        check(search.find(7L, "/old") == null)
+        check(search.find(8L, "/old") == "/old")
+    }
+
     @Test
     fun verifyInPriorityOrderWithBoundedLookahead() = runBlocking {
         val seen = mutableListOf<Int>()

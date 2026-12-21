@@ -2272,13 +2272,7 @@ class MangaScreenModel(
                     timing,
                     outcome,
                     units = scan?.match?.aheadBy,
-                    dataPath = when {
-                        scan == null -> null
-                        scan.cached -> "cache"
-                        scan.review != null -> "review"
-                        scan.match != null -> "match"
-                        else -> "no_match"
-                    },
+                    dataPath = scan?.dataPath,
                     reasonCounts = scan?.reasons,
                 )
                 // KMK <--

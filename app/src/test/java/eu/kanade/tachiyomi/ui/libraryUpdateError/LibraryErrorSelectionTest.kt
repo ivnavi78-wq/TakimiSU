@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.libraryUpdateError
 
 import eu.kanade.presentation.libraryUpdateError.components.LibraryUpdateErrorUiModel
+import eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
@@ -10,6 +11,18 @@ import tachiyomi.domain.libraryUpdateErrorMessage.model.LibraryUpdateErrorMessag
 
 // KMK -->
 class LibraryErrorSelectionTest {
+    @Test
+    fun `same source repair only searches obsolete URLs and excludes login prompts`() {
+        val obsolete = listOf("Серия со старого API/URL", "Old API/URL", "URL серии изменился", "HTTP 404", "HTTP 410")
+        val missing = "Источник не найден"
+        val messages = obsolete + missing + listOf("HTTP 404. Войдите в аккаунт", "Old API/URL. Login required", "HTTP 451", "timeout")
+        fun selected(scope: RepairScope) = messages.filter { scope.accepts(RadarErrorPolicy.repairCategory(it)) }
+
+        assertEquals(obsolete, selected(RepairScope.SAME_SOURCE_ONLY))
+        assertEquals(obsolete + missing, selected(RepairScope.DEFAULT))
+        assertEquals(messages, selected(RepairScope.INCLUDE_TEMPORARY))
+    }
+
     @Test
     fun `mixed source actions separate access errors from obsolete URLs and skip unrelated failures`() {
         val messages = listOf("HTTP 404. Войдите в аккаунт", "HTTP 401", "Серия со старого API/URL", "HTTP 404", "HTTP 451", "timeout")

@@ -94,6 +94,28 @@ private enum class RepairPhase {
     APPLYING,
 }
 
+// KMK -->
+@Composable
+private fun RepairOption(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+// KMK <--
+
 @Composable
 fun TakimiErrorRepairDialog(
     items: List<LibraryUpdateErrorItem>,
@@ -121,9 +143,13 @@ fun TakimiErrorRepairDialog(
     val restrictedCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.ACCESS_RESTRICTED } }
     val emptyCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.EMPTY_CHAPTERS } }
     val loginCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.AUTH_REQUIRED } }
+    var repairScope by remember { mutableStateOf(RepairScope.DEFAULT) }
+    val sameSourceOnly = repairScope == RepairScope.SAME_SOURCE_ONLY
+    val targetsToScan = remember(classified, repairScope) {
+        classified.filter { (_, _, category) -> repairScope.accepts(category) }
+    }
     // KMK <--
 
-    var includeTemporary by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(RepairPhase.CONFIG) }
     var scanJob by remember { mutableStateOf<Job?>(null) }
 
@@ -139,12 +165,6 @@ fun TakimiErrorRepairDialog(
     fun fmtCh(v: Double): String {
         if (v <= 0.0) return "0"
         return if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(v)
-    }
-
-    val targetsToScan = remember(classified, includeTemporary) {
-        classified.filter { (_, _, cat) ->
-            cat != RadarErrorCategory.TEMPORARY_OR_AUTH || includeTemporary
-        }
     }
 
     fun startScanning() {
@@ -204,13 +224,16 @@ fun TakimiErrorRepairDialog(
 
                 val candidate = withIOContext {
                     // KMK --> The Radar checks cooldowns for each candidate source independently.
-                    if (!includeTemporary && SourceRateLimiter.remainingCooldownMillis(manga.source) > 0L) return@withIOContext null
+                    if (repairScope != RepairScope.INCLUDE_TEMPORARY && SourceRateLimiter.remainingCooldownMillis(manga.source) > 0L) {
+                        return@withIOContext null
+                    }
                     try {
                         radar.findRepairCandidate(
                             manga = manga,
                             localChapters = localChapters,
                             trySameSourceFirst = cat == RadarErrorCategory.URL_OR_404,
                             automatic = false,
+                            sameSourceOnly = sameSourceOnly,
                         )
                     } catch (e: CancellationException) {
                         throw e
@@ -434,26 +457,17 @@ fun TakimiErrorRepairDialog(
                         if (emptyCount > 0) Text(stringResource(KMR.strings.takimi_repair_empty, emptyCount))
                         val otherCount = tempCount - loginCount - restrictedCount - emptyCount
                         if (otherCount > 0) Text(stringResource(KMR.strings.takimi_repair_other, otherCount))
-                        if (tempCount > 0) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    // KMK -->
-                                    .heightIn(min = 48.dp)
-                                    .toggleable(value = includeTemporary, role = Role.Switch) { includeTemporary = it }
-                                    // KMK <--
-                                    .padding(top = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                        if (urlBrokenCount > 0) {
+                            RepairOption(stringResource(KMR.strings.takimi_repair_same_source_only), sameSourceOnly) {
+                                repairScope = if (it) RepairScope.SAME_SOURCE_ONLY else RepairScope.DEFAULT
+                            }
+                        }
+                        if (tempCount > 0 && !sameSourceOnly) {
+                            RepairOption(
+                                label = stringResource(KMR.strings.takimi_repair_optional),
+                                checked = repairScope == RepairScope.INCLUDE_TEMPORARY,
                             ) {
-                                Text(
-                                    text = stringResource(KMR.strings.takimi_repair_optional),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                )
-                                // KMK -->
-                                Switch(checked = includeTemporary, onCheckedChange = null)
-                                // KMK <--
+                                repairScope = if (it) RepairScope.INCLUDE_TEMPORARY else RepairScope.DEFAULT
                             }
                         }
                         Text(

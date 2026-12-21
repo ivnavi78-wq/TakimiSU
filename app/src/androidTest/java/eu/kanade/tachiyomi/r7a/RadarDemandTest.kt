@@ -30,16 +30,20 @@ import java.util.concurrent.atomic.AtomicInteger
 
 // KMK -->
 class RadarDemandTest {
-    private class Donor : HttpSource() {
-        override val name = "Offline catalogue"
+    private class Donor(index: Int = 0) : HttpSource() {
+        override val name = "Offline catalogue $index"
         override val lang = "en"
-        override val baseUrl = "https://fixture.invalid"
+        override val baseUrl = "https://fixture-$index.invalid"
         override val supportsLatest = false
         val requests = AtomicInteger()
 
         @Volatile
         var entered = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<Unit>()
+        val exited = CompletableDeferred<Unit>()
+
+        @Volatile
+        var restricted = false
 
         @Volatile
         var hold = false
@@ -49,6 +53,7 @@ class RadarDemandTest {
 
         override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
             requests.incrementAndGet()
+            if (restricted) error("HTTP 451")
             return MangasPage(
                 listOf(
                     SManga.create().apply {
@@ -69,7 +74,11 @@ class RadarDemandTest {
             requests.incrementAndGet()
             if (hold && fetchChapters) {
                 entered.complete(Unit)
-                resume.await()
+                try {
+                    resume.await()
+                } finally {
+                    exited.complete(Unit)
+                }
             }
             val volume = volumeChapters
             val rows = (volume ?: (1..4).toList()).map { i ->
@@ -148,6 +157,37 @@ class RadarDemandTest {
             val requests = donor.requests.get()
             val cached = checkNotNull(radar.scanWithDetails(tail))
             check(cached.cached && cached.review == uncertain.review && donor.requests.get() == requests)
+            val pool = (1..5).map { Donor(it).apply { hold = true } }
+            registry.value = pool.associateBy { it.id }
+            try {
+                // Repair restricted to the missing original source must not sweep unrelated catalogues.
+                check(radar.findRepairCandidate(tail, emptyList(), true, automatic = false, sameSourceOnly = true) == null)
+                check(pool.all { it.requests.get() == 0 })
+                withTimeout(30000) {
+                    val pending = async { radar.scanWithDetails(tail, force = true) }
+                    pool.take(4).forEach { it.entered.await() }
+                    check(pool.last().requests.get() == 0)
+                    pending.cancelAndJoin()
+                    pool.take(4).forEach { it.exited.await() }
+                    check(pool.last().requests.get() == 0 && tail.id !in SourceRadar.lastStatusMap.value)
+                }
+            } finally {
+                pool.forEach { it.resume.complete(Unit) }
+            }
+            registry.value = pool.take(3).associateBy { it.id }
+            pool[0].volumeChapters = listOf(252, 253)
+            pool[1].volumeChapters = listOf(250, 251)
+            pool[2].restricted = true
+            val partial = checkNotNull(radar.scanWithDetails(tail, force = true))
+            check(partial.dataPath == "partial" && partial.match == null)
+            check(partial.reasons?.get("source_http_451") == 1)
+            check(partial.reasons?.get("same_max") == 1 && partial.reasons?.get("behind") == 1)
+            pool[2].restricted = false
+            pool[2].volumeChapters = (252..257).toList()
+            val recovered = checkNotNull(radar.scanWithDetails(tail))
+            check(!recovered.cached && recovered.match?.aheadBy == 4)
+            SourceRadar.clearCacheForManga(tail.id)
+            registry.value = mapOf(donor.id to donor)
             donor.volumeChapters = null
             SourceRadar.clearCacheForManga(ready.id)
             donor.hold = true
