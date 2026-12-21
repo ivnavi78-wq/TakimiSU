@@ -39,12 +39,15 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.history.model.HistoryUpdate
+import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.track.interactor.GetTracks
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.net.URL
+import java.util.Date
 import java.util.concurrent.TimeUnit
 
 // KMK -->
@@ -366,12 +369,101 @@ class SyncExchangeTest {
             db.await(true) { sql("DELETE FROM sync_write_probe") }
             exchange()
             check(writes().isEmpty())
+
+            verifyLocalHistoryReset(id, saved) {
+                db.await(true) { sql("DELETE FROM sync_write_probe") }
+                exchange()
+                check(writes().isEmpty())
+            }
         } finally {
             db.await(true) {
                 for (table in tables) for (op in operations) sql("DROP TRIGGER probe_${table}_$op")
                 sql("DROP TABLE sync_write_probe")
             }
         }
+    }
+
+    private suspend fun verifyLocalHistoryReset(id: Long, archived: BackupManga, unchangedExchange: suspend () -> Unit) {
+        val history = Injekt.get<HistoryRepository>()
+        val original = history.getHistoryByMangaId(id).single()
+        val driver = Injekt.get<SqlDriver>()
+        suspend fun importArchive() {
+            val copy = BackupManga(source, "/repeat", "Repeated", history = archived.history)
+            MangaRestorer(false).restore(copy, emptyList())
+            check(history.getHistoryByMangaId(id).single() == original)
+            check(history.getReadingSessions(setOf(id)).single().sessionId == "repeat")
+        }
+
+        // The cloud still has this favorite. Simulate a local cache entry outside our
+        // exported owners, so getSyncHistoryState cannot see a clear during exchange.
+        sync.setSyncSettings(sync.getSyncSettings().copy(readEntries = false))
+        db.await(true) {
+            driver.execute(null, "UPDATE mangas SET favorite=0 WHERE _id=$id", 0).value
+            driver.execute(null, "UPDATE mangas SET favorite_modified_at=NULL WHERE _id=$id", 0).value
+            check(mangasQueries.getSyncHistoryState(0L).executeAsList().none { it.manga_id == id })
+        }
+        val result = manager.syncData { stage ->
+            if (stage == SyncStage.POST_UPLOAD_CHECK) {
+                runBlocking { history.resetHistoryByMangaIds(listOf(id)) }
+            }
+        }
+        check(result.deferredHistory == 0 && result.conflictTitles == 0)
+        check(owner("/repeat")?.favorite == true)
+        val reset = history.getHistoryByMangaId(id).single()
+        check(reset.readAt?.time == 0L && reset.readDuration == original.readDuration)
+        check(history.getReadingSessions(setOf(id)).isEmpty())
+        val current = checkNotNull(owner("/repeat"))
+        check(MangaBackupCreator()(listOf(current), BackupOptions(), forSync = true).single().history.isEmpty())
+        repeat(2) { exchange() }
+        check(history.getHistoryByMangaId(id).single() == reset)
+        check(history.getReadingSessions(setOf(id)).isEmpty())
+        val request = Request.Builder().url("$host/api/sync/content")
+            .header("X-API-Token", "synthetic-sync-credential").build()
+        val (stored) = SyncHttpPolicy.pull(OkHttpClient().newCall(request), Injekt.get<ProtoBuf>()) {}
+        check(checkNotNull(stored?.backup).backupManga.single { it.url == "/repeat" }.history == archived.history)
+
+        // Explicit restore is allowed and a subsequent sync must leave it intact.
+        importArchive()
+        exchange()
+        check(history.getHistoryByMangaId(id).single() == original)
+        check(history.getReadingSessions(setOf(id)).single().sessionId == "repeat")
+        // Publish a reading newer than the title clear. Only a chapter-specific clear
+        // can now keep this session from coming back during the following exchange.
+        delay(10)
+        history.recordReadingSession(HistoryUpdate(original.chapterId, Date(), 5L, "after-title-clear"))
+        exchange()
+        check(history.getReadingSessions(setOf(id)).size == 2)
+        check(history.resetHistory(listOf(original.id)))
+        unchangedExchange()
+        val cleared = history.getHistoryByMangaId(id).single()
+        check(cleared.readAt?.time == 0L && cleared.readDuration == original.readDuration + 5L)
+        check(history.getReadingSessions(setOf(id)).isEmpty())
+        check(history.deleteAllHistory())
+        sync.setSyncSettings(sync.getSyncSettings().copy(chapters = false))
+        exchange()
+        check(history.getHistoryByMangaId(id).isEmpty() && history.getReadingSessions(setOf(id)).isEmpty())
+        delay(10)
+        val now = System.currentTimeMillis()
+        val fresh = BackupReadingSession("after-clear", now, 7L)
+        val old = archived.history.single()
+        val missing = MangaRestorer(true)
+        suspend fun absentChapter(readAt: Long): Int {
+            val row = BackupManga(source, "/repeat", "Repeated", history = listOf(BackupHistory("/absent", readAt)))
+            missing.restore(row, emptyList())
+            return missing.syncDeferredHistoryRows
+        }
+        check(absentChapter(old.lastRead) == 0)
+        check(absentChapter(now) == 1)
+        val incoming = old.copy(lastRead = now, readDuration = 207L, readingSessions = old.readingSessions + fresh)
+        repeat(2) {
+            MangaRestorer(true).restore(BackupManga(source, "/repeat", "Repeated", history = listOf(incoming)), emptyList())
+            val received = history.getHistoryByMangaId(id).single()
+            check(received.readAt?.time == now && received.readDuration == 7L)
+            check(history.getReadingSessions(setOf(id)).single().sessionId == fresh.id)
+        }
+        exchange()
+        check(history.getHistoryByMangaId(id).single().readDuration == 7L)
+        check(history.getReadingSessions(setOf(id)).single().sessionId == fresh.id)
     }
 }
 // KMK <--

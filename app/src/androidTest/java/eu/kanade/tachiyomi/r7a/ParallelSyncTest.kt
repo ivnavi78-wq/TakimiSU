@@ -1,14 +1,17 @@
 package eu.kanade.tachiyomi.r7a
 
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
@@ -25,11 +28,14 @@ import org.junit.Test
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.history.model.HistoryUpdate
+import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.track.interactor.GetTracks
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.util.Date
 import java.util.concurrent.TimeUnit
 
 // KMK -->
@@ -42,6 +48,13 @@ class ParallelSyncTest {
     private val manager = SyncManager(context)
     private val sync = Injekt.get<SyncPreferences>()
     private val db = Injekt.get<DatabaseHandler>()
+    private val history = Injekt.get<HistoryRepository>()
+    private val historyUrl = "/retained"
+    private val historyChapter = "/retained/1"
+    private val oldSessions = listOf(
+        BackupReadingSession("before-1", 100_000, 200),
+        BackupReadingSession("before-2", 200_000, 300),
+    )
     private val base = "http://127.0.0.1:18673"
     private val http = OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(100, TimeUnit.SECONDS).readTimeout(95, TimeUnit.SECONDS).build()
@@ -132,6 +145,19 @@ class ParallelSyncTest {
             emptyList(),
         )
         if (first) {
+            // A separate favorite can travel to B even when the older APK excludes non-library entries.
+            restorer.restore(
+                BackupManga(
+                    source,
+                    historyUrl,
+                    "Reading",
+                    favoriteModifiedAt = 150,
+                    version = 1,
+                    chapters = listOf(BackupChapter(historyChapter, "Reading 1", read = true, bookmark = true, version = 1)),
+                    history = listOf(BackupHistory(historyChapter, 200_000, 500, oldSessions)),
+                ),
+                emptyList(),
+            )
             exchange()
             // A has newer title content while B has the later favorite action and chapter change.
             restorer.restore(BackupManga(source, "/work", "Shared", favoriteModifiedAt = 100, version = 11), emptyList())
@@ -198,6 +224,13 @@ class ParallelSyncTest {
         val stableOwner = checkNotNull(owner())
         check(stableOwner.ogDescription == "Revised")
         val stableChapter = chapter()
+        val historyOwner = checkNotNull(owner(historyUrl)).id
+        val historyChapterId = Injekt.get<GetChaptersByMangaId>().awaitStrict(historyOwner).single().id
+        checkLocalHistory(historyOwner, historyChapterId, oldSessions, 500)
+        if (first) history.resetHistoryByMangaIds(listOf(historyOwner))
+        val clearedAt = System.currentTimeMillis()
+        val retained = if (first) emptyList() else oldSessions
+        checkLocalHistory(historyOwner, historyChapterId, retained, 500)
         val elapsed = mutableListOf<Long>()
         for (i in 0 until 3) {
             if (!first) barrier("repeat-$i")
@@ -205,11 +238,25 @@ class ParallelSyncTest {
             exchange()
             elapsed += SystemClock.elapsedRealtime() - before
             check(owner() == stableOwner && chapter() == stableChapter)
+            checkLocalHistory(historyOwner, historyChapterId, retained, 500)
+            if (first && i == 0) {
+                // B is waiting for repeat-0, so it cannot have repaired an erroneous deletion by A.
+                checkSharedHistory(pull("shared/$role").backupManga, oldSessions, 500)
+            }
             if (first) barrier("repeat-$i")
             barrier("measured-$i")
         }
+        val localTime = System.currentTimeMillis().coerceAtLeast(clearedAt + 1L)
+        if (first) history.recordReadingSession(HistoryUpdate(historyChapterId, Date(localTime), 700, "after"))
+        // Reuse the normal exchange in both directions. The old B test has no extra rendezvous.
         categoryMoveAndRebind()
-        selectionMatrix()
+        val newTime = if (first) localTime else checkNotNull(history.getHistoryByMangaId(historyOwner).single().readAt).time
+        check(newTime > oldSessions.last().endedAtMillis)
+        val fresh = BackupReadingSession("after", newTime, 700)
+        checkLocalHistory(historyOwner, historyChapterId, retained + fresh, 1_200)
+        val peerSessions = if (first) oldSessions + fresh else listOf(fresh)
+        selectionMatrix(peerSessions)
+        Log.i("R7A-check", "history reset PASS local_sessions=${retained.size + 1} peer_sessions=${peerSessions.size}")
         File(context.filesDir, "peer-result.txt").writeText("peer=$role masks=64 repeat_ms=${elapsed.joinToString(",")}\n")
     }
 
@@ -254,7 +301,33 @@ class ParallelSyncTest {
         barrier("moved")
     }
 
-    private suspend fun selectionMatrix() {
+    private suspend fun checkLocalHistory(ownerId: Long, chapterId: Long, expected: List<BackupReadingSession>, duration: Long) {
+        val row = history.getHistoryByMangaId(ownerId).single()
+        check(row.chapterId == chapterId && row.readDuration == duration)
+        check(row.readAt?.time == (expected.lastOrNull()?.endedAtMillis ?: 0L))
+        val sessions = history.getReadingSessions(setOf(ownerId)).map {
+            check(it.chapterId == chapterId)
+            BackupReadingSession(checkNotNull(it.sessionId), it.readAt.time, it.sessionReadDuration)
+        }
+        check(sessions.sortedBy { it.endedAtMillis } == expected)
+        val chapter = Injekt.get<GetChaptersByMangaId>().awaitStrict(ownerId).single()
+        check(chapter.id == chapterId && chapter.read && chapter.bookmark)
+    }
+
+    private suspend fun pull(path: String): Backup {
+        val request = Request.Builder().url("$base/$path/api/sync/content")
+            .header("X-API-Token", "synthetic-sync-credential").build()
+        val (snapshot) = SyncHttpPolicy.pull(http.newCall(request), Injekt.get<ProtoBuf>()) {}
+        return checkNotNull(snapshot?.backup)
+    }
+
+    private fun checkSharedHistory(manga: List<BackupManga>, expected: List<BackupReadingSession>, duration: Long) {
+        val row = manga.single { it.url == historyUrl }.history.single()
+        check(row.url == historyChapter && row.lastRead == expected.last().endedAtMillis && row.readDuration == duration)
+        check(row.readingSessions.sortedBy { it.endedAtMillis } == expected)
+    }
+
+    private suspend fun selectionMatrix(peerSessions: List<BackupReadingSession>) {
         val categories = listOf(BackupCategory("Shelf-$role", order = 1, id = 7))
         CategoriesRestorer()(categories)
         MangaRestorer(true).restore(
@@ -281,10 +354,13 @@ class ParallelSyncTest {
             sync.setSyncSettings(selected)
             exchange()
             barrier("matrix-$mask")
-            val request = Request.Builder().url("$base/matrix/$peer/$mask/api/sync/content")
-                .header("X-API-Token", "synthetic-sync-credential").build()
-            val (snapshot) = SyncHttpPolicy.pull(http.newCall(request), Injekt.get<ProtoBuf>()) {}
-            val data = checkNotNull(snapshot?.backup)
+            val data = pull("matrix/$peer/$mask")
+            // The older B has no new assertions. Its own fresh uploads still prove what it persisted.
+            if (selected.history) {
+                checkSharedHistory(data.backupManga, peerSessions, 1_200)
+            } else {
+                check(data.backupManga.single { it.url == historyUrl }.history.isEmpty())
+            }
             val row = data.backupManga.single { it.url == "/matrix-$peer" }
             check(data.backupManga.none { it.url == "/matrix-$role" })
             check(data.backupManga.any { it.url == "/outside" } == selected.readEntries)
