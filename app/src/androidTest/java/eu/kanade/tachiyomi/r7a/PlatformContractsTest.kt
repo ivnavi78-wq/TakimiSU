@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.r7a
 
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -18,10 +19,12 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.viewpager.widget.ViewPager
 import androidx.work.WorkInfo
+import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
+import eu.kanade.tachiyomi.data.backup.restore.RestoreInputStore
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.download.DownloadJob
 import eu.kanade.tachiyomi.data.download.DownloadStore
@@ -131,25 +134,48 @@ class PlatformContractsTest {
                 delay(50)
             }
         }
+        // KMK --> A second private copy makes the post-revocation read independent of worker scheduling.
+        val probe = UUID.randomUUID()
+        // Keep the synthetic request outside the worker's orphan cleanup directory.
+        val directory = File(context.noBackupFilesDir, "restore-probe-$probe")
+        val probeContext = object : ContextWrapper(context) {
+            override fun getNoBackupFilesDir() = directory
+        }
+        val store = RestoreInputStore(probeContext)
         try {
             request("r7a.grant")
             waitForGrant(true)
             assertTrue(BackupRestoreJob.start(context, uri, RestoreOptions(true, false, false, false, false, false)))
+            store.stage(probe, uri)
             request("r7a.revoke")
             waitForGrant(false)
             val access = runCatching { context.contentResolver.openInputStream(uri)?.use { it.read() } }.exceptionOrNull()
             assertTrue(access is SecurityException)
+            val decoder = BackupDecoder(probeContext)
+            assertEquals("R7A document", decoder.decodeStaged(probe) {}.backupManga.single().url)
             withTimeout(60_000) {
                 val lookup = Injekt.get<GetMangaByUrlAndSourceId>()
                 while (lookup.await("R7A document", 0) == null) delay(100)
                 // The database row can be visible while the restore is still finalizing.
                 // Finish this request before the host terminates the process for the next scenario.
                 while (context.workManager.getWorkInfosForUniqueWork("BackupRestore").await().any { !it.state.isFinished }) delay(100)
-                assertEquals(WorkInfo.State.SUCCEEDED, context.workManager.getWorkInfosForUniqueWork("BackupRestore").await().first().state)
+                val finished = context.workManager.getWorkInfosForUniqueWork("BackupRestore").await().first()
+                assertEquals(WorkInfo.State.SUCCEEDED, finished.state)
+                assertFalse(RestoreInputStore(context).file(finished.id).exists())
             }
+            val expected = "x".repeat(32771)
+            val entry = BackupManga(1, "/private", notes = expected)
+            val bytes = ProtoBuf.encodeToByteArray(Backup.serializer(), Backup(listOf(entry)))
+            val staged = store.file(probe)
+            staged.writeBytes(bytes)
+            assertEquals(expected, decoder.decodeStaged(probe) {}.backupManga.single().notes)
+            staged.writeBytes(bytes.copyOf(bytes.size - 1))
+            assertTrue(runCatching { decoder.decodeStaged(probe) {} }.exceptionOrNull() is IOException)
         } finally {
+            directory.deleteRecursively()
             request("r7a.revoke")
         }
+        // KMK <--
     }
 
     @Test

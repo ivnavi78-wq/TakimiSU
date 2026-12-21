@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup
 import android.content.Context
 import android.net.Uri
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.restore.RestoreInputStore
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.BufferedSource
@@ -14,6 +15,7 @@ import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.IOException
+import java.util.UUID
 
 // KMK --> Distinguish malformed content from a document provider read failure.
 internal class InvalidBackupPayload(message: String) : IOException(message)
@@ -34,36 +36,61 @@ class BackupDecoder(
 
     private fun decodeInternal(uri: Uri, expectedPayload: ByteArray?, checkCancelled: () -> Unit): Backup {
         return withPayload(uri, checkCancelled) { source ->
-            val decoded = if (expectedPayload == null) {
-                BoundedBackupPayload.read(source, checkCancelled = checkCancelled)
+            // KMK -->
+            if (expectedPayload == null) {
+                decodeSource(source, null, checkCancelled)
             } else {
                 // Reading through the trailer verifies gzip integrity before reusing the caller's bytes.
                 BoundedBackupPayload.verifyWritten(source, expectedPayload, checkCancelled)
-                expectedPayload
+                decodeChecked(checkCancelled) { parser.decodeFromByteArray(Backup.serializer(), expectedPayload) }
             }
-
-            checkCancelled()
-            try {
-                parser.decodeFromByteArray(Backup.serializer(), decoded).also { checkCancelled() }
-            } catch (_: SerializationException) {
-                throw InvalidBackupPayload(context.stringResource(MR.strings.invalid_backup_file_unknown))
-            }
+            // KMK <--
         }
     }
 
-    // KMK --> Share format detection with the temporary document handoff to WorkManager.
+    // KMK -->
+    /** Never infer trust from the URI scheme or a size reported by an external provider. */
+    internal fun decodeStaged(id: UUID, checkCancelled: () -> Unit): Backup {
+        checkCancelled()
+        val input = RestoreInputStore(context).file(id).inputStream()
+        return input.source().buffer().use { source ->
+            val size = input.channel.size()
+            if (size !in 1L..BoundedBackupPayload.MAX_BYTES) throw IOException("Invalid staged backup size")
+            withPayload(source, size) { payload, rawSize -> decodeSource(payload, rawSize, checkCancelled) }
+        }
+    }
+
+    private fun decodeSource(source: BufferedSource, stagedSize: Long?, checkCancelled: () -> Unit): Backup =
+        decodeChecked(checkCancelled) {
+            NativeBackupReader.decode(source, parser, stagedSize = stagedSize, checkCancelled = checkCancelled)
+        }
+
+    private inline fun decodeChecked(checkCancelled: () -> Unit, decode: () -> Backup): Backup {
+        checkCancelled()
+        return try {
+            decode().also { checkCancelled() }
+        } catch (_: SerializationException) {
+            throw InvalidBackupPayload(context.stringResource(MR.strings.invalid_backup_file_unknown))
+        }
+    }
+
     internal fun <T> withPayload(uri: Uri, checkCancelled: () -> Unit, block: (BufferedSource) -> T): T {
         checkCancelled()
         val input = context.contentResolver.openBackupInput(uri, checkCancelled)
         return input.source().buffer().use { source ->
-            val prefix = source.peek()
-            if (!prefix.request(2)) throw InvalidBackupPayload("Truncated backup header")
-            when (prefix.readShort().toInt()) {
-                0x1f8b -> source.gzip().buffer().use(block)
-                MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 ->
-                    throw InvalidBackupPayload(context.stringResource(MR.strings.invalid_backup_file_json))
-                else -> block(source)
-            }
+            withPayload(source, null) { payload, _ -> block(payload) }
+        }
+    }
+
+    private fun <T> withPayload(source: BufferedSource, rawSize: Long?, block: (BufferedSource, Long?) -> T): T {
+        val prefix = source.peek()
+        if (!prefix.request(2)) throw InvalidBackupPayload("Truncated backup header")
+        return when (prefix.readShort().toInt()) {
+            // A compressed file's length says nothing about its decoded size.
+            0x1f8b -> source.gzip().buffer().use { block(it, null) }
+            MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 ->
+                throw InvalidBackupPayload(context.stringResource(MR.strings.invalid_backup_file_json))
+            else -> block(source, rawSize)
         }
     }
     // KMK <--

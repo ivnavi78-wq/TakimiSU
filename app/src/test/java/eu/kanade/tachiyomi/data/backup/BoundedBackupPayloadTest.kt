@@ -2,13 +2,16 @@ package eu.kanade.tachiyomi.data.backup
 
 import kotlinx.coroutines.CancellationException
 import okio.Buffer
+import okio.ForwardingSource
 import okio.Source
 import okio.buffer
 import okio.gzip
+import okio.source
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.util.zip.GZIPOutputStream
 
@@ -50,6 +53,60 @@ class BoundedBackupPayloadTest {
             }
         }
     }
+
+    // KMK -->
+    @Test
+    fun `staged file is sized and read on the same descriptor`() {
+        val directory = kotlin.io.path.createTempDirectory("restore-input").toFile()
+        val file = File(directory, "request")
+        val bytes = ByteArray(24579) { (it % 239).toByte() }
+        try {
+            file.writeBytes(bytes)
+            val input = file.inputStream()
+            input.source().buffer().use { source ->
+                val size = input.channel.size()
+                check(file.renameTo(File(directory, "previous")))
+                file.writeBytes(byteArrayOf(99))
+                assertArrayEquals(bytes, BoundedBackupPayload.readStaged(source, size) {})
+            }
+            check(!input.channel.isOpen)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `staged length must be bounded before reading and match EOF exactly`() {
+        for (size in listOf(-1L, 0L, BoundedBackupPayload.MAX_BYTES + 1, Long.MAX_VALUE)) {
+            val source = Buffer().writeByte(1)
+            assertThrows(IOException::class.java) { BoundedBackupPayload.readStaged(source, size) {} }
+            check(source.size == 1L)
+        }
+        val bytes = ByteArray(8193) { it.toByte() }
+        for (size in listOf(8192L, 8194L)) {
+            assertThrows(IOException::class.java) {
+                BoundedBackupPayload.readStaged(Buffer().write(bytes), size) {}
+            }
+        }
+        val stalled = object : ForwardingSource(Buffer()) {
+            override fun read(sink: Buffer, byteCount: Long) = 0L
+        }
+        assertThrows(IOException::class.java) { BoundedBackupPayload.readStaged(stalled.buffer(), 1) {} }
+    }
+
+    @Test
+    fun `staged cancellation is propagated before allocation during reading and at EOF`() {
+        for (remaining in listOf(20000L, 11808L, 0L)) {
+            val source = Buffer().write(ByteArray(20000))
+            assertThrows(CancellationException::class.java) {
+                BoundedBackupPayload.readStaged(source, 20000) {
+                    if (source.size == remaining) throw CancellationException("fixture")
+                }
+            }
+            check(source.size == remaining)
+        }
+    }
+    // KMK <--
 
     @Test
     fun `empty encoded backup cannot be written`() {

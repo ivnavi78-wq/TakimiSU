@@ -10,13 +10,19 @@ import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.Buffer
+import okio.buffer
+import okio.gzip
+import okio.sink
+import okio.source
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
+import java.io.File
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.concurrent.atomic.AtomicBoolean
@@ -26,7 +32,8 @@ import kotlin.concurrent.thread
 /**
  * Opt-in synthetic JVM benchmark. Run each size and mode in a separate test process
  * with the same heap configuration. Compare SHA-256, sampled heap and elapsed time.
- * It excludes database queries, SAF, gzip, portable snapshot generation and Android GC.
+ * The original size comparison excludes gzip. The large fixture uses the native archive pipeline.
+ * Both exclude database queries, SAF, portable snapshot generation and Android GC.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @EnabledIfEnvironmentVariable(named = "TAKIMISU_BACKUP_BENCHMARK", matches = "1")
@@ -68,6 +75,150 @@ class NativeBackupMemoryBenchmarkTest {
         }
     }
 
+    // KMK -->
+    private val languages = listOf("ru", "en", "ja", "ko")
+    private val labels = listOf("Тестовая серия", "Test series", "テスト作品", "테스트 작품")
+    private val largeTitles = 1_805
+    private val largeChapters = 450_000
+
+    @Test
+    fun nativeArchiveWith450000Chapters() {
+        val metadata = Backup(
+            backupManga = emptyList(),
+            backupCategories = listOf(BackupCategory("Читаю", order = 7, id = 3)),
+            backupSources = languages.mapIndexed { index, language -> BackupSource("Fixture $language", index + 1L) },
+        )
+        val warmup = encode(metadata.copy(backupManga = listOf(largeFixture(0))))
+        ProtoBuf.decodeFromByteArray(Backup.serializer(), warmup)
+        println("backup_large titles=$largeTitles chapters=$largeChapters batch_size=32 max_heap_bytes=${Runtime.getRuntime().maxMemory()}")
+        val file = File.createTempFile("native-scale-", ".tachibk")
+        try {
+            val size = writeLargeArchive(file, metadata)
+            val decoded = measure("decode", "backup_large") {
+                file.source().gzip().buffer().use { NativeBackupReader.decode(it, ProtoBuf, maxBytes = size) }
+            }
+            measure("integrity", "backup_large") {
+                assertEquals(largeTitles, decoded.backupManga.size)
+                assertArrayEquals(encode(metadata), encode(decoded.copy(backupManga = emptyList())))
+                ReadingSessionRestorePolicy.validateSnapshot(decoded.backupManga)
+                BackupCategorySnapshotPolicy.validateLinks(decoded.backupCategories, decoded.backupManga)
+                // Compare every serialized field, including reading history, without retaining another full graph.
+                val serializer = BackupManga.serializer()
+                for ((index, actual) in decoded.backupManga.withIndex()) {
+                    assertArrayEquals(
+                        ProtoBuf.encodeToByteArray(serializer, largeFixture(index)),
+                        ProtoBuf.encodeToByteArray(serializer, actual),
+                        "Unexpected restored fields at title $index",
+                    )
+                }
+            }
+            val rows = decoded.backupManga
+            val total = rows.sumOf { it.chapters.size }
+            assertEquals(largeChapters, total)
+            val read = rows.sumOf { title -> title.chapters.count { it.read } }
+            val bookmarks = rows.sumOf { title -> title.chapters.count { it.bookmark } }
+            val positions = rows.sumOf { title -> title.chapters.count { it.lastPageRead > 0 } }
+            assertEquals(largeTitles, positions)
+            check(read in 1 until total && bookmarks in 1 until total)
+            val longestUrl = rows.maxOf { title -> title.chapters.maxOf { it.url.length } }
+            check(longestUrl >= 200)
+            println(
+                "backup_large verified_titles=${rows.size} verified_chapters=$total read=$read bookmarks=$bookmarks positions=$positions " +
+                    "min_chapters=${rows.minOf { it.chapters.size }} max_chapters=${rows.maxOf { it.chapters.size }} max_url_chars=$longestUrl",
+            )
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun writeLargeArchive(file: File, metadata: Backup): Long {
+        val archive = PreparedBackupArchive()
+        var size = 0L
+        measure("prepare", "backup_large") {
+            val sessions = ReadingSessionRestorePolicy.SnapshotValidator()
+            val categories = BackupCategorySnapshotPolicy.LinkValidator(metadata.backupCategories)
+            runBlocking {
+                archive.encode({}) { emit ->
+                    for (batch in (0 until largeTitles).asSequence().map(::largeFixture).chunked(32)) {
+                        sessions.validate(batch) {}
+                        categories.validate(batch)
+                        val bytes = encode(Backup(backupManga = batch))
+                        emit(bytes)
+                        size += bytes.size
+                    }
+                    val tail = encode(metadata)
+                    emit(tail)
+                    size += tail.size
+                }
+            }
+        }
+        measure("write", "backup_large") {
+            file.sink().buffer().use { archive.writeTo(it) {} }
+        }
+        println("backup_large payload_bytes=$size gzip_bytes=${file.length()} limit_bytes=${BoundedBackupPayload.MAX_BYTES}")
+        measure("verify", "backup_large") {
+            var favorites = 0
+            var chapters = 0
+            archive.verifyFragments(file.source(), {}) { bytes ->
+                val entries = ProtoBuf.decodeFromByteArray(Backup.serializer(), bytes).backupManga
+                favorites += entries.count { it.favorite }
+                chapters += entries.sumOf { it.chapters.size }
+            }
+            assertEquals(largeTitles, favorites)
+            assertEquals(largeChapters, chapters)
+        }
+        return size
+    }
+
+    private fun largeFixture(index: Int): BackupManga {
+        // Partition the residual chapters by cumulative squared rank. Long arithmetic preserves both endpoints.
+        fun cumulative(rank: Long) = (largeChapters - largeTitles).toLong() * rank * rank / (largeTitles.toLong() * largeTitles)
+        val count = (1L + cumulative(index + 1L) - cumulative(index.toLong())).toInt()
+        val active = count * 2 / 3 + 1
+        val locale = index % languages.size
+        val language = languages[locale]
+        val series = "/$language/library/series/${index + 1}"
+        // Exercise both short local paths and long source-specific links in the same backup.
+        val root = if (index % 11 == 0) {
+            "$series/archive/complete-collection-of-the-northern-coast-and-the-islands-beyond-the-sea/" +
+                "special-illustrated-edition-with-extra-pages-and-alternative-cover-art"
+        } else {
+            series
+        }
+        val group = "Team-${index % 13}"
+        val chapters = (1..count).map { n ->
+            val upload = 1_600_000_000_000L + n * 86_400_000L
+            BackupChapter(
+                url = "$root/volume/${(n - 1) / 40 + 1}/chapter/$n?edition=$group&release=${index * 1000 + n}",
+                name = when (language) {
+                    "ru" -> "Глава $n"
+                    "ja" -> "第${n}話"
+                    "ko" -> "${n}화"
+                    else -> "Chapter $n"
+                },
+                scanlator = group,
+                read = n < active,
+                bookmark = (index + n) % 17 == 0,
+                lastPageRead = if (n == active) index % 79 + 1L else 0L,
+                chapterNumber = n.toFloat(),
+                sourceOrder = (count - n).toLong(),
+                dateUpload = upload,
+                dateFetch = upload + 60_000,
+            )
+        }
+        val opened = chapters[active - 1]
+        val end = opened.dateFetch + 180_000L
+        return BackupManga(
+            source = locale + 1L,
+            url = root,
+            title = "${labels[locale]} · ${index + 1}",
+            chapters = chapters,
+            categories = listOf(7L),
+            history = listOf(BackupHistory(opened.url, end, 90_000, listOf(BackupReadingSession("large-$index", end, 90_000)))),
+        )
+    }
+    // KMK <--
+
     private fun encodeWhole(size: Int, metadata: Backup): ByteArray {
         val entries = (1..size).map(::fixture)
         ReadingSessionRestorePolicy.validateSnapshot(entries)
@@ -101,7 +252,7 @@ class NativeBackupMemoryBenchmarkTest {
 
     private fun encode(backup: Backup): ByteArray = ProtoBuf.encodeToByteArray(Backup.serializer(), backup)
 
-    private fun <T> measure(stage: String, block: () -> T): T {
+    private fun <T> measure(stage: String, prefix: String = "backup_benchmark", block: () -> T): T {
         System.gc()
         val runtime = Runtime.getRuntime()
         fun usedHeap(): Long = runtime.totalMemory() - runtime.freeMemory()
@@ -122,7 +273,7 @@ class NativeBackupMemoryBenchmarkTest {
             val result = block()
             sample()
             val elapsed = (System.nanoTime() - start) / 1_000_000
-            println("backup_benchmark stage=$stage elapsed_ms=$elapsed heap_start_bytes=$initial heap_peak_sampled_bytes=${peak.get()}")
+            println("$prefix stage=$stage elapsed_ms=$elapsed heap_start_bytes=$initial heap_peak_sampled_bytes=${peak.get()}")
             return result
         } finally {
             running.set(false)

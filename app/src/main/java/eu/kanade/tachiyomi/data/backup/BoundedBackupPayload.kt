@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup
 
 import okio.Buffer
 import okio.BufferedSink
+import okio.BufferedSource
 import okio.Source
 import java.io.IOException
 
@@ -32,6 +33,32 @@ internal object BoundedBackupPayload {
         if (buffer.size == 0L) throw IOException("Empty backup payload")
         return buffer.readByteArray()
     }
+
+    // KMK -->
+    /** Only for a private, uncompressed restore file sized through the same open descriptor. */
+    fun readStaged(source: BufferedSource, size: Long, checkCancelled: () -> Unit): ByteArray {
+        val bytes = readStagedSegment(source, size, checkCancelled)
+        if (!source.exhausted()) throw IOException("Unexpected staged backup trailing data")
+        checkCancelled()
+        return bytes
+    }
+
+    /** Caller bounds this segment against the remaining bytes on the same private file descriptor. */
+    fun readStagedSegment(source: BufferedSource, size: Long, checkCancelled: () -> Unit): ByteArray {
+        checkCancelled()
+        if (size !in 1L..MAX_BYTES) throw IOException("Invalid staged backup size")
+        val bytes = ByteArray(size.toInt())
+        var offset = 0
+        while (offset < bytes.size) {
+            checkCancelled()
+            val count = source.read(bytes, offset, minOf(8192, bytes.size - offset))
+            if (count <= 0) throw IOException("Incomplete staged backup")
+            offset += count
+        }
+        checkCancelled()
+        return bytes
+    }
+    // KMK <--
 
     /** Bound the accumulated protobuf fragments before accepting another segment. */
     fun appendEncoded(buffer: Buffer, bytes: ByteArray) {

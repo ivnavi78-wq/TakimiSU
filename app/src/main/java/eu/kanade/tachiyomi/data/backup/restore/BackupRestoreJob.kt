@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup.restore
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -11,6 +12,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import eu.kanade.tachiyomi.data.BackupRestoreStatus
+import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -23,6 +25,8 @@ import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -69,8 +73,11 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
     private suspend fun runMeasuredWork(report: (String, Map<String, Int>?) -> Unit): Result {
         // KMK --> Requests queued by earlier builds retain their original URI.
-        val staged = if (inputData.getBoolean(STAGED_INPUT_KEY, false)) RestoreInputStore(context).file(id) else null
-        val uri = staged?.let(Uri::fromFile) ?: inputData.getString(LOCATION_URI_KEY)?.toUri()
+        val uri = if (inputData.getBoolean(STAGED_INPUT_KEY, false)) {
+            null
+        } else {
+            inputData.getString(LOCATION_URI_KEY)?.toUri() ?: return Result.failure()
+        }
         // KMK <--
         val options = try {
             inputData.getBooleanArray(OPTIONS_KEY)?.let { RestoreOptions.fromBooleanArray(it) }
@@ -78,9 +85,9 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
             return Result.failure()
         }
 
-        if (uri == null || options == null || !options.canRestore()) {
-            return Result.failure()
-        }
+        // KMK -->
+        if (options == null || !options.canRestore()) return Result.failure()
+        // KMK <--
 
         if (!RestoreMutationGate.mutex.tryLock()) {
             report("worker_retry", mapOf("mutation_busy" to 1))
@@ -103,8 +110,15 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                 setForegroundSafely()
                 val operation = BackupRestorer(context, notifier, isSync)
                 restorer = operation
-                val errors = operation.restore(uri, options)
                 // KMK -->
+                val errors = if (uri == null) {
+                    val start = SystemClock.elapsedRealtime()
+                    val caller = currentCoroutineContext()
+                    val backup = BackupDecoder(context).decodeStaged(id) { caller.ensureActive() }
+                    operation.restore(backup, options, start)
+                } else {
+                    operation.restore(uri, options)
+                }
                 report(restoreOutcome(errors, operation.omittedFrozen), operation.diagnosticCounts())
                 // KMK <--
                 if (errors == 0) Result.success() else Result.failure()
