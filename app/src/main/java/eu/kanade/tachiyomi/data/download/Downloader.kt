@@ -6,12 +6,13 @@ import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.domain.manga.model.getComicInfo
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
+import eu.kanade.tachiyomi.data.download.ChapterRequestPolicy.downloadRequest
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
-import eu.kanade.tachiyomi.network.SourceRateLimiter
-import eu.kanade.tachiyomi.network.SourceRequestPriority
-import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
+import eu.kanade.tachiyomi.network.HttpException
+import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -203,6 +204,12 @@ class Downloader(
             notifier.onWarning(reason)
             return
         }
+        finishDownloads()
+        DownloadJob.stop(context)
+    }
+
+    // A natural finish must let the owning WorkManager job return its actual result.
+    private fun finishDownloads() {
         // KMK <--
         cancelDownloaderJob()
         queueState.value
@@ -216,8 +223,6 @@ class Downloader(
         }
 
         isPaused = false
-
-        DownloadJob.stop(context)
     }
 
     /**
@@ -294,7 +299,9 @@ class Downloader(
                 activeDownloadsFlow.collectLatest { activeDownloads ->
                     val downloadJobsToStop = downloadJobs.filter { it.key !in activeDownloads }
                     downloadJobsToStop.forEach { (download, job) ->
-                        job.cancel()
+                        // KMK --> Let a terminal worker report its result and retire the queue.
+                        if (download.status != Download.State.ERROR && download.status != Download.State.DOWNLOADED) job.cancel()
+                        // KMK <--
                         downloadJobs.remove(download)
                     }
 
@@ -314,12 +321,11 @@ class Downloader(
             currentCoroutineContext().ensureActive()
             synchronized(this@Downloader) {
                 if (generation != downloadGeneration || worker?.isActive != true) return@synchronized
-                if (download.status == Download.State.DOWNLOADED) {
-                    removeFromQueue(download)
-                }
+                // KMK -->
                 if (areAllDownloadsFinished()) {
-                    stop()
+                    finishDownloads()
                 }
+                // KMK <--
             }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
@@ -328,7 +334,10 @@ class Downloader(
                 if (generation != downloadGeneration || worker?.isActive != true) return@synchronized
                 logcat(LogPriority.ERROR, e)
                 notifier.onError(e.message)
-                stop()
+                // KMK -->
+                download.status = Download.State.ERROR
+                finishDownloads()
+                // KMK <--
             }
         }
     }
@@ -414,68 +423,38 @@ class Downloader(
      *
      * @param download the chapter to be downloaded.
      */
-    // Keep the current chapter in its source's queue during a server cooldown.
-    // Other source jobs remain independent; cancellation still interrupts delay.
-    private suspend fun <T> downloadRequest(sourceId: Long, block: suspend () -> T): T {
-        while (true) {
-            try {
-                return SourceRateLimiter.withPermitOrDefer(sourceId, SourceRequestPriority.BACKGROUND) {
-                    try {
-                        block()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        val causes = generateSequence<Throwable>(e) { cause ->
-                            cause.cause?.takeUnless { it === cause }
-                        }.take(8).toList()
-                        if (causes.none { it is HostCooldownException }) {
-                            val code = causes.firstNotNullOfOrNull { cause ->
-                                Regex("""\b(?:401|403|429|502|503|504)\b""")
-                                    .find(cause.message.orEmpty())?.value?.toIntOrNull()
-                            }
-                            if (code != null) {
-                                SourceRateLimiter.onResponseCode(sourceId, code)
-                                val remaining = SourceRateLimiter.remainingCooldownMillis(sourceId)
-                                if (remaining > 0L) throw SourceRateLimiter.SourceCooldownException(sourceId, remaining)
-                            }
-                        }
-                        throw e
-                    }
-                }
-            } catch (e: SourceRateLimiter.SourceCooldownException) {
-                delay(e.remainingMillis.coerceAtLeast(250L))
-            }
-        }
-    }
-
+    // KMK -->
     private suspend fun downloadChapter(download: Download, generation: Long) {
-        val timing = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(
-            eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.DOWNLOAD_CHAPTER,
-        )
+        val timing = TakimiTimings.begin(TakimiTimings.Metric.DOWNLOAD_CHAPTER)
+        val reasons = if (timing != null) mutableMapOf<String, Int>() else null
         try {
-            downloadChapterMeasured(download, generation)
+            downloadChapterMeasured(download, generation, reasons)
             val outcome = when (download.status) {
                 Download.State.DOWNLOADED -> "returned"
                 Download.State.ERROR -> "worker_failure"
                 else -> "unfinished"
             }
-            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, outcome, download.pages?.size)
+            TakimiTimings.finish(timing, outcome, download.pages?.size, reasonCounts = reasons?.takeIf { it.isNotEmpty() })
         } catch (e: CancellationException) {
-            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "cancelled")
+            TakimiTimings.finish(timing, "cancelled")
             throw e
         } catch (e: Throwable) {
-            eu.kanade.tachiyomi.data.library.TakimiTimings.finish(timing, "threw")
+            TakimiTimings.finish(timing, "threw", reasonCounts = mapOf(ChapterRequestPolicy.reason(e) to 1))
             throw e
         }
     }
 
-    private suspend fun downloadChapterMeasured(download: Download, generation: Long) {
+    private suspend fun downloadChapterMeasured(download: Download, generation: Long, reasons: MutableMap<String, Int>?) {
+        // KMK <--
         currentCoroutineContext().ensureActive()
         // KMK -->
         if (download.source.id == MERGED_SOURCE_ID) return
         // KMK <--
 
         val mangaDir = provider.getMangaDir(/* SY --> */ download.manga.ogTitle /* SY <-- */, download.source).getOrElse { e ->
+            // KMK -->
+            reasons?.put("storage_directory", 1)
+            // KMK <--
             download.status = Download.State.ERROR
             notifier.onError(e.message, download.chapter.name, download.manga.title, download.manga.id)
             return
@@ -483,6 +462,9 @@ class Downloader(
 
         val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
         if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
+            // KMK -->
+            reasons?.put("storage_space", 1)
+            // KMK <--
             download.status = Download.State.ERROR
             notifier.onError(
                 context.stringResource(MR.strings.download_insufficient_space),
@@ -504,9 +486,17 @@ class Downloader(
             // If the page list already exists, start from the file
             val pageList = download.pages ?: run {
                 // Otherwise, pull page list from network and add them to download object
-                val pages = downloadRequest(download.source.id) { download.source.getPageList(download.chapter.toSChapter()) }
+                // KMK -->
+                val pages = try {
+                    downloadRequest(download.source.id) { download.source.getPageList(download.chapter.toSChapter()) }
+                } catch (e: Exception) {
+                    reasons?.put("page_list.${ChapterRequestPolicy.reason(e)}", 1)
+                    throw e
+                }
 
                 if (pages.isEmpty()) {
+                    reasons?.put("page_list.empty", 1)
+                    // KMK <--
                     throw Exception(context.stringResource(MR.strings.page_list_empty_error))
                 }
                 // Don't trust index from source
@@ -565,6 +555,16 @@ class Downloader(
             // Do after download completes
 
             if (download.downloadedImages != pageList.size) {
+                // KMK -->
+                if (reasons != null) {
+                    for (page in pageList) {
+                        if (page.status == Page.State.Ready) continue
+                        val error = (page.status as? Page.State.Error)?.error
+                        val key = if (error != null) "image.${ChapterRequestPolicy.reason(error)}" else "image.incomplete"
+                        reasons[key] = (reasons[key] ?: 0) + 1
+                    }
+                }
+                // KMK <--
                 download.status = Download.State.ERROR
                 return
             }
@@ -616,12 +616,17 @@ class Downloader(
                         ),
                     )
                 }
+                // KMK --> Publish and retire together so neither a pause nor a concurrent finish can strand the persisted entry.
                 download.status = Download.State.DOWNLOADED
+                removeFromQueue(download)
+                // KMK <--
             }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             currentCoroutineContext().ensureActive()
-            // If the page list threw, it will resume here
+            // KMK -->
+            if (reasons != null && reasons.isEmpty()) reasons["chapter.${ChapterRequestPolicy.reason(error)}"] = 1
+            // KMK <--
             logcat(LogPriority.ERROR, error)
             download.status = Download.State.ERROR
             notifier.onError(error.message, download.chapter.name, download.manga.title, download.manga.id)
@@ -685,15 +690,20 @@ class Downloader(
         page.status = Page.State.DownloadImage
         page.progress = 0
         // KMK -->
+        val started = android.os.SystemClock.elapsedRealtime()
+        var refreshedUrl = false
         val (file, extension) = flow {
-            val staged = downloadRequest(source.id) { source.getImage(page, dataSaver) }.use { response ->
-                val tmp = checkNotNull(tmpDir.createFile("$filename.tmp"))
-                try {
-                    response.body.source().saveTo(tmp.openOutputStream())
-                    tmp to getImageExtension(response, tmp)
-                } catch (e: Exception) {
-                    tmp.delete()
-                    throw e
+            val staged = downloadRequest(source.id) {
+                source.getImage(page, dataSaver).use { response ->
+                    if (!response.isSuccessful) throw HttpException(response.code)
+                    val tmp = checkNotNull(tmpDir.createFile("$filename.tmp"))
+                    try {
+                        response.body.source().saveTo(tmp.openOutputStream())
+                        tmp to getImageExtension(response, tmp)
+                    } catch (e: Exception) {
+                        tmp.delete()
+                        throw e
+                    }
                 }
             }
             emit(staged)
@@ -701,15 +711,22 @@ class Downloader(
             // Retry 3 times, waiting 2, 4 and 8 seconds between attempts.
             .retryWhen { cause, attempt ->
                 if (cause is CancellationException) throw cause
-                if (attempt < 3) {
-                    delay((2L shl attempt.toInt()) * 1000)
-                    if (source.isEhBasedSource()) {
-                        page.imageUrl = downloadRequest(source.id) { source.getImageUrl(page) }
-                    }
-                    true
-                } else {
-                    false
+                currentCoroutineContext().ensureActive()
+                if (cause !is Exception || attempt >= 3) return@retryWhen false
+                val retry = ChapterRequestPolicy.imageRetry(
+                    SourceFailureSignal.from(cause),
+                    android.os.SystemClock.elapsedRealtime() - started,
+                    canRefreshUrl = !refreshedUrl && page.url.isNotBlank() && page.url != page.imageUrl,
+                )
+                if (retry == ChapterRequestPolicy.Retry.STOP) return@retryWhen false
+                delay((2L shl attempt.toInt()) * 1000)
+                if (retry == ChapterRequestPolicy.Retry.REFRESH_URL || source.isEhBasedSource()) {
+                    val fresh = downloadRequest(source.id) { source.getImageUrl(page) }
+                    if (fresh.isBlank() || (retry == ChapterRequestPolicy.Retry.REFRESH_URL && fresh == page.imageUrl)) return@retryWhen false
+                    page.imageUrl = fresh
+                    refreshedUrl = true
                 }
+                true
             }
             .first()
         return finalizePageFile(file, "$filename.$extension")
@@ -735,9 +752,8 @@ class Downloader(
             tmpFile.delete()
             throw e
         }
-        val file = finalizePageFile(tmpFile, "$filename.$extension")
-        cacheFile.delete()
-        return file
+        // DiskLruCache owns this entry. The reader may still have a stream factory pointing to it.
+        return finalizePageFile(tmpFile, "$filename.$extension")
         // KMK <--
     }
 
@@ -840,11 +856,11 @@ class Downloader(
     }
 
     /**
-     * Returns true if all the queued downloads are in DOWNLOADED or ERROR state.
+     * Completed workers remove their own persisted entry before the last worker stops the queue.
      */
-    private fun areAllDownloadsFinished(): Boolean {
-        return queueState.value.none { it.status.value <= Download.State.DOWNLOADING.value }
-    }
+    // KMK -->
+    private fun areAllDownloadsFinished(): Boolean = queueState.value.all { it.status == Download.State.ERROR }
+    // KMK <--
 
     @Synchronized
     private fun addAllToQueue(downloads: List<Download>) {

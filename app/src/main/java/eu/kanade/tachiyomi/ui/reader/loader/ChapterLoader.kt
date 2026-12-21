@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
+import eu.kanade.tachiyomi.data.download.ChapterRequestPolicy
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.source.Source
@@ -12,6 +13,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.withLock
 import mihon.core.archive.archiveReader
 import mihon.core.archive.epubReader
@@ -57,7 +59,9 @@ class ChapterLoader(
     ) {
         chapter.loadMutex.withLock {
             withIOContext {
-                val attempt = chapter.beginLoad() ?: return@withIOContext
+                // KMK --> Keep an obsolete preload from holding the chapter mutex through a socket timeout.
+                val attempt = chapter.beginLoad(currentCoroutineContext().job) ?: return@withIOContext
+                // KMK <--
                 val timing = TakimiTimings.begin(TakimiTimings.Metric.CHAPTER_LOAD)
                 var createdLoader: PageLoader? = null
                 try {
@@ -107,6 +111,11 @@ class ChapterLoader(
                         timing,
                         if (e is CancellationException) "cancelled" else reason?.code ?: "threw",
                         dataPath = (createdLoader as? HttpPageLoader)?.diagnosticPageListPath,
+                        reasonCounts = if (timing != null && createdLoader is HttpPageLoader && e !is CancellationException) {
+                            mapOf((reason?.code ?: ChapterRequestPolicy.reason(e)) to 1)
+                        } else {
+                            null
+                        },
                     )
                     chapter.failLoad(attempt, reported)
                     // KMK <--

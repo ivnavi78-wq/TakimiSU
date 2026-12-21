@@ -4,6 +4,7 @@ import eu.kanade.domain.chapter.model.toDbChapter
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 
@@ -31,11 +32,14 @@ data class ReaderChapter(val chapter: Chapter) {
 
     internal data class LoadAttempt(val generation: Long, val previousLoader: PageLoader?)
 
-    internal fun beginLoad(): LoadAttempt? = synchronized(ownershipLock) {
-        // KMK --> A scheduled preload can run after its viewer has already moved on.
+    // KMK --> Only the in-progress load owns this child job, never the viewer or the reader scope.
+    private var loadingJob: Job? = null
+
+    internal fun beginLoad(job: Job? = null): LoadAttempt? = synchronized(ownershipLock) {
         if (references == 0) return@synchronized null
-        // KMK <--
         if (state is State.Loaded && pageLoader?.isRecycled == false) return@synchronized null
+        loadingJob = job
+        // KMK <--
         val previous = pageLoader
         pageLoader = null
         state = State.Loading
@@ -52,6 +56,9 @@ data class ReaderChapter(val chapter: Chapter) {
         synchronized(ownershipLock) {
             if (generation != attempt.generation || pageLoader !== loader || loader.isRecycled) return@synchronized false
             if (startPage != null) requestedPage = startPage
+            // KMK -->
+            loadingJob = null
+            // KMK <--
             state = State.Loaded(pages)
             true
         }
@@ -59,6 +66,9 @@ data class ReaderChapter(val chapter: Chapter) {
     internal fun failLoad(attempt: LoadAttempt, error: Throwable) {
         synchronized(ownershipLock) {
             if (generation != attempt.generation) return
+            // KMK -->
+            loadingJob = null
+            // KMK <--
             pageLoader = null
             state = if (error is CancellationException) State.Wait else State.Error(error)
         }
@@ -83,10 +93,15 @@ data class ReaderChapter(val chapter: Chapter) {
     }
 
     fun unref() {
+        // KMK -->
+        val pending: Job?
         val retired = synchronized(ownershipLock) {
             references--
             if (references != 0) return
             generation++
+            pending = loadingJob
+            loadingJob = null
+            // KMK <--
             // During initialization the load attempt owns cleanup. Closing an archive
             // here could race with getPages() or close the same reader twice.
             val loader = pageLoader.takeUnless { state == State.Loading }
@@ -94,6 +109,9 @@ data class ReaderChapter(val chapter: Chapter) {
             state = State.Wait
             loader
         }
+        // KMK --> Cancel outside the lock. A socket or extension callback may run synchronously.
+        pending?.cancel()
+        // KMK <--
         retired?.recycle()
     }
 

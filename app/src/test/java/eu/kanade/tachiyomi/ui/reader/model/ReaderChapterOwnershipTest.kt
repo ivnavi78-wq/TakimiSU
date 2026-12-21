@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.model
 
 import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -86,6 +87,32 @@ class ReaderChapterOwnershipTest {
     }
 
     // KMK -->
+    @Test
+    fun `last reference cancels an unfinished preload but not a new owner's request`() {
+        val chapter = ReaderChapter(Chapter.create())
+        val abandoned = Job()
+        chapter.ref()
+        chapter.ref()
+        val first = requireNotNull(chapter.beginLoad(abandoned))
+        chapter.unref()
+        assertTrue(abandoned.isActive)
+        chapter.unref()
+        assertTrue(abandoned.isCancelled)
+
+        chapter.ref()
+        val current = Job()
+        val second = requireNotNull(chapter.beginLoad(current))
+        chapter.failLoad(first, CancellationException("late callback"))
+        assertTrue(current.isActive)
+        val loader = FixtureLoader()
+        assertTrue(chapter.attachLoader(second, loader))
+        assertTrue(chapter.finishLoad(second, loader, emptyList(), null))
+        chapter.unref()
+        assertTrue(current.isActive)
+        current.complete()
+        assertEquals(1, loader.recycleCount)
+    }
+
     @Test
     fun `late preload cannot create a loader for a retired chapter`() {
         val chapter = ReaderChapter(Chapter.create())

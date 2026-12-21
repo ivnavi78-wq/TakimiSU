@@ -4,11 +4,12 @@ import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
+import eu.kanade.tachiyomi.data.download.ChapterRequestPolicy
 import eu.kanade.tachiyomi.data.library.TakimiTimings
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
-import eu.kanade.tachiyomi.network.interceptor.HostCooldownException
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -81,7 +82,11 @@ internal class HttpPageLoader(
                     try {
                         if (work.value.status == Page.State.Queue) {
                             val priority = if (work.priority > 0) SourceRequestPriority.READER else SourceRequestPriority.USER_ACTION
-                            internalLoadPage(work.value, priority, work.forceRefresh)
+                            // KMK --> Include response-body reads in cancellation when the chapter retires.
+                            LibraryCallCancellation.duringFetch {
+                                internalLoadPage(work.value, priority, work.forceRefresh)
+                            }
+                            // KMK <--
                         }
                     } catch (e: CancellationException) {
                         // Cancellation during a retry delay or an error handler must also reset loading state.
@@ -106,10 +111,10 @@ internal class HttpPageLoader(
 
     // KMK -->
     private suspend fun <T> readerRequest(useLimiter: Boolean, request: suspend () -> T): T {
-        if (!useLimiter) return request()
+        if (!useLimiter) return LibraryCallCancellation.duringFetch(block = request)
         return SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.READER) {
             try {
-                request()
+                LibraryCallCancellation.duringFetch(block = request)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -391,37 +396,28 @@ internal class HttpPageLoader(
                     throw e
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
-                    val cooldown = generateSequence<Throwable>(e) { cause ->
-                        cause.cause?.takeUnless { it === cause }
-                    }.take(8).any {
-                        it is SourceRateLimiter.SourceCooldownException || it is HostCooldownException
+                    // KMK -->
+                    val signal = SourceFailureSignal.from(e)
+                    if (useLimiter && !signal.deferred) {
+                        SourceRateLimiter.onRequestFailure(source.id, signal, priority)
                     }
-                    if (cooldown) {
-                        outcome = "deferred"
+                    val retry = ChapterRequestPolicy.imageRetry(
+                        signal,
+                        android.os.SystemClock.elapsedRealtime() - started,
+                        canRefreshUrl = !refreshedImageUrl && page.url.isNotBlank() && !page.imageUrl.isNullOrEmpty() && page.url != page.imageUrl,
+                    )
+                    if (retry == ChapterRequestPolicy.Retry.STOP || attempt >= maxRetries) {
+                        outcome = if (signal.deferred) "deferred" else "failed"
                         page.status = Page.State.Error(e)
                         return
                     }
-                    val signal = SourceFailureSignal.from(e)
-                    val detectedCode = signal.httpCode
-                    if (useLimiter) {
-                        SourceRateLimiter.onRequestFailure(source.id, signal, priority)
-                    }
-                    val isExpiredCdn = (detectedCode == 404 || detectedCode == 410) &&
-                        !refreshedImageUrl &&
-                        page.url.isNotBlank() &&
-                        !page.imageUrl.isNullOrEmpty() &&
-                        page.url != page.imageUrl
-                    if (isExpiredCdn && attempt < maxRetries) {
+                    if (retry == ChapterRequestPolicy.Retry.REFRESH_URL) {
                         refreshedImageUrl = true
                         page.imageUrl = null
                         delay(400L)
                         continue
                     }
-                    if (signal.stopImmediateRetry || attempt >= maxRetries) {
-                        outcome = "failed"
-                        page.status = Page.State.Error(e)
-                        return
-                    }
+                    // KMK <--
                     delay(600L * (1L shl attempt))
                 }
             }
@@ -446,6 +442,13 @@ internal class HttpPageLoader(
                     else -> null
                 },
                 metric = metric,
+                // KMK -->
+                reasonCounts = if (timing != null && !completed && outcome != "cancelled") {
+                    (page.status as? Page.State.Error)?.let { mapOf(ChapterRequestPolicy.reason(it.error) to 1) }
+                } else {
+                    null
+                },
+                // KMK <--
             )
         }
     }

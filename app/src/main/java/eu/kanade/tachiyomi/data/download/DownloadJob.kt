@@ -14,6 +14,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.NetworkState
@@ -90,12 +91,16 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
                     try {
                         while (isActive && !isStopped && downloadManager.isRunning && warning.get() == null) delay(250L)
                         val reason = warning.get()
+                        // KMK -->
                         if (reason != null) {
                             downloadManager.downloaderStop(applicationContext.getString(reason))
                             Result.retry()
+                        } else if (downloadManager.queueState.value.any { it.status == Download.State.ERROR }) {
+                            Result.failure()
                         } else {
                             Result.success()
                         }
+                        // KMK <--
                     } finally {
                         observer.cancel()
                     }
