@@ -9,6 +9,58 @@ from pathlib import Path
 from r7a_device_check import EVIDENCE, PACKAGE, adb, captured, foreground, install, main as compare, shell, start
 
 
+def uid_counters(dump, uid):
+    """Read untagged UID rows only. A missing or unknown dump is not evidence of zero traffic."""
+    section = re.search(r"(?ims)^\s*UID stats:\s*(.*?)(?=^\s*UID tag stats:|\Z)", dump)
+    if not section:
+        return None
+    total_rx = total_tx = 0
+    rows = observed = 0
+    selected = False
+    for line in section[1].splitlines():
+        if "uid=" in line:
+            selected = bool(re.search(rf"\buid={uid}\b", line)) and not re.search(r"\btag=(?!0x0\b|0\b)", line)
+        elif "ident=" in line:
+            selected = False
+        fields = dict(re.findall(r"\b(rb|tb)=(\d+)\b", line))
+        if len(fields) == 2:
+            rows += 1
+            if selected:
+                total_rx += int(fields["rb"])
+                total_tx += int(fields["tb"])
+                observed += 1
+        elif selected and ("rb=" in line or "tb=" in line):
+            return None
+    if not rows:
+        return None
+    return {"rows": observed, "rxBytes": total_rx, "txBytes": total_tx}
+
+
+def privacy_snapshot():
+    # Netstats are cumulative per UID, including the original version on upgrade.
+    # Export only counters and presence flags. Never upload the dump, account values or individual log lines.
+    uid = captured(r"\buid:(\d+)", shell("pm", "list", "packages", "-U", PACKAGE))
+    report = {"uidTraffic": None, "logLines": None}
+    try:
+        poll = shell("dumpsys", "netstats", "--poll")
+        if "poll" in poll.lower() and "exception" not in poll.lower():
+            report["uidTraffic"] = uid_counters(shell("dumpsys", "netstats", "detail"), uid)
+    except subprocess.SubprocessError:
+        pass
+    try:
+        logs = adb("logcat", "-b", "all", "-d", "--uid=" + uid, "-v", "brief")
+        report["logLines"] = len(logs.splitlines())
+        report["credentialPattern"] = bool(re.search(
+            r"(?i)\b(?:authorization:\s*(?:bearer|basic)\s+\S{8,}|(?:access_token|refresh_token|api_key)=[^\s&]{8,})",
+            logs,
+        ))
+        if report["credentialPattern"]:
+            raise RuntimeError("Credential-shaped value in isolated app logs (value suppressed)")
+    except subprocess.SubprocessError:
+        pass
+    return report
+
+
 def installed():
     dump = shell("dumpsys", "package", PACKAGE)
     return (int(captured(r"versionCode=(\d+)", dump)),
@@ -53,12 +105,15 @@ def main():
         raise RuntimeError("The baseline must have started before upgrade")
     result = dict(api=measurements["api"], pageBytes=measurements["page_size"], base=base,
                   candidate=candidate, upgraded=True, revision=os.environ["GITHUB_SHA"])
+    result["upgradePrivacy"] = privacy_snapshot()
     path = EVIDENCE / "install-matrix.json"
     path.write_text(json.dumps(result, indent=2))
     uninstall_fixture()
     install(candidate)
     launch(candidate)
+    time.sleep(3)
     result["clean"] = True
+    result["cleanPrivacy"] = privacy_snapshot()
     path.write_text(json.dumps(result, indent=2))
 
     # Repeat with a permission marker and request an Android rollback snapshot.

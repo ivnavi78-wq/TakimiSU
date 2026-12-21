@@ -20,9 +20,12 @@ def verify(section, value):
 
 
 graph = GRAPH.read_text()
-if "debugRuntimeClasspath" not in graph or "androidx.work:work-runtime" not in graph or " FAILED" in graph:
-    raise SystemExit("Incomplete debug runtime dependency tree")
-verify("debugRuntimeClasspath", graph)
+configuration = sys.argv[4] if len(sys.argv) > 4 else "debugRuntimeClasspath"
+if configuration not in ("debugRuntimeClasspath", "devReleaseRuntimeClasspath"):
+    raise SystemExit("Unrecognized runtime configuration")
+if configuration not in graph or "androidx.work:work-runtime" not in graph or " FAILED" in graph:
+    raise SystemExit("Incomplete runtime dependency tree")
+verify(configuration, graph)
 manifest = subprocess.check_output(
     [str(AAPT), "dump", "xmltree", str(APK), "--file", "AndroidManifest.xml"], text=True,
 )
@@ -35,4 +38,4 @@ with zipfile.ZipFile(APK) as archive:
         raise SystemExit("Application DEX missing")
     for name in dex:
         verify(name, archive.read(name).decode("latin1"))
-print(f"No Firebase Analytics, Crashlytics, measurement or legacy telemetry module in debug runtime graph, manifest or {len(dex)} DEX files")
+print(f"No Firebase Analytics, Crashlytics, measurement or legacy telemetry module in {configuration} graph, manifest or {len(dex)} DEX files")

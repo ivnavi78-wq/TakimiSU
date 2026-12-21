@@ -173,6 +173,15 @@ jobs:
           path: build/reports/profile/
           if-no-files-found: warn
 
+      - name: Check optimized manifest, dependencies and DEX for removed telemetry
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[candidate-check]')
+        run: |
+          ./gradlew -q :app:dependencies --configuration devReleaseRuntimeClasspath > "$RUNNER_TEMP/optimized-runtime.txt"
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -1)
+          for apk in app/build/outputs/apk/devRelease/*.apk; do
+            python3 scripts/check_telemetry_free_apk.py "$apk" "$RUNNER_TEMP/optimized-runtime.txt" "$aapt" devReleaseRuntimeClasspath
+          done
+
       - name: Verify APK signature
         env:
           AUDIT_CANDIDATE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[candidate-check]') }}
