@@ -107,6 +107,8 @@ class BackupPreferencePolicyTest {
     @Test
     fun unmarkedSourceCredentialsRequireExplicitConsent() {
         for (key in listOf(
+            "extension.api_key", "pref-accessToken", "provider_session_id", "reader_password_2",
+            "server.refresh_token.42", "pref_kavita_APIURL", "site.cookie", "auth_token2",
             "APIKEY", "APIURL", "api_key", "api-token", "username", "password", "Authorization",
             "token", "accessToken", "refresh_token", "client secret", "cookie", "cookies", "session_id",
             "auth", "auth_token", "bearer_token", "login", "email", "passwd", "api_key_header", "session", "secret",

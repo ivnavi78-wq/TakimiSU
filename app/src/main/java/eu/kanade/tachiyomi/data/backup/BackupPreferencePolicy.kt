@@ -83,11 +83,19 @@ internal object BackupPreferencePolicy {
         "auth", "authtoken", "bearertoken", "login", "email", "passwd", "apikeyheader", "session", "secret",
     )
 
+    // Older extensions may prefix secrets with a namespace or suffix them with an account number.
+    // Match credential fields at a key boundary, not display options like show_username or token_color.
+    private val sourceCredentialSuffix = Regex(
+        "(?:^|[^a-z0-9])(?:api[_. -]?(?:key|url|token)|(?:access|refresh|auth|bearer)[_. -]?token|" +
+            "client[_. -]?secret|session[_. -]?id|password|passwd|authorization|token|cookies?)(?:[_. -]?[0-9]+)?$",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun allowSource(key: String, includePrivate: Boolean): Boolean {
         if (Preference.isAppState(key)) return false
         if (includePrivate) return true
         val normalized = key.filter { it.isLetterOrDigit() }.lowercase()
-        return !Preference.isPrivate(key) && normalized !in privateSourceKeys
+        return !Preference.isPrivate(key) && normalized !in privateSourceKeys && !sourceCredentialSuffix.containsMatchIn(key)
     }
     // KMK <--
 }
