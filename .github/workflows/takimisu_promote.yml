@@ -22,10 +22,11 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: '49339369848'
-      BUILD_SHA: 'c42c93f01473b4136bf8fca0bf49565b5cd37398'
-      VERSION_CODE: '202'
-      ARCHIVE_SHA256: '7fd0f3455a7bb8a3c3f1527e5441ac60a40d6c83f6acd79e98e5013931e792c3'
+      BUILD_RUN: '50812365710'
+      BUILD_SHA: 'baadc7658857b11908e4e0f4fb65b84b5ed590c7'
+      VERSION_CODE: '208'
+      ARCHIVE_SHA256: 'cdb938f918214fe2b55bee5871d7adda9cf53e86a554b7ba6a272f949fa944fa'
+      ANDROID_RUN: '50812365708'
       SIGNER_SHA256: '6b7ed90b63e71209606b5769246c2d9cae7309241a654ec88aea71c7816dc5b9'
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +41,16 @@ jobs:
             --arg sha "$BUILD_SHA" --arg branch "$GITHUB_REF_NAME" --argjson version "$VERSION_CODE" '
               .head_sha == $sha and .head_branch == $branch and .workflow_id == 437480909 and
               (.run_number + 82) == $version and .status == "completed" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/runs/$ANDROID_RUN" | jq -e \
+            --arg sha "$BUILD_SHA" --arg branch "$GITHUB_REF_NAME" '
+              .head_sha == $sha and .head_branch == $branch and
+              .path == ".github/workflows/takimisu_r7a_integration.yml" and
+              .status == "completed" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/runs/$ANDROID_RUN/jobs?per_page=100" | jq -e '
+            [.jobs[] | select(.conclusion == "success") | .name] as $ok |
+            ([$ok[] | select(startswith("device ("))] | length) == 3 and
+            ([$ok[] | select(startswith("parallel-sync ("))] | length) == 2 and
+            ($ok | index("large-library")) != null and ($ok | index("assemble")) != null'
           artifact=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/artifacts" | jq -er \
             --arg digest "sha256:$ARCHIVE_SHA256" --arg sha "$BUILD_SHA" '
               [.artifacts[] | select(.name == "TakimiSU-devRelease-apk" and .expired == false and
@@ -64,4 +75,28 @@ jobs:
             cp "$apk" "release-apks/TakimiSU-dev-$abi.apk"
           done
       - name: Publish the original signed APKs to the in-app test channel
-        run: GITHUB_SHA="$BUILD_SHA" python3 scripts/publish_verified_test_update.py "takimi-dev-$VERSION_CODE"
+        env:
+          TAKIMISU_RELEASE_NOTES: |
+            Тестовое обновление TakimiSU для Android 16 и 17.
+
+            • Для тайтлов с режимом «По умолчанию» читалка распознаёт дополнительные обозначения манхвы и вебтунов. Если тип неизвестен, она проверяет размеры загруженных страниц. Ручной выбор сохраняет приоритет.
+            • При смене главы индикатор загрузки остаётся в окне читалки. Исправлен переход на высокую страницу при возврате к предыдущей главе.
+            • Радар учитывает одновременные ошибки источника и не затягивает паузу при переводе часов назад.
+            • Очистка истории действует только на этом устройстве. Синхронизация не возвращает старые записи. Новое чтение и явный импорт из резервной копии доступны.
+            • Крупные резервные копии читаются по одному тайтлу с проверкой целостности.
+            • Диагностика по согласию хранит только последний отчёт. Прежние сводки удаляются при первом запуске после обновления.
+            • Исправлены повторное восстановление истории, сохранение правок, восстановление прерванного переноса и обработка ошибок резервной копии.
+            • Выделение и удаление в журнале ошибок привязаны к конкретной ошибке. Новая запись по тому же тайтлу остаётся на месте.
+            • Исправлены загрузка страниц при переключении глав, поиск настроек и контраст тёмных тем.
+            • Если синхронизация прочитанного вне библиотеки выключена, неизвестная дата удаления не отправляет тайтл в облако.
+            • Обновление идентификатора источника теперь переносит связи тайтлов и сохранённые поиски вместе.
+            • Отключённые каталоги расширений исключены из фонового обновления метаданных.
+            • Проверка нагрузки на синтетической библиотеке из 1 805 тайтлов и 450 000 глав.
+
+            Сохрани отдельную резервную копию перед проверкой. После прерванного импорта приложение сверяет журнал ручных правок с базой. Аудит продолжается.
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$BUILD_SHA" python3 scripts/publish_verified_test_update.py "takimi-dev-$VERSION_CODE"
+          gh api "repos/$GH_REPO/releases/tags/takimi-dev-$VERSION_CODE" | jq -e --arg tag "takimi-dev-$VERSION_CODE" '
+              select(.prerelease and (.draft | not) and .tag_name == $tag and (.assets | length) == 5) |
+              {html_url,tag_name,prerelease,draft,assets:[.assets[] | {name,size,digest,state}]}'
