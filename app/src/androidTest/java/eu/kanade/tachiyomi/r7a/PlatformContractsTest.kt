@@ -973,6 +973,54 @@ class PlatformContractsTest {
         } finally {
             instrumentation.runOnMainSync { reader.finish() }
         }
+
+        // No source hints or tags. Only the decoded page shape can override the inherited RTL mode.
+        val plainTitle = "R6 Height"
+        val tallPages = checkNotNull(checkNotNull(local.createDirectory(plainTitle)).createDirectory("Chapter"))
+        val tall = Bitmap.createBitmap(720, 3600, Bitmap.Config.RGB_565)
+        try {
+            val canvas = android.graphics.Canvas(tall)
+            val paint = android.graphics.Paint().apply { color = Color.rgb(246, 167, 40) }
+            canvas.drawColor(Color.rgb(33, 72, 135))
+            canvas.drawRect(180f, 0f, 540f, 3600f, paint)
+            for (page in 1..2) {
+                checkNotNull(tallPages.createFile("00$page.png")).openOutputStream().use {
+                    check(tall.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+            }
+        } finally {
+            tall.recycle()
+        }
+        restore(0L, plainTitle)
+        val lookup = Injekt.get<GetMangaByUrlAndSourceId>()
+        val plain = checkNotNull(lookup.await(plainTitle, 0L))
+        assertTrue(plain.genre.isNullOrEmpty())
+        assertEquals(ReadingMode.DEFAULT.flagValue, plain.viewerFlags.toInt() and ReadingMode.MASK)
+        val chapterId = Injekt.get<GetChaptersByMangaId>().awaitStrict(plain.id).single().id
+        val open = ReaderActivity.newIntent(context, plain.id, chapterId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val second = instrumentation.startActivitySync(open) as ReaderActivity
+        fun rendered(view: View): Boolean = when (view) {
+            is ReaderPageImageView -> view.diagnosticImageReady
+            is ViewGroup -> (0 until view.childCount).any { rendered(view.getChildAt(it)) }
+            else -> false
+        }
+        try {
+            awaitState("untagged tall pages switch from inherited RTL to Webtoon") {
+                val state = second.viewModel.state.value
+                val viewer = state.viewer as? WebtoonViewer ?: return@awaitState false
+                state.modeChoice.automatic && state.modeChoice.mode == ReadingMode.WEBTOON && rendered(viewer.recycler)
+            }
+            assertEquals(ReadingMode.DEFAULT.flagValue, checkNotNull(lookup.await(plainTitle, 0L)).viewerFlags.toInt() and ReadingMode.MASK)
+            second.viewModel.setMangaReadingMode(ReadingMode.LEFT_TO_RIGHT)
+            awaitState("manual pager survives decoding the same tall pages") {
+                val state = second.viewModel.state.value
+                val viewer = state.viewer as? L2RPagerViewer ?: return@awaitState false
+                !state.modeChoice.automatic && state.modeChoice.mode == ReadingMode.LEFT_TO_RIGHT && rendered(viewer.pager)
+            }
+            assertEquals(ReadingMode.RIGHT_TO_LEFT.flagValue, prefs.defaultReadingMode().get())
+        } finally {
+            instrumentation.runOnMainSync { second.finish() }
+        }
     }
     // KMK <--
 

@@ -115,6 +115,7 @@ class WebtoonViewer(
                 // KMK -->
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                     if (newState == RecyclerView.SCROLL_STATE_DRAGGING) pendingPage = null
+                    if (!isContinuous && newState == RecyclerView.SCROLL_STATE_IDLE) activity.checkPageShape(this@WebtoonViewer)
                 }
 
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {

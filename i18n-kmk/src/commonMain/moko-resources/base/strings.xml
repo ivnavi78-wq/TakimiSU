@@ -768,7 +768,7 @@
     <string name="takimi_eta_minutes">~%1$d мин</string>
     <string name="takimi_reader_page_status">Страница %1$s из %2$d</string>
     <string name="takimi_auto_strip">Длинные страницы для манхвы и вебтунов</string>
-    <string name="takimi_auto_strip_hint">Общая настройка. Для манхвы, маньхуа и вебтунов с режимом «По умолчанию» откроется лента без зазоров.</string>
+    <string name="takimi_auto_strip_hint">В режиме «По умолчанию» манхва, маньхуа и вебтуны открываются лентой без зазоров. Если тип неизвестен, читалка проверит размеры загруженных страниц.</string>
     <string name="takimi_auto_strip_manual">Общая настройка. Для этого тайтла выбран ручной режим. Чтобы включить автоопределение, выбери «По умолчанию».</string>
     <string name="takimi_auto_strip_active">Авто · Длинные страницы</string>
     <string name="takimi_inherited_mode">По умолчанию · %1$s</string>

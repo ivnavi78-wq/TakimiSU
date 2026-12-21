@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Signed candidate verification on the same revision as the Android contracts.
+# Verify the signed candidate together with the untagged reader fixture.
 
 on:
   push:

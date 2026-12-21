@@ -538,6 +538,9 @@ class ReaderViewModel @JvmOverloads constructor(
                     mutableState.update {
                         it.copy(
                             manga = manga,
+                            // KMK -->
+                            readerSourceName = source.name,
+                            // KMK <--
                             // SY -->
                             meta = metadata,
                             mergedManga = mergedManga,
@@ -1157,6 +1160,21 @@ class ReaderViewModel @JvmOverloads constructor(
      * Returns the viewer position used by this manga or the default one.
      */
     // KMK -->
+    // Positive evidence lives only as long as this reader. It never becomes a viewer flag.
+    private var stripTitleId: Long? = null
+
+    internal fun canDetectPageShape(): Boolean {
+        val title = manga ?: return false
+        return ReadingMode.fromPreference(title.readingMode.toInt()) == ReadingMode.DEFAULT &&
+            state.value.modeChoice.mode != ReadingMode.WEBTOON && readerPreferences.useAutoWebtoon().get()
+    }
+
+    internal fun acceptStripShape(): Boolean {
+        if (!canDetectPageShape()) return false
+        stripTitleId = manga?.id ?: return false
+        return true
+    }
+
     internal fun resolveReadingMode(): ReaderModeChoice {
         val title = manga
         return resolveReaderMode(
@@ -1164,7 +1182,11 @@ class ReaderViewModel @JvmOverloads constructor(
             default = ReadingMode.fromPreference(readerPreferences.defaultReadingMode().get()),
             autoWebtoon = title != null && readerPreferences.useAutoWebtoon().get(),
         ) {
-            checkNotNull(title).mangaType(sourceName = sourceManager.get(title.source)?.name)
+            if (checkNotNull(title).id == stripTitleId) {
+                exh.util.MangaType.TYPE_WEBTOON
+            } else {
+                title.mangaType(sourceName = state.value.readerSourceName)
+            }
         }
     }
     // KMK <--
@@ -1650,6 +1672,7 @@ class ReaderViewModel @JvmOverloads constructor(
         val viewer: Viewer? = null,
         // KMK -->
         val modeChoice: ReaderModeChoice = ReaderModeChoice(ReadingMode.DEFAULT),
+        val readerSourceName: String? = null,
         // KMK <--
         val dialog: Dialog? = null,
         val menuVisible: Boolean = false,

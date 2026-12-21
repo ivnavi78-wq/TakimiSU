@@ -78,8 +78,10 @@ abstract class PagerViewer(
      * Whether the view pager is currently in idle mode. It sets the awaiting chapters if setting
      * this field to true.
      */
-    private var isIdle = true
-        set(value) {
+    // KMK -->
+    internal var isIdle = true
+        private set(value) {
+            // KMK <--
             field = value
             if (value) {
                 awaitingIdleViewerChapters?.let { viewerChapters ->
@@ -105,6 +107,9 @@ abstract class PagerViewer(
 
         override fun onPageScrollStateChanged(state: Int) {
             isIdle = state == ViewPager.SCROLL_STATE_IDLE
+            // KMK -->
+            if (isIdle) activity.checkPageShape(this@PagerViewer)
+            // KMK <--
         }
     }
 

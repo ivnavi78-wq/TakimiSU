@@ -19,9 +19,11 @@ import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.ui.reader.setting.StripShape
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.readPageBuffer
+import eu.kanade.tachiyomi.ui.reader.viewer.readStripShape
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.CancellationException
@@ -94,6 +96,9 @@ class WebtoonPageHolder(
      * Job for loading the page.
      */
     private var loadJob: Job? = null
+    // KMK -->
+    private var pageShape: StripShape? = null
+    // KMK <--
     // KMK -->
     private var cruisePage: CruisePage? = null
 
@@ -238,6 +243,8 @@ class WebtoonPageHolder(
             // KMK -->
             clearCruisePage()
             val continuous = viewer.isContinuous
+            val sample = !continuous && viewer.activity.samplePageShape(viewer, curPage)
+            var shape: StripShape? = null
             val requested = if (continuous) viewer.config.imageCropBorders else viewer.config.continuousCropBorders
             var cropBorders = requested && !continuous
             var renderedProfile: FloatArray? = null
@@ -262,6 +269,7 @@ class WebtoonPageHolder(
                 val kind = ImageUtil.pageKind(originalSource)
                 if (kind == ImageUtil.PageKind.UNKNOWN) return@withIOContext Pair(originalSource, false)
                 val isAnimated = kind == ImageUtil.PageKind.ANIMATED
+                if (sample) shape = originalSource.readStripShape(kind)
                 // KMK <--
                 val bannerFilterOn = Injekt.get<PreferenceStore>()
                     .getBoolean(TakimiBannerFilterStore.ENABLED_PREF_KEY, true).get()
@@ -345,6 +353,7 @@ class WebtoonPageHolder(
                 )
                 if (page !== curPage) return@withUIContext
                 // KMK -->
+                pageShape = shape
                 if (!isAnimated) cruisePage = CruisePage(renderedProfile)
                 // KMK <--
                 pendingDisplay = null // Ownership passes to the image view.
@@ -413,6 +422,10 @@ class WebtoonPageHolder(
     }
 
     private fun onImageDecoded() {
+        // KMK -->
+        val current = page
+        if (current != null) pageShape?.let { viewer.activity.onPageShape(viewer, current, it) }
+        // KMK <--
         viewer.activity.onDiagnosticImageDecoded()
         reportDiagnosticReady()
         progressContainer.isVisible = false

@@ -96,7 +96,10 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.setting.StripSample
+import eu.kanade.tachiyomi.ui.reader.setting.StripShape
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
+import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.VerticalPagerViewer
@@ -316,22 +319,7 @@ class ReaderActivity : BaseActivity() {
         readerPreferences.useAutoWebtoon().changes()
             .distinctUntilChanged()
             .drop(1)
-            .onEach {
-                val current = viewModel.state.value
-                val viewer = current.viewer ?: return@onEach
-                val choice = viewModel.resolveReadingMode()
-                if (choice == current.modeChoice) return@onEach
-                if (choice.mode == current.modeChoice.mode) {
-                    viewModel.onViewerLoaded(viewer, choice)
-                    return@onEach
-                }
-                val chapters = current.viewerChapters
-                if (chapters != null && current.currentPage > 0) {
-                    chapters.currChapter.requestedPage = current.currentPage - 1
-                }
-                updateViewer()
-                chapters?.let(::setChapters)
-            }
+            .onEach { refreshInheritedMode() }
             .launchIn(lifecycleScope)
         // KMK <--
 
@@ -1188,6 +1176,64 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
+    // KMK -->
+    private var sampledChapter: ReaderChapter? = null
+    private var stripSample = StripSample(0)
+
+    internal fun samplePageShape(viewer: Viewer, page: ReaderPage): Boolean {
+        val current = viewModel.state.value
+        return current.viewer === viewer && current.currentChapter === page.chapter &&
+            page.chapter.pages?.getOrNull(page.index) === page &&
+            stripSample.needs(page.index) && viewModel.canDetectPageShape()
+    }
+
+    internal fun onPageShape(viewer: Viewer, page: ReaderPage, shape: StripShape) {
+        if (!samplePageShape(viewer, page)) return
+        stripSample.record(page.index, shape)
+        checkPageShape(viewer)
+    }
+
+    // Image callbacks may arrive out of order, for a neighbour or during layout.
+    internal fun checkPageShape(viewer: Viewer) {
+        val chapter = sampledChapter ?: return
+        if (!stripSample.matches(chapter.requestedPage)) return
+        viewer.getView().post {
+            val current = viewModel.state.value
+            if (isFinishing || isDestroyed || current.viewer !== viewer || current.currentChapter !== chapter ||
+                current.isLoadingAdjacentChapter
+            ) {
+                return@post
+            }
+            val selected = when (viewer) {
+                is PagerViewer -> if (viewer.isIdle) viewer.currentPage else null
+                is WebtoonViewer -> if (viewer.recycler.scrollState == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE) viewer.currentPage else null
+                else -> null
+            } as? ReaderPage ?: return@post
+            if (selected.chapter !== chapter || selected.index != current.currentPage - 1 ||
+                chapter.pages?.getOrNull(selected.index) !== selected || !stripSample.matches(selected.index)
+            ) {
+                return@post
+            }
+            if (viewModel.acceptStripShape()) refreshInheritedMode()
+        }
+    }
+
+    private fun refreshInheritedMode() {
+        val current = viewModel.state.value
+        val viewer = current.viewer ?: return
+        val choice = viewModel.resolveReadingMode()
+        if (choice == current.modeChoice) return
+        if (choice.mode == current.modeChoice.mode) {
+            viewModel.onViewerLoaded(viewer, choice)
+            return
+        }
+        val chapters = current.viewerChapters
+        if (chapters != null && current.currentPage > 0) chapters.currChapter.requestedPage = current.currentPage - 1
+        updateViewer()
+        chapters?.let(::setChapters)
+    }
+    // KMK <--
+
     /**
      * Called from the presenter when a manga is ready. Used to instantiate the appropriate viewer.
      */
@@ -1328,6 +1374,12 @@ class ReaderActivity : BaseActivity() {
         }
         // SY <--
 
+        // KMK -->
+        if (sampledChapter !== viewerChapters.currChapter) {
+            sampledChapter = viewerChapters.currChapter
+            stripSample = StripSample(viewerChapters.currChapter.requestedPage)
+        }
+        // KMK <--
         viewModel.state.value.viewer?.setChapters(viewerChapters)
 
         lifecycleScope.launchIO {

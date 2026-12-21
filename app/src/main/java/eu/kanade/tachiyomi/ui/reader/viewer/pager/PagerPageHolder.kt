@@ -11,9 +11,11 @@ import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.ui.reader.setting.StripShape
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.readPageBuffer
+import eu.kanade.tachiyomi.ui.reader.viewer.readStripShape
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.CancellationException
@@ -75,6 +77,9 @@ class PagerPageHolder(
      * Job for loading the page and processing changes to the page's status.
      */
     private var loadJob: Job? = null
+    // KMK -->
+    private var pageShape: StripShape? = null
+    // KMK <--
 
     // KMK -->
     override fun onAttachedToWindow() {
@@ -153,6 +158,10 @@ class PagerPageHolder(
 
         val streamFn = page.stream ?: return
         val streamFn2 = extraPage?.stream
+        // KMK -->
+        val sample = viewer.activity.samplePageShape(viewer, page)
+        var shape: StripShape? = null
+        // KMK <--
 
         var pendingSource: BufferedSource? = null
         try {
@@ -160,6 +169,7 @@ class PagerPageHolder(
                 val processingContext = currentCoroutineContext()
                 // KMK -->
                 val first = streamFn().readPageBuffer { processingContext.ensureActive() }
+                if (sample) shape = first.readStripShape()
                 val rawItemSource = if (viewer.config.dualPageSplit) {
                     process(item.first, first)
                 } else {
@@ -183,6 +193,9 @@ class PagerPageHolder(
                 // KMK <--
             }
             withUIContext {
+                // KMK -->
+                pageShape = shape
+                // KMK <--
                 pendingSource = null // Image view now owns the stream.
                 setImage(
                     source,
@@ -444,6 +457,9 @@ class PagerPageHolder(
 
     override fun onImageLoaded() {
         super.onImageLoaded()
+        // KMK -->
+        pageShape?.let { viewer.activity.onPageShape(viewer, page, it) }
+        // KMK <--
         viewer.activity.onDiagnosticImageDecoded()
         reportDiagnosticReady()
         progressIndicator?.hide()
