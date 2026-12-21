@@ -136,10 +136,6 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             diagnosticActivityTimings = TakimiActivityTimings(firstFrame).also { registerActivityLifecycleCallbacks(it) }
         }
 
-        // Remove summaries written by older builds before explicit consent existed.
-        runCatching {
-            eu.kanade.tachiyomi.data.library.LibraryUpdateSummary.begin(Injekt.get<PreferenceStore>())
-        }
         // SY <--
         // TakimiSU -->
         eu.kanade.presentation.more.settings.screen.TakimiBootstrap.init(applicationContext)
@@ -228,7 +224,20 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         if (process == packageName) {
             scope.launch(Dispatchers.IO) {
-                eu.kanade.tachiyomi.data.library.LibraryUpdateSummary.consentPreference(Injekt.get<PreferenceStore>())
+                // KMK --> Prune legacy diagnostics without blocking startup or touching the current summary.
+                val store = Injekt.get<PreferenceStore>()
+                val cleaned = try {
+                    eu.kanade.tachiyomi.data.library.LibraryUpdateSummary.pruneObsolete(store)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+                if (!cleaned) {
+                    logcat(LogPriority.WARN) { "Diagnostic cleanup could not be committed. Will retry on next launch." }
+                }
+                // KMK <--
+                eu.kanade.tachiyomi.data.library.LibraryUpdateSummary.consentPreference(store)
                     .changes().collectLatest { consent ->
                         if (consent.isNotEmpty()) {
                             while (true) {

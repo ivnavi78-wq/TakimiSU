@@ -60,25 +60,11 @@ class SettingsSearchRankingTest {
     }
 
     @Test
-    fun `optional diagnostics cards never redirect a jump into a manual check`() {
-        for (comparison in listOf(false, true)) {
-            for (history in listOf(false, true)) {
-                val checks = 13
-                val cards = buildList {
-                    add("consent")
-                    add("EXPORT")
-                    if (comparison) add("comparison")
-                    add("UPDATE")
-                    add("METRICS")
-                    if (history) add("history")
-                    add("PROBES")
-                    add("CHECKS")
-                    repeat(checks) { add("manual") }
-                    add("CLEAR")
-                }
-                for (section in DiagnosticSection.entries) {
-                    assertEquals(section.name, cards[section.slot(comparison, history, checks)])
-                }
+    fun `diagnostics jumps target the actual cards after removing comparisons`() {
+        for (checks in listOf(0, 13, 14)) {
+            val cards = listOf("consent", "EXPORT", "UPDATE", "METRICS", "PROBES", "CHECKS") + List(checks) { "manual" } + "CLEAR"
+            for (section in DiagnosticSection.entries) {
+                assertEquals(section.name, cards[section.slot(checks)])
             }
         }
     }

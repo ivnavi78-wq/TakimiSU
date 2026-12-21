@@ -13,22 +13,28 @@ import eu.kanade.domain.sync.DriveCredentialStore
 import eu.kanade.domain.sync.DriveTokens
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncSecretStore
+import eu.kanade.presentation.more.settings.screen.SettingsTakimiDiagnosticsScreen
+import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.PendingJobDiagnostics
+import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics
+import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.SyncWorkPolicy
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import eu.kanade.tachiyomi.ui.setting.track.GoogleDriveLoginActivity
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 import org.junit.Test
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -96,10 +102,46 @@ class PrivacyAndSyncTest {
         val localIds = listOf(87491234042L)
         val previous = summary.copy(elapsedMillis = 412L)
         LibraryUpdateSummary.save(store, fresh, previous, localIds)
+        val previousRaw = LibraryUpdateSummary.preference(store).get()
         LibraryUpdateSummary.save(store, fresh, summary, localIds)
         val encoded = LibraryUpdateSummary.preference(store).get()
         check(LibraryUpdateSummary.decode(encoded) == summary)
-        check(LibraryUpdateSummary.history(store, fresh) == listOf(previous))
+        val history = Preference.appStateKey("takimisu_update_history_v1")
+        val archived = Preference.appStateKey("takimisu_timing_history_v1_removed")
+        val obsolete = Preference.appStateKey("takimisu_timing_v1_library_update_manual")
+        check(!preferences.contains(history))
+        check(LibraryUpdateSummary.localSourceIds(fresh, previousRaw).isEmpty())
+        val metric = TakimiTimings.Metric.STATISTICS
+        TakimiTimings.record(store, fresh, metric, TakimiTimings.Sample(71, "returned", true))
+        val current = checkNotNull(TakimiManualDiagnostics.update(store, fresh) { it.copy(observations = mapOf("BACKUP" to "pass")) })
+        val timingKey = Preference.appStateKey("takimisu_timing_v1_statistics")
+        val timingRaw = checkNotNull(preferences.getString(timingKey, null))
+        val manualRaw = checkNotNull(preferences.getString(TakimiManualDiagnostics.key, null))
+        check(
+            preferences.edit()
+                .putString(history, "[$previousRaw]")
+                .putString(archived, "[$timingRaw]")
+                .putString(obsolete, timingRaw)
+                .commit(),
+        )
+        // The standalone portable JSON must also exclude local state, even before migration.
+        val portable = TakimiBackupManager.exportPortableJson(store)
+        val localKeys = listOf(history, archived, obsolete, timingKey, TakimiManualDiagnostics.key, LibraryUpdateSummary.preference(store).key())
+        check(localKeys.none { it in portable } && fresh !in portable && localIds.single().toString() !in portable)
+        check(LibraryUpdateSummary.pruneObsolete(store))
+        check(listOf(history, archived, obsolete).none(preferences::contains))
+        check(LibraryUpdateSummary.preference(store).get() == encoded)
+        check(TakimiManualDiagnostics.read(store, fresh) == current)
+        val snapshot = checkNotNull(TakimiTimings.exportSnapshot(store, fresh))
+        val payload = SettingsTakimiDiagnosticsScreen.report(snapshot, current, JSONObject(), null)
+        val json = JSONObject(payload)
+        check(json.getInt("schema") == 6 && json.getJSONObject("library_update").getLong("elapsed_ms") == summary.elapsedMillis)
+        check(!json.has("historical_library_updates") && !json.has("historical_timings"))
+        check(localIds.single().toString() !in payload && fresh !in payload)
+        val timings = json.getJSONArray("automatic_timings")
+        val rows = (0 until timings.length()).map { timings.getJSONObject(it) }
+        check(rows.all { it.getInt("version_code") == BuildConfig.VERSION_CODE && !it.getString("metric").startsWith("LIBRARY_UPDATE_") })
+        check(rows.any { it.getString("metric") == metric.name })
         check(LibraryUpdateSummary.localSourceIds(fresh, encoded) == localIds)
         check(localIds.single().toString() !in encoded)
         store.getBoolean("analytics", false).set(true)
@@ -134,7 +176,7 @@ class PrivacyAndSyncTest {
                 for (group in listOf(manual, exchange)) {
                     check(group.none { Preference.isAppState(it.key) || it.key == "analytics" || it.key.startsWith("connection_google_drive_") })
                     check(group.any { it.key == "reader_fixture" })
-                    check(group.none { (it.value as? StringPreferenceValue)?.value in setOf(fresh, encoded, "refresh-two", "legacy-marker") })
+                    check(group.none { (it.value as? StringPreferenceValue)?.value in setOf(fresh, encoded, previousRaw, timingRaw, manualRaw, "refresh-two", "legacy-marker") })
                 }
                 check(exchange.none { it.key in SyncSecretStore.portableKeys || it.key == "discord_accounts" })
                 check(manual.any { it.key == "discord_accounts" } == includePrivate)
@@ -150,16 +192,25 @@ class PrivacyAndSyncTest {
         check(LibraryUpdateSummary.setEnabled(store, false))
         LibraryUpdateSummary.save(store, fresh, summary, localIds)
         check(LibraryUpdateSummary.preference(store).get().isEmpty())
-        check(LibraryUpdateSummary.history(store, fresh).isEmpty())
+        check(listOf(history, archived, obsolete, timingKey, TakimiManualDiagnostics.key).none(preferences::contains))
+        check(TakimiTimings.exportSnapshot(store, fresh) == null)
         check(LibraryUpdateSummary.localSourceIds(fresh, encoded).isEmpty())
         check(LibraryUpdateSummary.begin(store) == null)
+        // Simulate an older install with no consent and orphaned, unreadable records on disk.
+        // CI stops the process before rotationAndQueuedSync. Only startup should remove these.
+        check(preferences.edit().putString(history, "obsolete").putString(archived, "obsolete").commit())
     }
 
     @Test
     fun rotationAndQueuedSync() = runBlocking {
+        withTimeout(10_000) {
+            while (preferences.contains(Preference.appStateKey("takimisu_update_history_v1"))) delay(50)
+        }
         check(LibraryUpdateSummary.begin(store) == null)
         check(LibraryUpdateSummary.preference(store).get().isEmpty())
         check(!preferences.contains(Preference.appStateKey("takimisu_update_history_v1")))
+        check(!preferences.contains(TakimiManualDiagnostics.key))
+        check(preferences.all.keys.none { TakimiTimings.isTimingKey(it) })
         check(drive.read().refresh == "refresh-two" && sync.webDavPassword().get() == "dav-fixture")
         check(preferences.edit().putString(DriveCredentialStore.PAIR, "invalid-fixture").commit())
         val failure = runCatching { drive.read() }.exceptionOrNull()

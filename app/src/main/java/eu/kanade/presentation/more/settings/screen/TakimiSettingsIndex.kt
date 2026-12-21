@@ -91,19 +91,15 @@ internal enum class TakimiSetting(val group: String, val title: String, val alia
     BACKUP_IMPORT_CLIPBOARD(TakimiSettingsGroup.BACKUP_IMPORT, "Из буфера обмена"),
 }
 
-// KMK --> The diagnostics list also contains optional, read-only comparison and history cards.
+// KMK --> The diagnostics list starts with consent. Only the checklist has a variable size.
 internal enum class DiagnosticSection { EXPORT, UPDATE, METRICS, PROBES, CHECKS, CLEAR }
 
-internal fun DiagnosticSection.slot(comparison: Boolean, history: Boolean, checks: Int): Int {
-    val update = if (comparison) 3 else 2
-    val probes = update + if (history) 3 else 2
-    return when (this) {
-        DiagnosticSection.EXPORT -> 1
-        DiagnosticSection.UPDATE -> update
-        DiagnosticSection.METRICS -> update + 1
-        DiagnosticSection.PROBES -> probes
-        DiagnosticSection.CHECKS -> probes + 1
-        DiagnosticSection.CLEAR -> probes + 2 + checks
-    }
+internal fun DiagnosticSection.slot(checks: Int): Int = when (this) {
+    DiagnosticSection.EXPORT -> 1
+    DiagnosticSection.UPDATE -> 2
+    DiagnosticSection.METRICS -> 3
+    DiagnosticSection.PROBES -> 4
+    DiagnosticSection.CHECKS -> 5
+    DiagnosticSection.CLEAR -> 6 + checks
 }
 // KMK <--

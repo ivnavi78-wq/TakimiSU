@@ -392,8 +392,8 @@ private fun diagnosticSearchResults(): List<SearchResultItem> {
         val title = stringResource(label)
         val description = when (section) {
             DiagnosticSection.EXPORT -> stringResource(KMR.strings.takimi_diagnostics_preview)
-            DiagnosticSection.UPDATE -> stringResource(KMR.strings.takimi_manual_runs)
-            DiagnosticSection.METRICS -> "история версий все метрики замеры кадры"
+            DiagnosticSection.UPDATE -> stringResource(KMR.strings.takimi_diagnostics_update_reference)
+            DiagnosticSection.METRICS -> "все метрики замеры кадры"
             DiagnosticSection.PROBES -> "измерить чтение библиотеки снимок памяти"
             DiagnosticSection.CHECKS -> "ручные отметки ${SettingsTakimiDiagnosticsScreen.checkLabels}"
             DiagnosticSection.CLEAR -> "очистить все результаты"

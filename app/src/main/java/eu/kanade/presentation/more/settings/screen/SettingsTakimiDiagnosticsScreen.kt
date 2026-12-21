@@ -55,7 +55,6 @@ import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.LibraryProbe
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics.MemoryProbe
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.library.TakimiTimings.Metric
-import eu.kanade.tachiyomi.data.library.manualRuns
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +71,7 @@ import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.core.common.i18n.stringResource as contextString
 import tachiyomi.presentation.core.util.collectAsState as collectPreference
 
 internal object SettingsTakimiDiagnosticsScreen : Screen() {
@@ -101,8 +101,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
     // KMK <--
 
     private fun metricsFor(check: Check): List<Metric> = when (check) {
-        Check.UPDATE -> listOf(Metric.LIBRARY_UPDATE_MANUAL, Metric.LIBRARY_UPDATE_AUTO)
-        Check.SCHEDULE -> listOf(Metric.LIBRARY_UPDATE_AUTO)
+        // KMK --> Update results are shown once, in the current report.
+        Check.UPDATE, Check.SCHEDULE -> emptyList()
+        // KMK <--
         Check.LIBRARY -> listOf(Metric.LIBRARY_FILTER, Metric.LIBRARY_SEARCH, Metric.LIBRARY_GROUP_SORT, Metric.DUPLICATE_SCAN, Metric.MAIN_FRAMES)
         Check.STATISTICS -> listOf(Metric.STATISTICS, Metric.STATS_ANALYTICS, Metric.STATS_SCANLATORS)
         Check.RADAR -> listOf(Metric.RADAR_SINGLE, Metric.RADAR_SCREEN_MANUAL, Metric.RADAR_SCREEN_AUTO, Metric.RADAR_BATCH)
@@ -199,20 +200,18 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
     }
     // KMK <--
 
-    private fun report(
-        summary: LibraryUpdateSummary?,
-        timings: Map<TakimiTimings.Metric, TakimiTimings.Bucket>,
-        history: List<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>,
-        updateHistory: List<LibraryUpdateSummary>,
-        storageCost: TakimiTimings.StorageCost,
-        libraryProbe: LibraryProbe?,
-        memoryProbe: MemoryProbe?,
-        observations: Map<String, String>,
+    // KMK -->
+    internal fun report(
+        snapshot: TakimiTimings.ExportSnapshot,
+        checksAtPreview: TakimiManualDiagnostics,
         evidence: JSONObject,
         display: JSONObject?,
     ): String {
+        val timings = snapshot.current
+        val storageCost = snapshot.storageCost
         val json = JSONObject()
-            .put("schema", 5)
+            .put("schema", 6)
+            // KMK <--
             .put("current_evidence", evidence)
             .put("display_at_export", display ?: JSONObject.NULL)
             .put("app_version", BuildConfig.VERSION_NAME)
@@ -357,9 +356,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     }
                 },
             )
-        summary?.let { json.put("library_update", updateJson(it)) }
-        json.put("historical_library_updates", JSONArray(updateHistory.map { updateJson(it) }))
-        libraryProbe?.let {
+        // KMK -->
+        snapshot.lastUpdate?.let { json.put("library_update", updateJson(it)) }
+        checksAtPreview.libraryProbe?.let {
+            // KMK <--
             json.put(
                 "library_read_probe",
                 JSONObject()
@@ -368,7 +368,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                     .put("chapters", it.chapters),
             )
         }
-        memoryProbe?.let {
+        checksAtPreview.memoryProbe?.let {
             json.put(
                 "memory_snapshot",
                 JSONObject()
@@ -378,8 +378,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             )
         }
         val automatic = JSONArray()
-        val historical = JSONArray()
-        for ((metric, bucket) in timings.toList() + history) {
+        for ((metric, bucket) in timings) {
             val samples = JSONArray()
             for (sample in bucket.samples) {
                 samples.put(
@@ -415,7 +414,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         ),
                 )
             }
-            (if (bucket.versionCode == BuildConfig.VERSION_CODE) automatic else historical).put(
+            automatic.put(
                 JSONObject()
                     .put("metric", metric.name)
                     .put("version_code", bucket.versionCode)
@@ -432,7 +431,6 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             )
         }
         json.put("automatic_timings", automatic)
-        json.put("historical_timings", historical)
         json.put(
             "diagnostic_storage_cost_process",
             JSONObject()
@@ -443,15 +441,14 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                 .put("main_total_ns", storageCost.mainTotalNs)
                 .put("dropped_samples", storageCost.droppedSamples),
         )
-        json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }.map { it.name }))
+        json.put("metrics_without_samples", JSONArray(TakimiTimings.Metric.entries.filterNot { it in timings }.map { it.name }))
         val checks = JSONArray()
         for (check in Check.entries) {
-            val result = observations[check.name] ?: continue
+            val result = checksAtPreview.observations[check.name] ?: continue
             checks.put(
                 JSONObject()
                     .put("check", check.name)
-                    .put("result", result)
-                    .put("manual_elapsed_ms", JSONObject.NULL),
+                    .put("result", result),
             )
         }
         json.put("manual_checks", checks)
@@ -473,14 +470,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         val sourceManager = remember { Injekt.get<tachiyomi.domain.source.service.SourceManager>() }
         val enabled = consent.isNotEmpty()
         val sameSession = sessionConsent == consent
-        // KMK --> Decode the current run and its comparison together off the UI thread.
+        // KMK --> Decode the latest report off the UI thread.
         var lastReport by remember(consent, summaryRaw) { mutableStateOf<LibraryUpdateSummary?>(null) }
         val summary = lastReport
-        var comparisons by remember(consent, summaryRaw) { mutableStateOf(emptyList<LibraryUpdateSummary>()) }
         var localSourceIds by remember(consent, summaryRaw) { mutableStateOf(emptyList<Long>()) }
         // KMK <--
-        var timings by remember { mutableStateOf<Map<TakimiTimings.Metric, TakimiTimings.Bucket>>(emptyMap()) }
-        var history by remember { mutableStateOf<List<Pair<TakimiTimings.Metric, TakimiTimings.Bucket>>>(emptyList()) }
+        var timings by remember(consent) { mutableStateOf<Map<TakimiTimings.Metric, TakimiTimings.Bucket>>(emptyMap()) }
         var refreshing by remember(consent, summaryRaw) { mutableStateOf(false) }
         var refreshError by remember(consent) { mutableStateOf(false) }
         var loaded by remember(consent, summaryRaw) { mutableStateOf(false) }
@@ -502,12 +497,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                 }
                 if (snapshot != null && consentPreference.get() == consent) {
                     timings = snapshot.current
-                    history = snapshot.history
                     // KMK -->
                     if (summaryPreference.get() == summaryRaw) {
                         lastReport = snapshot.lastUpdate
-                        comparisons = snapshot.lastUpdate?.takeIf { it.versionCode == BuildConfig.VERSION_CODE }
-                            ?.manualRuns(snapshot.updateHistory).orEmpty()
                         localSourceIds = LibraryUpdateSummary.localSourceIds(consent, summaryRaw)
                     }
                     // KMK <--
@@ -527,8 +519,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             if (enabled) refreshMeasurements()
         }
         var message by remember { mutableStateOf("") }
-        var preview by remember { mutableStateOf<Pair<String, String>?>(null) }
-        var stagedExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var preview by remember(consent, summaryRaw) { mutableStateOf<Pair<String, String>?>(null) }
+        var stagedExport by remember(consent, summaryRaw) { mutableStateOf<Pair<String, String>?>(null) }
         var preparingReport by remember { mutableStateOf(false) }
         var savingReport by remember { mutableStateOf(false) }
         var confirmClear by remember(consent) { mutableStateOf(false) }
@@ -561,6 +553,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
         ) { uri ->
             val payload = stagedExport
             stagedExport = null
+            // KMK --> A newer result or revoked consent invalidates an outstanding document picker.
+            if (payload == null && uri != null) message = context.contextString(KMR.strings.takimi_diagnostics_export_expired)
+            // KMK <--
             if (uri == null && payload != null) message = "Сохранение JSON отменено"
             if (uri != null && payload != null && consentPreference.get() == payload.first) {
                 savingReport = true
@@ -588,7 +583,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             }
         }
 
-        // KMK --> Wait for the optional cards to settle before jumping. A result never starts a probe.
+        // KMK --> Wait for the diagnostics screen to load before jumping. A result never starts a probe.
         val listState = rememberLazyListState()
         var jump by remember {
             mutableStateOf(SearchableSettings.pendingSearchTarget?.takeIf { it.routeKey == key })
@@ -599,7 +594,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             if (enabled && (!sameSession || (!loaded && !refreshError))) return@LaunchedEffect
             if (enabled) {
                 val section = DiagnosticSection.entries.firstOrNull { it.name == target.group } ?: return@LaunchedEffect
-                listState.scrollToItem(section.slot(comparisons.size == 2, history.isNotEmpty(), Check.entries.size))
+                listState.scrollToItem(section.slot(Check.entries.size))
             }
             jump = null
         }
@@ -659,20 +654,13 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                         }
                                             ?: return@launch
                                         if (consentPreference.get() == consent && sessionConsent == consent) {
-                                            history = snapshot.history
                                             timings = snapshot.current
                                             val localManual = manual
                                             val display = view.display
                                             val payload = withIOContext {
                                                 report(
-                                                    snapshot.lastUpdate,
-                                                    snapshot.current,
-                                                    snapshot.history,
-                                                    snapshot.updateHistory,
-                                                    snapshot.storageCost,
-                                                    localManual.libraryProbe,
-                                                    localManual.memoryProbe,
-                                                    localManual.observations,
+                                                    snapshot,
+                                                    localManual,
                                                     LibraryDiagnosticEvidence.collect(context),
                                                     displaySnapshot(display),
                                                 )
@@ -691,22 +679,6 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             if (message.isNotEmpty()) Text(message)
                         }
                     }
-                    // KMK -->
-                    val manualRuns = comparisons
-                    if (manualRuns.size == 2) {
-                        item {
-                            DiagnosticCard(stringResource(KMR.strings.takimi_manual_runs)) {
-                                ManualRun(manualRuns.first(), stringResource(KMR.strings.takimi_run_latest))
-                                ManualRun(manualRuns.last(), stringResource(KMR.strings.takimi_run_previous))
-                                Text(
-                                    stringResource(KMR.strings.takimi_run_conditions),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    // KMK <--
                     item {
                         DiagnosticCard(stringResource(KMR.strings.takimi_update_log_title)) {
                             // KMK -->
@@ -780,7 +752,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             summary?.let {
                                 Text("Источников: ${it.sourceCount ?: "—"} · параллельность: ${it.concurrentSources ?: "—"} × ${it.perSourceConcurrency ?: "—"}")
                                 if (it.versionCode != BuildConfig.VERSION_CODE) {
-                                    Text("Версия последнего замера: ${it.versionCode ?: "не записана"}. Для сравнения запусти обновление на текущей версии.")
+                                    // KMK -->
+                                    it.versionCode?.let { version -> Text(stringResource(KMR.strings.takimi_report_version, version)) }
+                                    // KMK <--
                                 }
                                 // KMK -->
                                 val failureLabels = mapOf(
@@ -992,7 +966,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                         DiagnosticCard(stringResource(KMR.strings.takimi_diagnostics_automatic)) {
                             Text("Пользуйся приложением как обычно. Время измеряется по завершению операций, без ручного таймера. Подготовка кадра не равна фактической отрисовке; первый декодированный кадр может быть предзагруженным.")
                             Text("Фоновый интервал — время между событиями жизненного цикла процесса, а не время запуска. Замеры очередей включают ожидания внутри задачи, но не ожидание её запуска системой.")
-                            val activeMetrics = Metric.entries.filterNot { it == Metric.LIBRARY_FILTER_SEARCH }
+                            val activeMetrics = Metric.entries
                             val collected = activeMetrics.count { timings[it]?.samples?.isNotEmpty() == true }
                             Text(
                                 if (loaded) "Записано типов замеров: $collected из ${activeMetrics.size}" else "Показания ещё не загружены",
@@ -1037,7 +1011,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                         Text("Последний: ${last.elapsedMs} мс · ${outcomeLabel(last.outcome)}")
                                     }
                                 }
-                                val missing = TakimiTimings.Metric.entries.filterNot { it in timings || it == TakimiTimings.Metric.LIBRARY_FILTER_SEARCH }
+                                val missing = TakimiTimings.Metric.entries.filterNot { it in timings }
                                 if (missing.isNotEmpty()) {
                                     Text("Без замеров: ${missing.size}", style = MaterialTheme.typography.titleSmall)
                                     Text(missing.joinToString("\n") { it.label }, style = MaterialTheme.typography.bodySmall)
@@ -1046,28 +1020,6 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             Text("Условия: тип сети, зарядка, энергосбережение, температура батареи и системный тепловой статус. Это периодический снимок, а не точное состояние в течение всей операции. Отчёт включает стоимость записи диагностики и число потерянных образцов в текущем процессе. Запись выполняется в фоне; при принудительном завершении процесса последние ожидающие образцы могут не сохраниться.")
                             Text("Ток и изменение заряда/энергии относятся ко всему устройству, не только TakimiSU. CPU — время процесса, трафик — счётчики UID. Недоступные значения не заменяются нулями.")
                             Text("Java/native и PSS измеряются периодически; максимумы — только среди снимков, не абсолютный пик. Кадры: последние окна наблюдения, не FPS дисплея. Первый кадр новой разметки исключён.")
-                        }
-                    }
-                    if (history.isNotEmpty()) {
-                        item {
-                            DiagnosticCard("История версий") {
-                                Text("Сравнивай одинаковые операции и условия. Выборки могут различаться; проценты ускорения автоматически не рассчитываются.")
-                                val versions = history.groupBy { it.second.versionCode }.toSortedMap(compareByDescending { it })
-                                for ((version, entries) in versions) {
-                                    Text("Build $version · ${entries.size} показателей", style = MaterialTheme.typography.titleSmall)
-                                    for ((metric, old) in entries) {
-                                        val current = timings[metric] ?: continue
-                                        fun median(bucket: TakimiTimings.Bucket): Double? {
-                                            val values = bucket.samples.filter { it.outcome == "returned" }.map { it.elapsedMs }.sorted()
-                                            if (values.isEmpty()) return null
-                                            return values[(values.size - 1) / 2] / 2.0 + values[values.size / 2] / 2.0
-                                        }
-                                        val before = median(old) ?: continue
-                                        val after = median(current) ?: continue
-                                        Text("${metric.label}: $before → $after мс (завершившиеся: ${old.samples.count { it.outcome == "returned" }} / ${current.samples.count { it.outcome == "returned" }})")
-                                    }
-                                }
-                            }
                         }
                     }
                     item {
@@ -1196,6 +1148,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                             val present = related.count { timings[it]?.samples?.isNotEmpty() == true }
                             Text(
                                 when {
+                                    // KMK -->
+                                    check == Check.UPDATE || check == Check.SCHEDULE -> stringResource(KMR.strings.takimi_diagnostics_update_reference)
+                                    // KMK <--
                                     related.isEmpty() -> "Отдельный автоматический замер не предусмотрен"
                                     !loaded -> "Автоматические замеры: показания ещё не загружены"
                                     present == 0 -> "Автоматические замеры: пока нет записей"
@@ -1233,7 +1188,9 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             AlertDialog(
                 onDismissRequest = { confirmClear = false },
                 title = { Text("Очистить результаты диагностики?") },
-                text = { Text("Все локальные замеры, история версий и ручные отметки будут удалены. Библиотека, история чтения и настройки не изменятся. Уже сохранённые JSON-файлы останутся.") },
+                // KMK -->
+                text = { Text(stringResource(KMR.strings.takimi_diagnostics_clear_details)) },
+                // KMK <--
                 dismissButton = {
                     TextButton(onClick = { confirmClear = false }) { Text("Отмена") }
                 },
@@ -1297,38 +1254,6 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             )
         }
     }
-
-    // KMK -->
-    @Composable
-    private fun ManualRun(run: LibraryUpdateSummary, label: String) {
-        val mode = when (run.adaptiveSourceConcurrency) {
-            true -> stringResource(KMR.strings.takimi_source_adaptive)
-            false -> stringResource(KMR.strings.takimi_run_fixed, run.perSourceConcurrency?.toString() ?: "—")
-            null -> "—"
-        }
-        val details = when (run.fetchDetails) {
-            true -> stringResource(KMR.strings.takimi_update_mode_full)
-            false -> stringResource(KMR.strings.takimi_update_mode_chapters)
-            null -> "—"
-        }
-        val seconds = run.elapsedMillis / 1000
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                stringResource(KMR.strings.takimi_run_time, label, seconds / 60, seconds % 60),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text("$mode · $details", style = MaterialTheme.typography.bodyMedium)
-            run.tail?.durationMillis?.let {
-                Text(stringResource(KMR.strings.takimi_tail_duration, it / 1000))
-            }
-            Text(
-                stringResource(KMR.strings.takimi_run_counts, run.queued, run.attempted ?: 0, run.failed, run.deferred, run.skipped),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-    // KMK <--
 
     @Composable
     private fun UpdateSummaryOverview(summary: LibraryUpdateSummary) {

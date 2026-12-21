@@ -39,7 +39,6 @@ internal object TakimiTimings {
         READER_FIRST_IMAGE("Читалка: до первого декодированного изображения"),
         READER_SELECTED_IMAGE("Читалка: выбранная страница → готовность изображения"),
         PROCESS_BACKGROUND("Время приложения в фоне"),
-        LIBRARY_FILTER_SEARCH("Фильтрация и поиск библиотеки (старый показатель)"),
         LIBRARY_FILTER("Фильтрация библиотеки без запроса"),
         LIBRARY_SEARCH("Поиск с непустым запросом"),
         LIBRARY_GROUP_SORT("Группировка и сортировка библиотеки"),
@@ -62,8 +61,6 @@ internal object TakimiTimings {
         MIGRATION_MOVE("Миграция: перенос"),
         MIGRATION_COPY("Миграция: копирование"),
         LIBRARY_COVER_NETWORK("Сетевой запрос обложки библиотеки до ответа"),
-        LIBRARY_UPDATE_MANUAL("Полное ручное обновление библиотеки"),
-        LIBRARY_UPDATE_AUTO("Полное фоновое обновление библиотеки"),
         BACKUP_CREATE("Создание бэкапа: работа задачи"),
         BACKUP_PAYLOAD("Бэкап: подготовка данных"),
         BACKUP_WRITE("Бэкап: запись файла"),
@@ -293,26 +290,23 @@ internal object TakimiTimings {
             }
         }
 
-    private fun preference(store: PreferenceStore, metric: Metric) =
-        store.getString(Preference.appStateKey("takimisu_timing_v1_${metric.name.lowercase()}"), "")
-
-    private fun historyPreference(store: PreferenceStore, metric: Metric) =
-        store.getString(Preference.appStateKey("takimisu_timing_history_v1_${metric.name.lowercase()}"), "")
-
-    private fun readHistory(store: PreferenceStore, metric: Metric): List<Bucket> =
-        runCatching { Json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Bucket.serializer()), historyPreference(store, metric).get()) }.getOrDefault(emptyList())
-
     // KMK -->
-    internal fun clearMemoryAndListKeys(store: PreferenceStore): List<String> {
+    private val timingPrefix = Preference.appStateKey("takimisu_timing_v1_")
+    private val archivedPrefix = Preference.appStateKey("takimisu_timing_history_v1_")
+    private fun key(metric: Metric) = timingPrefix + metric.name.lowercase()
+    private val currentKeys = Metric.entries.map(::key).toSet()
+    private fun preference(store: PreferenceStore, metric: Metric) = store.getString(key(metric), "")
+
+    fun isTimingKey(name: String): Boolean = name.startsWith(timingPrefix) || name.startsWith(archivedPrefix)
+    fun isCurrentKey(name: String): Boolean = name in currentKeys
+
+    internal fun clearMemory() {
         conditionsSnapshot = null
         previousCounters = null
         storageCost = StorageCost()
         droppedSamples.set(0L)
         cachedStore = null
         decodedBuckets.clear()
-        return Metric.entries.flatMap {
-            listOf(preference(store, it).key(), historyPreference(store, it).key())
-        }
     }
     // KMK <--
 
@@ -375,12 +369,6 @@ internal object TakimiTimings {
         val started = System.nanoTime()
         LibraryUpdateSummary.withConsent(store, consent) {
             val stored = read(store, metric)
-            if (stored != null && stored.versionCode != versionCode) {
-                val history = (listOf(stored) + readHistory(store, metric))
-                    .filter { it.versionCode != versionCode }
-                    .distinctBy { it.versionCode }.sortedByDescending { it.versionCode }.take(2)
-                historyPreference(store, metric).set(Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Bucket.serializer()), history))
-            }
             val previous = stored?.takeIf { it.versionCode == versionCode } ?: Bucket(versionCode)
             val updated = previous.copy(
                 count = previous.count + 1,
@@ -466,9 +454,7 @@ internal object TakimiTimings {
 
     data class ExportSnapshot(
         val current: Map<Metric, Bucket>,
-        val history: List<Pair<Metric, Bucket>>,
         val lastUpdate: LibraryUpdateSummary?,
-        val updateHistory: List<LibraryUpdateSummary>,
         val storageCost: StorageCost,
     )
 
@@ -477,9 +463,7 @@ internal object TakimiTimings {
         LibraryUpdateSummary.withConsent(store, consent) {
             result = ExportSnapshot(
                 snapshot(store, consent),
-                history(store, consent),
                 LibraryUpdateSummary.decode(LibraryUpdateSummary.preference(store).get()),
-                LibraryUpdateSummary.history(store, consent),
                 storageCost(store, consent),
             )
         }
@@ -490,19 +474,6 @@ internal object TakimiTimings {
         var result = emptyMap<Metric, Bucket>()
         LibraryUpdateSummary.withConsent(store, consent) {
             result = Metric.entries.mapNotNull { metric -> read(store, metric)?.takeIf { it.versionCode == BuildConfig.VERSION_CODE }?.let { metric to it } }.toMap()
-        }
-        return result
-    }
-
-    fun history(store: PreferenceStore, consent: String): List<Pair<Metric, Bucket>> {
-        var result = emptyList<Pair<Metric, Bucket>>()
-        LibraryUpdateSummary.withConsent(store, consent) {
-            result = Metric.entries.flatMap { metric ->
-                (listOfNotNull(read(store, metric)) + readHistory(store, metric))
-                    .filter { it.versionCode != BuildConfig.VERSION_CODE }
-                    .distinctBy { it.versionCode }.sortedByDescending { it.versionCode }.take(2)
-                    .map { metric to it }
-            }
         }
         return result
     }

@@ -1,7 +1,11 @@
 package eu.kanade.tachiyomi.data.library
 
+import eu.kanade.tachiyomi.BuildConfig
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import tachiyomi.core.common.preference.AndroidPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -184,16 +188,40 @@ internal data class LibraryUpdateSummary(
 
         fun preference(store: PreferenceStore) = store.getString(key, "")
 
-        private fun historyPreference(store: PreferenceStore) = store.getString(Preference.appStateKey("takimisu_update_history_v1"), "")
-        private val historySerializer = kotlinx.serialization.builtins.ListSerializer(serializer())
-        private fun readHistory(store: PreferenceStore) = runCatching {
-            Json.decodeFromString(historySerializer, historyPreference(store).get())
-        }.getOrDefault(emptyList())
+        // KMK --> Older versions also saved completed manual runs and an archive per timing metric.
+        private val obsoleteHistory = Preference.appStateKey("takimisu_update_history_v1")
 
-        fun history(store: PreferenceStore, consent: String): List<LibraryUpdateSummary> = synchronized(lock) {
-            if (consent.isEmpty() || consentPreference(store).get() != consent) return@synchronized emptyList()
-            readHistory(store)
+        private fun isDiagnosticValue(name: String): Boolean =
+            name == key || name == obsoleteHistory || name == TakimiManualDiagnostics.key || TakimiTimings.isTimingKey(name)
+
+        // Invoked on IO during startup. The latest summary may legitimately be from the previous version.
+        // A removed or renamed metric must still be purged, even if its payload can no longer be decoded.
+        fun pruneObsolete(store: PreferenceStore): Boolean = synchronized(lock) {
+            val enabled = consentPreference(store).get().isNotEmpty()
+            val obsolete = store.getAll().filter { (name, raw) ->
+                when {
+                    !isDiagnosticValue(name) -> false
+                    !enabled -> true
+                    name == key -> false
+                    name == obsoleteHistory -> true
+                    name != TakimiManualDiagnostics.key && !TakimiTimings.isCurrentKey(name) -> true
+                    else -> {
+                        val version = (raw as? String)?.let {
+                            runCatching { Json.parseToJsonElement(it).jsonObject["versionCode"]?.jsonPrimitive?.intOrNull }.getOrNull()
+                        }
+                        version != BuildConfig.VERSION_CODE
+                    }
+                }
+            }.keys
+            if (obsolete.isEmpty()) return@synchronized true
+            if (store is AndroidPreferenceStore) {
+                store.replaceStringCommitted(obsoleteHistory, null, obsolete)
+            } else {
+                obsolete.forEach { store.getString(it, "").delete() }
+                true
+            }
         }
+        // KMK <--
 
         fun decode(raw: String): LibraryUpdateSummary? =
             runCatching { Json.decodeFromString(serializer(), raw) }.getOrNull()
@@ -226,8 +254,8 @@ internal data class LibraryUpdateSummary(
         // A force-stop can interrupt apply() between the last measurement and consent revocation.
         private fun resetLocked(store: PreferenceStore, enabled: Boolean): Boolean {
             localSources = null
-            val keys = TakimiTimings.clearMemoryAndListKeys(store) +
-                listOf(key, historyPreference(store).key(), TakimiManualDiagnostics.key)
+            TakimiTimings.clearMemory()
+            val keys = store.getAll().keys.filter(::isDiagnosticValue)
             val next = if (enabled) UUID.randomUUID().toString() else null
             if (store is AndroidPreferenceStore) {
                 if (store.replaceStringCommitted(consentKey, next, keys)) return true
@@ -260,40 +288,15 @@ internal data class LibraryUpdateSummary(
             localSourceIds: List<Long> = emptyList(),
         ) = synchronized(lock) {
             if (token.isNotEmpty() && consentPreference(store).get() == token) {
-                val previous = decode(preference(store).get())
-                // KMK --> The current report stays separate. Do not rewrite history for every small retry.
-                if (previous != null && (previous.versionCode != summary.versionCode || previous.isManualRun || summary.isManualRun)) {
-                    val history = readHistory(store)
-                    val archive = summary.archiveAfter(previous, history)
-                    if (archive != history) historyPreference(store).set(Json.encodeToString(historySerializer, archive))
-                }
-                // KMK <--
+                // KMK --> Each saved result replaces the one report, including cancellations and targeted retries.
                 val encoded = Json.encodeToString(serializer(), summary)
                 localSources = LocalSources(token, encoded, localSourceIds.toList())
                 preference(store).set(encoded)
+                // KMK <--
             }
         }
     }
 }
-
-// KMK --> Keep two completed whole-library runs including the latest, plus one report per older build.
-private val LibraryUpdateSummary.isManualRun: Boolean
-    get() = versionCode != null && automatic == false && selectionScope == "all_library" &&
-        status == "completed" && queued > 0 && unfinished == 0 && attempted != null && attempted > 0
-
-internal fun LibraryUpdateSummary.archiveAfter(
-    previous: LibraryUpdateSummary,
-    history: List<LibraryUpdateSummary>,
-): List<LibraryUpdateSummary> {
-    val reports = listOf(previous) + history
-    val sameBuild = reports.filter { it.versionCode == versionCode && it.isManualRun }
-    val older = reports.filter { it.versionCode != versionCode }.distinctBy { it.versionCode }.take(2)
-    return sameBuild.take(if (isManualRun) 1 else 2) + older
-}
-
-internal fun LibraryUpdateSummary.manualRuns(history: List<LibraryUpdateSummary>): List<LibraryUpdateSummary> =
-    (listOf(this) + history).filter { it.versionCode == versionCode && it.isManualRun }.take(2)
-// KMK <--
 
 internal fun libraryUpdateDeferredReasonLabel(reason: String): String = when (reason) {
     "offline" -> "Нет подключения к сети"

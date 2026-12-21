@@ -501,17 +501,26 @@ class LibrarySettingsTest {
                 )
             }
         }
-        val header = FixtureUi.clickable("Long access warning")
-        check(header.isHeading)
+        // Idle does not mean Android has refreshed a sticky header's virtual accessibility node.
+        fun awaitHeader(expected: String): AccessibilityNodeInfo {
+            val deadline = SystemClock.elapsedRealtime() + 8_000
+            while (true) {
+                instrumentation.uiAutomation.clearCache()
+                val node = FixtureUi.clickable("Long access warning")
+                if (node.isHeading && node.stateDescription?.toString() == expected) return node
+                check(SystemClock.elapsedRealtime() < deadline) {
+                    "Expected $expected, found ${node.stateDescription}, heading=${node.isHeading}"
+                }
+                SystemClock.sleep(100)
+            }
+        }
+        val expanded = context.stringResource(KMR.strings.error_log_expanded)
+        val header = awaitHeader(expanded)
         check(contrast.get() >= 4.5f)
         check(header.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        instrumentation.waitForIdleSync()
-        instrumentation.uiAutomation.waitForIdle(250L, 8000L)
-        instrumentation.uiAutomation.clearCache()
-        val folded = FixtureUi.clickable("Long access warning")
-        check(folded.stateDescription?.toString() == context.stringResource(KMR.strings.error_log_collapsed))
+        val folded = awaitHeader(context.stringResource(KMR.strings.error_log_collapsed))
         check(folded.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        instrumentation.waitForIdleSync()
+        awaitHeader(expanded)
         visible(context.stringResource(KMR.strings.takimi_update_retry_group, 1))
         val actionName = context.stringResource(KMR.strings.error_log_remove_confirm)
         val item = generateSequence(visible("Fixture source")) { it.parent }.first { node ->
@@ -550,6 +559,7 @@ class LibrarySettingsTest {
             }
             // KMK --> Exercise accessible settings search from the diagnostics page in both font configurations.
             visible("Включить диагностику")
+            visible(context.stringResource(KMR.strings.takimi_diagnostics_retention))
             instrumentation.runOnMainSync { navigator.push(SettingsSearchScreen()) }
             enterSettingsQuery("старые привязки")
             val label = context.stringResource(KMR.strings.takimi_freeze_review)

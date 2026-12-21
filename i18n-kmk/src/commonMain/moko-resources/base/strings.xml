@@ -511,14 +511,7 @@
     <string name="takimi_update_retry_started">В очереди на повторную проверку %1$d тайтлов</string>
     <string name="takimi_update_open_site">Открыть сайт</string>
     <string name="takimi_update_site_missing">Не удалось открыть сайт источника</string>
-    <string name="takimi_manual_runs">Два последних ручных обновления всей библиотеки</string>
     <string name="takimi_run_unavailable">Не удалось прочитать сохранённый отчёт.</string>
-    <string name="takimi_run_latest">Последнее</string>
-    <string name="takimi_run_previous">Предыдущее</string>
-    <string name="takimi_run_time">%1$s · %2$d мин %3$d с</string>
-    <string name="takimi_run_fixed">Потоков на источник — %1$s</string>
-    <string name="takimi_run_counts">В очереди %1$d · начато %2$d · ошибок %3$d · отложено %4$d · пропущено %5$d</string>
-    <string name="takimi_run_conditions">На время влияют состав очереди, загрузка метаданных, сеть и ответы сайтов.</string>
     <string name="takimi_repair_same_source_only">Искать новый адрес только на прежнем источнике</string>
     <string name="takimi_repair_preview_hint">Сначала Радар покажет варианты. Перенос начнётся после подтверждения.</string>
     <string name="takimi_repair_missing_url">Изменился адрес или страница не найдена — %1$d</string>
@@ -557,7 +550,11 @@
     <string name="takimi_restore_busy">Восстановление уже идёт</string>
     <string name="takimi_diagnostics_enabled">Диагностика включена · сборка %1$d</string>
     <string name="takimi_diagnostics_disabled">Диагностика выключена</string>
-    <string name="takimi_diagnostics_retention">Замеры хранятся на устройстве, до 24 на показатель для каждой из трёх сборок. Сохраняются последний отчёт библиотеки, два ручных обновления всей библиотеки и по одному отчёту за две предыдущие сборки. Ручные отметки относятся к текущей сборке.</string>
+    <string name="takimi_diagnostics_retention">На устройстве хранится только последний отчёт об обновлении библиотеки. Каждый новый отчёт заменяет предыдущий. Для других операций сохраняются до 24 замеров на показатель и ручные отметки текущей сборки.</string>
+    <string name="takimi_report_version">Сборка на момент обновления — %1$d</string>
+    <string name="takimi_diagnostics_update_reference">Отчёт об обновлении библиотеки смотри в разделе «Последнее обновление».</string>
+    <string name="takimi_diagnostics_export_expired">Отчёт изменился или был очищен. Для сохранения открой предпросмотр заново.</string>
+    <string name="takimi_diagnostics_clear_details">Последний отчёт, локальные замеры и ручные отметки будут удалены. Библиотека, история чтения, настройки и ранее сохранённые JSON-файлы останутся.</string>
     <string name="takimi_diagnostics_consent_error">Не удалось подтвердить запись на диск. Сбор замеров остановлен. После перезапуска проверьте состояние диагностики.</string>
     <string name="takimi_diagnostics_disable">Выключить и очистить</string>
     <string name="takimi_diagnostics_enable">Включить диагностику</string>

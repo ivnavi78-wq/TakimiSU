@@ -35,7 +35,16 @@ class BackupPreferencePolicyTest {
             assertFalse(BackupPreferencePolicy.allowApp(key, true, forSync = true))
         }
         assertFalse(BackupPreferencePolicy.allowSource(Preference.appStateKey("fixture"), true))
-        for (key in listOf("takimisu_last_library_update_summary_v1", "takimisu_update_diagnostics_consent_v1")) {
+        // KMK --> Include keys left behind by legacy versions before startup cleanup.
+        for (key in listOf(
+            "takimisu_last_library_update_summary_v1",
+            "takimisu_update_diagnostics_consent_v1",
+            "takimisu_update_history_v1",
+            "takimisu_timing_v1_statistics",
+            "takimisu_timing_history_v1_statistics",
+            "takimisu_manual_diagnostics_v1",
+        )) {
+            // KMK <--
             val localKey = Preference.appStateKey(key)
             assertFalse(BackupPreferencePolicy.allowApp(localKey, true))
             assertFalse(BackupPreferencePolicy.allowApp(localKey, true, forSync = true))
