@@ -90,15 +90,17 @@ internal class DelayedReaderNavigation {
             set(prefs.showReadingMode(), false)
             set(prefs.fullscreen(), false)
             set(prefs.landscapeZoom(), false)
-            set(prefs.readerThreads(), 2)
             set(prefs.preloadSize(), 0)
             set(prefs.aggressivePageLoading(), false)
             set(Injekt.get<PreferenceStore>().getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true), false)
-            for (mode in listOf(ReadingMode.LEFT_TO_RIGHT, ReadingMode.WEBTOON)) {
-                set(prefs.defaultReadingMode(), mode.flagValue)
-                val source = DelayedSource(mode)
-                registry.value = previous + (source.id to source)
-                withTimeout(55_000) { navigate(mode, source) }
+            for (threads in listOf(1, 2)) {
+                set(prefs.readerThreads(), threads)
+                for (mode in listOf(ReadingMode.LEFT_TO_RIGHT, ReadingMode.WEBTOON)) {
+                    set(prefs.defaultReadingMode(), mode.flagValue)
+                    val source = DelayedSource(mode, if (threads == 1) 3 else 7)
+                    registry.value = previous + (source.id to source)
+                    withTimeout(55_000) { navigate(mode, source) }
+                }
             }
         } finally {
             registry.value = previous
@@ -106,14 +108,14 @@ internal class DelayedReaderNavigation {
         }
     }
 
-    private class DelayedSource(mode: ReadingMode) : HttpSource() {
+    private class DelayedSource(mode: ReadingMode, val blockedIndex: Int) : HttpSource() {
         val started = CompletableDeferred<Job>()
         val release = CompletableDeferred<Unit>()
-        override val name = "Delayed reader ${mode.name}"
+        override val name = "Delayed reader ${mode.name} $blockedIndex"
         override val lang = "en"
         override val supportsLatest = false
         override val baseUrl = "https://fixture.invalid/${System.nanoTime()}"
-        val blockedUrl = "$baseUrl/1/7"
+        val blockedUrl = "$baseUrl/1/$blockedIndex"
         private val image = ByteArrayOutputStream().use { bytes ->
             val bitmap = Bitmap.createBitmap(192, 640, Bitmap.Config.ARGB_8888)
             try {
@@ -217,12 +219,17 @@ internal class DelayedReaderNavigation {
         val reader = instrumentation.startActivitySync(intent) as ReaderActivity
         val lifecycle = ActivityLifecycleMonitorRegistry.getInstance()
         try {
-            awaitUi("$mode initial image") { showing(reader, mode, chapters.first().id) }
+            // For one worker, page four must already be blocked when the first visible frame is checked.
+            val startup = source.blockedIndex == 3
+            if (startup) {
+                checkNotNull(withTimeoutOrNull(15_000) { source.started.await() }) { "$mode did not preload page four" }
+            }
+            awaitUi("$mode initial image (blocked page index ${source.blockedIndex})") { showing(reader, mode, chapters.first().id) }
             val original = checkNotNull(reader.viewModel.state.value.viewerChapters).currChapter
             val oldLoader = original.pageLoader as HttpPageLoader
-            // Start the delayed request only after a real frame. Index 7 is outside the four-page startup preload.
-            val held = checkNotNull(original.pages).last()
-            check(held.status == Page.State.Queue && oldLoader.tryRetryPage(held))
+            val held = checkNotNull(original.pages)[source.blockedIndex]
+            // With two workers, request a page outside the initial preload after the first visible frame.
+            if (!startup) check(held.status == Page.State.Queue && oldLoader.tryRetryPage(held))
             val transfer = checkNotNull(withTimeoutOrNull(12_000) { source.started.await() }) { "$mode did not request the delayed page" }
             check(held.status == Page.State.DownloadImage && !transfer.isCompleted)
             shell("am start -W -a android.settings.SETTINGS")
@@ -248,10 +255,10 @@ internal class DelayedReaderNavigation {
                 awaitUi("$mode return to ${chapter.chapterNumber}") { showing(reader, mode, chapter.id) }
             }
             val reopened = checkNotNull(reader.viewModel.state.value.viewerChapters).currChapter
-            val fresh = checkNotNull(reopened.pages).last()
+            val fresh = checkNotNull(reopened.pages)[source.blockedIndex]
             val freshLoader = reopened.pageLoader as HttpPageLoader
             check(fresh !== held && freshLoader !== oldLoader)
-            if (fresh.status == Page.State.Queue) freshLoader.tryRetryPage(fresh)
+            if (!startup && fresh.status == Page.State.Queue) freshLoader.tryRetryPage(fresh)
             awaitUi("$mode new loader completed") { fresh.status == Page.State.Ready }
             check(fresh.stream != null && held.stream == null && oldLoader.isRecycled)
         } finally {
