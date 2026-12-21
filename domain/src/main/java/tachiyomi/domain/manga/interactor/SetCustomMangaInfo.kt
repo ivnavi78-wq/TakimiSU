@@ -10,6 +10,13 @@ class SetCustomMangaInfo(
     fun set(mangaInfo: CustomMangaInfo) = customMangaRepository.set(mangaInfo)
 
     // KMK -->
+    suspend fun awaitReady() = customMangaRepository.awaitReady()
+
+    fun beginRestore(expected: CustomMangaInfo?, selected: CustomMangaInfo, before: String, after: String) =
+        customMangaRepository.beginRestore(expected, selected, before, after)
+
+    fun finishRestore(after: String, committed: Boolean) = customMangaRepository.finishRestore(after, committed)
+
     fun highestReservedId() = customMangaRepository.highestReservedId()
 
     fun getRevisionStrict(mangaId: Long) = customMangaRepository.getRevisionStrict(mangaId)

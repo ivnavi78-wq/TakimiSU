@@ -17,6 +17,7 @@ import eu.kanade.domain.source.interactor.SetSourceCategories
 import eu.kanade.domain.source.interactor.ToggleExcludeFromDataSaver
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import exh.search.SearchEngine
+import tachiyomi.data.Database
 import tachiyomi.data.manga.CustomMangaRepositoryImpl
 import tachiyomi.data.manga.FavoritesEntryRepositoryImpl
 import tachiyomi.data.manga.MangaMergeRepositoryImpl
@@ -158,7 +159,15 @@ class SYDomainModule : InjektModule {
         addFactory { ReorderFeed(get()) }
         // KMK <--
 
-        addSingletonFactory<CustomMangaRepository> { CustomMangaRepositoryImpl(get<Application>()) }
+        // KMK --> Recovery needs the raw database, not the handler awaiting recovery.
+        addSingletonFactory<CustomMangaRepository> {
+            val database = get<Database>()
+            val application = get<Application>()
+            CustomMangaRepositoryImpl(application, enabled = Application.getProcessName() == application.packageName) {
+                database.editReceiptQueries.readReceipt().executeAsOne()
+            }
+        }
+        // KMK <--
         addFactory { GetCustomMangaInfo(get()) }
         addFactory { SetCustomMangaInfo(get()) }
     }

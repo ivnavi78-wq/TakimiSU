@@ -771,19 +771,28 @@ class MangaScreenModel(
             } else {
                 null
             }
-            setCustomMangaInfo.set(
-                CustomMangaInfo(
-                    state.manga.id,
-                    title?.trimOrNull(),
-                    author?.trimOrNull(),
-                    artist?.trimOrNull(),
-                    thumbnailUrl?.trimOrNull(),
-                    description?.trimOrNull(),
-                    genre,
-                    status.takeUnless { it == state.manga.ogStatus },
-                ),
+            // KMK -->
+            val change = CustomMangaInfo(
+                state.manga.id,
+                title?.trimOrNull(),
+                author?.trimOrNull(),
+                artist?.trimOrNull(),
+                thumbnailUrl?.trimOrNull(),
+                description?.trimOrNull(),
+                genre,
+                status.takeUnless { it == state.manga.ogStatus },
             )
-            manga = manga.copy(lastUpdate = manga.lastUpdate + 1)
+            screenModelScope.saveCustomEdits(context, setCustomMangaInfo, listOf(change)) {
+                updateSuccessState { current ->
+                    if (current.manga.id == change.id) {
+                        current.copy(manga = current.manga.copy(lastUpdate = current.manga.lastUpdate + 1))
+                    } else {
+                        current
+                    }
+                }
+            }
+            return
+            // KMK <--
         }
 
         updateSuccessState { successState ->

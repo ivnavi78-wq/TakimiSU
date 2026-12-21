@@ -38,6 +38,7 @@ import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+import eu.kanade.tachiyomi.ui.manga.saveCustomEdits
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
 import exh.favorites.FavoritesSyncHelper
@@ -1138,6 +1139,9 @@ class LibraryScreenModel(
 
     // SY -->
     fun cleanTitles() {
+        // KMK -->
+        val changes = mutableListOf<CustomMangaInfo>()
+        // KMK <--
         val regex1 = "\\[.*?]".toRegex()
         val regex2 = "\\(.*?\\)".toRegex()
         val regex3 = "\\{.*?\\}".toRegex()
@@ -1169,8 +1173,11 @@ class LibraryScreenModel(
                 status = manga.status.takeUnless { it == manga.ogStatus },
             )
 
-            setCustomMangaInfo.set(mangaInfo)
+            // KMK -->
+            changes += mangaInfo
         }
+        screenModelScope.saveCustomEdits(preferences.context, setCustomMangaInfo, changes)
+        // KMK <--
         clearSelection()
     }
 
@@ -1192,22 +1199,9 @@ class LibraryScreenModel(
         // KMK <--
     ) {
         // KMK -->
-        // state.value.selection.forEach { id ->
-        mangaIds.forEach { id ->
-            // KMK <--
-            val mangaInfo = CustomMangaInfo(
-                id = id,
-                title = null,
-                author = null,
-                artist = null,
-                thumbnailUrl = null,
-                description = null,
-                genre = null,
-                status = null,
-            )
-
-            setCustomMangaInfo.set(mangaInfo)
-        }
+        val changes = mangaIds.map { CustomMangaInfo(it, null) }
+        screenModelScope.saveCustomEdits(preferences.context, setCustomMangaInfo, changes)
+        // KMK <--
         clearSelection()
     }
     // SY <--

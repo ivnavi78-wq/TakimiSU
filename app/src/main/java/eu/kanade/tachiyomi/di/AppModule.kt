@@ -53,6 +53,7 @@ import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.StringListColumnAdapter
 import tachiyomi.data.UpdateStrategyColumnAdapter
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
+import tachiyomi.domain.manga.repository.CustomMangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.source.local.image.LocalCoverManager
@@ -139,7 +140,11 @@ class AppModule(val app: Application) : InjektModule {
                 ),
             )
         }
-        addSingletonFactory<DatabaseHandler> { AndroidDatabaseHandler(get(), get()) }
+        // KMK --> Do not map the first batch of titles before the initial edit snapshot is ready.
+        addSingletonFactory<DatabaseHandler> {
+            AndroidDatabaseHandler(get(), get(), beforeAccess = get<CustomMangaRepository>()::awaitReady)
+        }
+        // KMK <--
 
         addSingletonFactory {
             Json {

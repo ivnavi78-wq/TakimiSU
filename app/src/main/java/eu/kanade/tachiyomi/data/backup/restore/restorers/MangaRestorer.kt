@@ -192,11 +192,19 @@ class MangaRestorer(
                 val incoming = checkNotNull(CustomMetadataPolicy.fromBackup(backupManga, restoredManga.id))
                 val chosen = checkNotNull(CustomMetadataPolicy.preferred(previous, incoming, manual = !isSync))
                 if (previous != chosen) {
+                    val before = editReceiptQueries.readReceipt().executeAsOne()
+                    val after = java.util.UUID.randomUUID().toString()
                     transaction {
-                        check(setCustomMangaInfo.restoreRevision(previous, chosen)) { "Custom metadata changed during restore" }
-                        afterRollback {
-                            // A later user edit owns the file and must survive the rollback.
-                            setCustomMangaInfo.restoreRevision(chosen, previous ?: CustomMangaInfo(chosen.id, null))
+                        editReceiptQueries.advance(replacement = after, expected = before)
+                        check(editReceiptQueries.readReceipt().executeAsOne() == after)
+                        afterRollback { setCustomMangaInfo.finishRestore(after, committed = false) }
+                        afterCommit {
+                            setCustomMangaInfo.finishRestore(after, committed = true)
+                            // SQLDelight may have notified observers before the hook published the edit.
+                            Injekt.get<app.cash.sqldelight.db.SqlDriver>().notifyListeners("mangas")
+                        }
+                        check(setCustomMangaInfo.beginRestore(previous, chosen, before, after)) {
+                            "Custom metadata changed during restore"
                         }
                     }
                 }

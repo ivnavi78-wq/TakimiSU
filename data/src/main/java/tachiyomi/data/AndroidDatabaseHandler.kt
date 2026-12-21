@@ -11,6 +11,7 @@ import app.cash.sqldelight.db.SqlDriver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 
 class AndroidDatabaseHandler(
@@ -24,6 +25,7 @@ class AndroidDatabaseHandler(
     // and all IO work in the app hung. A view of Dispatchers.IO gets its own thread budget. So this must never
     // share a thread limit with queryDispatcher: a handler given its own queryDispatcher must pass one too.
     val transactionDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(64),
+    private val beforeAccess: suspend () -> Unit = {},
     // KMK <--
 ) : DatabaseHandler {
 
@@ -78,15 +80,15 @@ class AndroidDatabaseHandler(
     }
 
     override fun <T : Any> subscribeToList(block: Database.() -> Query<T>): Flow<List<T>> {
-        return block(db).asFlow().mapToList(queryDispatcher)
+        return block(db).asFlow().mapToList(queryDispatcher).onStart { beforeAccess() }
     }
 
     override fun <T : Any> subscribeToOne(block: Database.() -> Query<T>): Flow<T> {
-        return block(db).asFlow().mapToOne(queryDispatcher)
+        return block(db).asFlow().mapToOne(queryDispatcher).onStart { beforeAccess() }
     }
 
     override fun <T : Any> subscribeToOneOrNull(block: Database.() -> Query<T>): Flow<T?> {
-        return block(db).asFlow().mapToOneOrNull(queryDispatcher)
+        return block(db).asFlow().mapToOneOrNull(queryDispatcher).onStart { beforeAccess() }
     }
 
     override fun <T : Any> subscribeToPagingSource(
@@ -103,6 +105,9 @@ class AndroidDatabaseHandler(
     }
 
     private suspend fun <T> dispatch(inTransaction: Boolean, block: suspend Database.() -> T): T {
+        // KMK --> Suspend before taking a transaction or acquiring a database connection.
+        beforeAccess()
+        // KMK <--
         // Create a transaction if needed and run the calling block inside it.
         if (inTransaction) {
             return withTransaction { block(db) }

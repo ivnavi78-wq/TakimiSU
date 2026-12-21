@@ -2,6 +2,9 @@ package tachiyomi.data.manga
 
 import android.content.Context
 import android.util.AtomicFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -14,31 +17,146 @@ import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 
-class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
-    // KMK --> An unavailable external directory must never resolve to a relative edits.json.
-    private val editJson = try {
-        context.getExternalFilesDir(null)?.let { AtomicFile(File(it, "edits.json")) }
-    } catch (_: SecurityException) {
+class CustomMangaRepositoryImpl(
+    private val context: Context,
+    private val enabled: Boolean = true,
+    readReceipt: (() -> String)? = null,
+) : CustomMangaRepository {
+    // KMK --> Production initialization runs on IO, even if DI first asks from the main thread.
+    private var editJson: AtomicFile? = null
+    private var savedDigest: ByteArray? = null
+    private var pending: EditRestoreJournal.Entry? = null
+    private lateinit var journal: EditRestoreJournal
+
+    @Volatile
+    private var storageReadable = false
+
+    @Volatile
+    private var ready = false
+
+    private var customMangaMap: Map<Long, CustomMangaInfo> = emptyMap()
+
+    @Volatile
+    private var published: Map<Long, CustomMangaInfo> = emptyMap()
+
+    @Volatile
+    private var reservedId = 0L
+
+    private val startup = if (readReceipt != null) {
+        CoroutineScope(Dispatchers.IO).async { initialize(readReceipt) }
+    } else {
+        initialize(null)
         null
     }
-    private var savedDigest: ByteArray? = null
 
-    @Volatile
-    private var storageReadable = true
-    private var customMangaMap = synchronized(lock) { fetchCustomData() }
+    override suspend fun awaitReady() {
+        startup?.await()
+    }
 
-    // SQLite may reuse a deleted INTEGER PRIMARY KEY. Keep even cleared revisions reserved.
-    @Volatile
-    private var reservedId = customMangaMap.keys.maxOrNull()?.coerceAtLeast(0L) ?: 0L
+    private fun initialize(readReceipt: (() -> String)?) {
+        if (!enabled) return
+        try {
+            val base = File(checkNotNull(context.getExternalFilesDir(null)), "edits.json")
+            editJson = AtomicFile(base)
+            journal = EditRestoreJournal(base)
+            val entry = synchronized(lock) {
+                check(base !in active)
+                journal.read()
+            }
+            // Never wait for SQLite while holding the document lock.
+            val receipt = entry?.let { checkNotNull(readReceipt).invoke() }
+            synchronized(lock) {
+                check(base !in active && journal.read() == entry)
+                if (entry != null) {
+                    check(receipt == entry.before || receipt == entry.after)
+                    journal.protectInterruptedFirstWrite(entry, checkNotNull(receipt))
+                }
+                storageReadable = true
+                customMangaMap = fetchCustomData()
+                check(storageReadable)
+                reservedId = customMangaMap.keys.maxOrNull()?.coerceAtLeast(0L) ?: 0L
+                if (entry != null) {
+                    pending = entry
+                    settle(entry, committed = receipt == entry.after)
+                }
+                published = customMangaMap
+                ready = true
+            }
+        } catch (_: Exception) {
+            storageReadable = false
+        }
+    }
 
-    override fun highestReservedId(): Long? = if (storageReadable) reservedId else null
+    override fun highestReservedId(): Long? = if (ready && storageReadable) reservedId else null
 
-    override fun get(mangaId: Long) = synchronized(lock) { customMangaMap[mangaId]?.takeIf { it.hasEdits } }
+    override fun get(mangaId: Long) = if (ready) published[mangaId]?.takeIf { it.hasEdits } else null
+
+    private fun snapshot(info: CustomMangaInfo) = EditRestoreJournal.Snapshot(info.toJson(), info.modifiedAtMillis)
+
+    override fun beginRestore(
+        expected: CustomMangaInfo?,
+        selected: CustomMangaInfo,
+        before: String,
+        after: String,
+    ): Boolean = synchronized(lock) {
+        if (getRevisionStrict(selected.id) != expected) return@synchronized false
+        val base = checkNotNull(editJson).baseFile
+        check(base !in active && pending == null)
+        requireOriginal(base)
+        val entry = EditRestoreJournal.Entry(
+            before,
+            after,
+            savedDigest == null,
+            expected?.let(::snapshot),
+            snapshot(selected),
+            1,
+        )
+        journal.prepare(entry)
+        active.add(base)
+        pending = entry
+        persist(selected)
+        true
+    }
+
+    override fun finishRestore(after: String, committed: Boolean) {
+        synchronized(lock) {
+            val entry = pending?.takeIf { it.after == after } ?: return
+            try {
+                check(storageReadable)
+                settle(entry, committed)
+            } catch (failure: Exception) {
+                storageReadable = false
+                // Preserve the original SQL rollback exception. The next startup retries the journal.
+                if (committed) throw failure
+            } finally {
+                active.remove(checkNotNull(editJson).baseFile)
+            }
+        }
+    }
+
+    private fun settle(entry: EditRestoreJournal.Entry, committed: Boolean) {
+        check(journal.read() == entry)
+        val selected = entry.selected.value()
+        val previous = entry.previous?.value()
+        val actual = customMangaMap[selected.id]
+        requireOriginal(checkNotNull(editJson).baseFile)
+        when {
+            actual == selected && !committed -> persist(previous ?: CustomMangaInfo(selected.id, null))
+            actual == selected -> Unit
+            actual == previous && !committed -> Unit // No publication or an already completed rollback.
+            else -> check(actual != null && actual.modifiedAtMillis > maxOf(selected.modifiedAtMillis, previous?.modifiedAtMillis ?: 0L))
+        }
+        journal.finish(entry)
+        pending = null
+        published = customMangaMap
+    }
+    // KMK <--
 
     override fun getStrict(mangaId: Long) = getRevisionStrict(mangaId)?.takeIf { it.hasEdits }
 
     override fun getRevisionStrict(mangaId: Long): CustomMangaInfo? = synchronized(lock) {
-        check(storageReadable) { "Custom manga metadata could not be read" }
+        check(ready && storageReadable) { "Custom manga metadata could not be read" }
+        check(pending?.selected?.fields?.id != mangaId) { "Unresolved custom metadata transaction" }
         customMangaMap[mangaId]
     }
 
@@ -52,7 +170,7 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
 
     override fun compareAndSet(expected: CustomMangaInfo?, replacement: CustomMangaInfo): Boolean =
         synchronized(lock) {
-            check(storageReadable) { "Custom manga metadata could not be read" }
+            check(ready && storageReadable) { "Custom manga metadata could not be read" }
             // KMK -->
             if (get(replacement.id) != expected) return@synchronized false
             // KMK <--
@@ -152,13 +270,20 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
 
     override fun set(mangaInfo: CustomMangaInfo) {
         synchronized(lock) {
-            val current = getRevisionStrict(mangaInfo.id)
+            check(ready && storageReadable)
+            val current = customMangaMap[mangaInfo.id]
             val value = mangaInfo.copy(
                 title = mangaInfo.title?.takeUnless { it.isBlank() },
                 status = mangaInfo.status?.takeUnless { it == 0L },
                 modifiedAtMillis = current?.modifiedAtMillis ?: 0L,
             )
-            if (value == current || (current == null && !value.hasEdits)) return
+            // A manual edit matching the speculative value still needs its own clock.
+            val speculative = pending?.selected?.value()
+            if ((speculative == null || speculative.id != value.id || current != speculative) &&
+                (value == current || (current == null && !value.hasEdits))
+            ) {
+                return
+            }
             // A local edit after a clock adjustment must still supersede the last observed event.
             persist(value.copy(modifiedAtMillis = maxOf(System.currentTimeMillis(), value.modifiedAtMillis + 1L)))
         }
@@ -170,6 +295,7 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
     private companion object {
         // AtomicFile recovery and writes must be serialized even across reopened instances.
         private val lock = Any()
+        private val active = mutableSetOf<File>()
         const val REVISION_TAG = "takimisu.custom-revisions.v1"
     }
 
@@ -194,6 +320,7 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
         val bytes = payload.toByteArray(Charsets.UTF_8)
         val file = checkNotNull(editJson)
         val base = file.baseFile
+        check(journal.read() == pending)
         // startWrite can recover .bak or truncate a pending .new. Never do either here.
         check(!File(base.path + ".new").exists() && !File(base.path + ".bak").exists())
         val stream = file.startWrite()
@@ -215,6 +342,16 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
         }
         savedDigest = MessageDigest.getInstance("SHA-256").digest(bytes)
         customMangaMap = updated
+        // The file is durable before SQL commits. Hide the speculative value even if the
+        // driver loses the callback. Later local writes publish only their own owner.
+        val withheld = pending?.selected?.value()
+        if (withheld == null || updated[withheld.id] != withheld) {
+            published = updated
+        } else if (value.id != withheld.id) {
+            published = published.toMutableMap().apply {
+                if (updated.containsKey(value.id)) put(value.id, value) else remove(value.id)
+            }
+        }
     }
 
     private fun verifyBytes(input: InputStream, bytes: ByteArray) {

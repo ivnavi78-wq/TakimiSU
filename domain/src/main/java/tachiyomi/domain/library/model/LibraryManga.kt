@@ -1,5 +1,6 @@
 package tachiyomi.domain.library.model
 
+import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 
 data class LibraryManga(
@@ -15,7 +16,16 @@ data class LibraryManga(
     val latestUpload: Long,
     val chapterFetchedAt: Long,
     val lastRead: Long,
+    // KMK --> Manga keeps manual fields outside its data class equality. Library flows must observe them.
+    private val editSnapshot: EditSnapshot? = manga.customMangaInfo?.let(::EditSnapshot),
+    // KMK <--
 ) {
+    // KMK --> Do not expose private edits in data class diagnostics.
+    data class EditSnapshot(private val edit: CustomMangaInfo) {
+        override fun toString() = "EditSnapshot"
+    }
+    // KMK <--
+
     val id: Long = manga.id
 
     val unreadCount

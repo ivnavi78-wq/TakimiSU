@@ -1,0 +1,9 @@
+-- KMK -->
+-- A newly-created database must never share the initial receipt of a different library.
+CREATE TABLE local_edit_receipt(
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    receipt TEXT NOT NULL
+);
+
+INSERT INTO local_edit_receipt(singleton, receipt) VALUES(1, lower(hex(randomblob(16))));
+-- KMK <--
