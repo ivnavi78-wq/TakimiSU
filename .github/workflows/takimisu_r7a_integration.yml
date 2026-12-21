@@ -127,6 +127,7 @@ jobs:
             page: 16384
     env:
       R7A_IMAGE: ${{ matrix.image }}
+      READER_RECHECK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[reader-recheck]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -158,6 +159,19 @@ jobs:
           package=app.takimisu.dev
           test_class=eu.kanade.tachiyomi.r7a.PlatformContractsTest
           failed=0
+          # A targeted rerun is a separate report. Never label its result as the full contract suite.
+          if [[ "$READER_RECHECK" == true ]]; then
+            method=readerChapterOwnership
+            suite=eu.kanade.tachiyomi.r7a.ReaderArchiveTest
+            if timeout 210 adb shell am instrument -w -r -e class "$suite#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$method.txt" &&
+              grep -Eq '^OK \(1 test\)' "evidence/$method.txt"; then
+              echo "$method PASS" | tee evidence/contracts.txt
+              exit 0
+            fi
+            echo "$method FAIL" | tee evidence/contracts.txt
+            adb logcat -d -t 3000 > "evidence/$method-logcat.txt"
+            exit 1
+          fi
           python3 scripts/r7a_sync_fixture.py &
           server=$!
           trap 'kill "$server" || true' EXIT
@@ -248,13 +262,13 @@ jobs:
           done
           exit "$failed"
       - uses: actions/upload-artifact@v4
-        if: always() && steps.smoke.outcome == 'failure'
+        if: always() && env.READER_RECHECK != 'true' && steps.smoke.outcome == 'failure'
         with:
           name: r3-failures-api-${{ matrix.api }}-page-${{ matrix.page }}
           path: evidence
           retention-days: 3
       - name: Check whole-library selection and the final 30 percent
-        if: "!cancelled() && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure')"
+        if: "!cancelled() && env.READER_RECHECK != 'true' && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure')"
         run: |
           set -euo pipefail
           package=app.takimisu.dev
@@ -276,6 +290,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r7a-contracts-api-${{ matrix.api }}-page-${{ matrix.page }}
+          name: r7a-${{ env.READER_RECHECK == 'true' && 'reader' || 'contracts' }}-api-${{ matrix.api }}-page-${{ matrix.page }}
           path: evidence
           retention-days: 14

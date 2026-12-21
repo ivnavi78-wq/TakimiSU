@@ -2,7 +2,9 @@ package eu.kanade.tachiyomi.r7a
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
@@ -21,6 +23,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.TakimiReaderSession
+import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
@@ -85,7 +88,9 @@ internal class DelayedReaderNavigation {
             set(prefs.pageLayout(), PagerConfig.PageLayout.SINGLE_PAGE)
             set(prefs.showNavigationOverlayNewUser(), false)
             set(prefs.showReadingMode(), false)
-            set(prefs.readerThreads(), 1)
+            set(prefs.fullscreen(), false)
+            set(prefs.landscapeZoom(), false)
+            set(prefs.readerThreads(), 2)
             set(prefs.preloadSize(), 0)
             set(prefs.aggressivePageLoading(), false)
             set(Injekt.get<PreferenceStore>().getBoolean(TakimiReaderSession.RATE_LIMITER_ENABLED_PREF_KEY, true), false)
@@ -108,12 +113,17 @@ internal class DelayedReaderNavigation {
         override val lang = "en"
         override val supportsLatest = false
         override val baseUrl = "https://fixture.invalid/${System.nanoTime()}"
-        val blockedUrl = "$baseUrl/1/3"
+        val blockedUrl = "$baseUrl/1/7"
         private val image = ByteArrayOutputStream().use { bytes ->
             val bitmap = Bitmap.createBitmap(192, 640, Bitmap.Config.ARGB_8888)
             try {
                 bitmap.eraseColor(Color.DKGRAY)
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
+                val canvas = Canvas(bitmap)
+                val brush = Paint().apply { color = Color.WHITE }
+                for (y in 10..620 step 17) {
+                    canvas.drawRect(10f, y.toFloat(), 160f, y + 6f, brush)
+                }
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, bytes))
                 bytes.toByteArray()
             } finally {
                 bitmap.recycle()
@@ -142,6 +152,8 @@ internal class DelayedReaderNavigation {
             .bufferedReader().use { it.readText() }
     }
 
+    private var observed = ""
+
     private suspend fun awaitUi(label: String, condition: () -> Boolean) {
         val ready = withTimeoutOrNull(12_000) {
             var done = false
@@ -151,7 +163,7 @@ internal class DelayedReaderNavigation {
             }
             true
         }
-        check(ready == true) { "Reader did not reach $label" }
+        check(ready == true) { "Reader did not reach $label ($observed)" }
     }
 
     private fun visibleImage(view: View): Boolean = when (view) {
@@ -161,9 +173,20 @@ internal class DelayedReaderNavigation {
     }
 
     private fun showing(activity: ReaderActivity, mode: ReadingMode, id: Long): Boolean {
-        if (!activity.hasWindowFocus()) return false
         val state = activity.viewModel.state.value
-        val current = state.viewerChapters?.currChapter ?: return false
+        val chapter = state.viewerChapters?.currChapter
+        val pager = state.viewer as? L2RPagerViewer
+        val attached = pager?.let {
+            (0 until it.pager.childCount).mapNotNull { index ->
+                val holder = it.pager.getChildAt(index) as? PagerPageHolder ?: return@mapNotNull null
+                "${holder.page.index}:${holder.diagnosticImageReady}:${holder.getGlobalVisibleRect(Rect())}"
+            }
+        }
+        observed = "focus=${activity.hasWindowFocus()} mode=${state.viewer?.javaClass?.simpleName} " +
+            "chapter=${chapter?.chapter?.id}/$id loading=${state.isLoadingAdjacentChapter} dialog=${state.dialog?.javaClass?.simpleName} " +
+            "pages=${chapter?.pages?.map { it.status.javaClass.simpleName }} holders=$attached"
+        if (!activity.hasWindowFocus()) return false
+        val current = chapter ?: return false
         if (current.chapter.id != id || state.isLoadingAdjacentChapter) return false
         return when (val viewer = state.viewer) {
             is L2RPagerViewer -> mode == ReadingMode.LEFT_TO_RIGHT && (0 until viewer.pager.childCount).any {
@@ -181,6 +204,7 @@ internal class DelayedReaderNavigation {
             source.id,
             source.baseUrl,
             source.name,
+            viewer_flags = mode.flagValue,
             chapters = (1..3).map { n ->
                 BackupChapter("/$n", "Chapter $n", chapterNumber = n.toFloat(), sourceOrder = 3L - n)
             },
@@ -193,11 +217,13 @@ internal class DelayedReaderNavigation {
         val reader = instrumentation.startActivitySync(intent) as ReaderActivity
         val lifecycle = ActivityLifecycleMonitorRegistry.getInstance()
         try {
-            val transfer = checkNotNull(withTimeoutOrNull(15_000) { source.started.await() }) { "$mode did not request the delayed page" }
             awaitUi("$mode initial image") { showing(reader, mode, chapters.first().id) }
             val original = checkNotNull(reader.viewModel.state.value.viewerChapters).currChapter
-            val oldLoader = checkNotNull(original.pageLoader)
-            val held = checkNotNull(original.pages)[3]
+            val oldLoader = original.pageLoader as HttpPageLoader
+            // Start the delayed request only after a real frame. Index 7 is outside the four-page startup preload.
+            val held = checkNotNull(original.pages).last()
+            check(held.status == Page.State.Queue && oldLoader.tryRetryPage(held))
+            val transfer = checkNotNull(withTimeoutOrNull(12_000) { source.started.await() }) { "$mode did not request the delayed page" }
             check(held.status == Page.State.DownloadImage && !transfer.isCompleted)
             shell("am start -W -a android.settings.SETTINGS")
             awaitUi("$mode stopped") { reader in lifecycle.getActivitiesInStage(Stage.STOPPED) }
@@ -222,8 +248,10 @@ internal class DelayedReaderNavigation {
                 awaitUi("$mode return to ${chapter.chapterNumber}") { showing(reader, mode, chapter.id) }
             }
             val reopened = checkNotNull(reader.viewModel.state.value.viewerChapters).currChapter
-            val fresh = checkNotNull(reopened.pages)[3]
-            check(fresh !== held && reopened.pageLoader !== oldLoader)
+            val fresh = checkNotNull(reopened.pages).last()
+            val freshLoader = reopened.pageLoader as HttpPageLoader
+            check(fresh !== held && freshLoader !== oldLoader)
+            if (fresh.status == Page.State.Queue) freshLoader.tryRetryPage(fresh)
             awaitUi("$mode new loader completed") { fresh.status == Page.State.Ready }
             check(fresh.stream != null && held.stream == null && oldLoader.isRecycled)
         } finally {
