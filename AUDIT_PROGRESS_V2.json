@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "as_of": "2026-12-22",
-  "snapshot": "№209 опубликована в тестовом канале takimi-dev-209. Поступило сообщение о повторной блокировке Play Защитой. Подтверждён тег takimi-dev-209 на экране обновления. Вариант APK и хеш на телефоне неизвестны. См. audit/installer-consent.md. Проверка №208 · baadc7658, Build №126, Android №59. Прогресс по этапам 87,1%, принято 34/85 пакетов. Технические проверки и ограничения в audit/candidate-review.md. Оставшиеся действия в audit/remaining.md.",
+  "as_of": "2026-12-27",
+  "snapshot": "Кандидат №213 · 9c8bda06f, Build №131, Android №64. Пройдены 883 JVM-теста, 68 тестов SQLite, 213 основных проверок Android, три полные очереди и две проверки обмена между эмуляторами. На трёх образах проверены установка, обновление с №202, системный откат и повторное обновление с контролем 450 000 глав, двух карточек и истории. Приёмка 34/85. Повтор на реальной сети и проверка Play Защиты открыты. См. audit/source-timeouts-and-radar.md и audit/remaining.md. Последний тестовый выпуск №209.",
   "phases": [
     "audit",
     "implementation",
@@ -79,7 +79,7 @@
           {
             "task": "Updater and installation acceptance fixtures",
             "state": "done",
-            "evidence": "GetApplicationReleaseTest проверил обновления по номеру, отсутствие отката, версии и выбор ABI. На эмуляторах сверены метки установки, версия и запуск. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "GetApplicationReleaseTest проверил обновления по номеру, отсутствие отката, версии и выбор ABI. На эмуляторах сверены метки установки, версия и запуск. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md · 9c8bda06f, audit/source-timeouts-and-radar.md. PublishedUpdateTest связывает выбор, повтор, контрольную сумму и подтверждение с одной версией. InstallerConsentTest проверяет подтверждение в Android. Вопрос Play Защиты №209 открыт."
           }
         ],
         "ci": [
@@ -252,7 +252,7 @@
           {
             "task": "Large library object heap and stalled provider tests",
             "state": "done",
-            "evidence": "TransferContractsTest.documentProviderFailures измеряет память при 1 813 тайтлах и проверяет зависание, отмену ожидания и ошибку надёжного канала. NativeBackupBatchEncodingTest перепроверяет 1 813 тайтлов по 32 и отдельный блок метаданных. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "TransferContractsTest.documentProviderFailures измеряет память при 1 813 тайтлах и проверяет зависание, отмену ожидания и ошибку надёжного канала. NativeBackupBatchEncodingTest перепроверяет 1 813 тайтлов по 32 и отдельный блок метаданных. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md · 9c8bda06f, audit/source-timeouts-and-radar.md. NativeBackupReaderTest охватывает повторяющиеся поля архива с метаданными до тайтлов. Остался предельный размер отдельного поля на устройстве."
           }
         ],
         "ci": [
@@ -346,7 +346,7 @@
           {
             "task": "Actual SAF short-write, close failure, denied URI, cancellation and cleanup tests",
             "state": "done",
-            "evidence": "TransferContractsTest.verifyDocuments оставляет проверенный архив и отменённую запись SAF до остановки процесса. documentProviderFailures повторно выдаёт права без очистки, проверяет короткую запись у поставщика, отказ фиксации после закрытия через closeWithError, запрет записи, подмену, освобождение блокировки при отмене в cancelDuringVerification и успешную новую копию. В PreparedBackupArchiveTest проверены 8 вариантов обрыва хвоста, повторное изменение файла и отказ чтения. Локально прошли 19 JVM-тестов, включая исключение OutputStream.close в VerifiedDocumentTest. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "TransferContractsTest.verifyDocuments оставляет проверенный архив и отменённую запись SAF до остановки процесса. documentProviderFailures повторно выдаёт права без очистки, проверяет короткую запись у поставщика, отказ фиксации после закрытия через closeWithError, запрет записи, подмену, освобождение блокировки при отмене в cancelDuringVerification и успешную новую копию. В PreparedBackupArchiveTest проверены 8 вариантов обрыва хвоста, повторное изменение файла и отказ чтения. Локально прошли 19 JVM-тестов, включая исключение OutputStream.close в VerifiedDocumentTest. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md · 9c8bda06f, audit/source-timeouts-and-radar.md. PreparedBackupArchiveTest исключает очистку по короткому EOF при ошибке close. Внешний облачный поставщик требует отдельной проверки."
           }
         ],
         "ci": [
@@ -435,7 +435,7 @@
           {
             "task": "Verify selected sections and real WorkManager failures/cancellation",
             "state": "done",
-            "evidence": "BackupRequestPolicyTest перебирает 4 096 масок экспорта и 64 маски импорта. В documentProviderFailures один архив даёт FAILED при повреждённой выбранной секции и SUCCEEDED при повторе без неё. PlatformContractsTest проверяет отмену и таймаут воркера. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "BackupRequestPolicyTest перебирает 4 096 масок экспорта и 64 маски импорта. В documentProviderFailures один архив даёт FAILED при повреждённой выбранной секции и SUCCEEDED при повторе без неё. PlatformContractsTest проверяет отмену и таймаут воркера. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md · 9c8bda06f, audit/source-timeouts-and-radar.md. RestoreContractsTest проверяет повтор ранее записанных секций, включая поиск и ленту, после прерывания."
           }
         ],
         "ci": [
@@ -1534,7 +1534,7 @@
           {
             "task": "Full native/portable round trip and all sections",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33 · 9c8bda06f, audit/source-timeouts-and-radar.md. Проверен повтор сохранённых поисков и лент с восстановлением связей. Остались сочетания независимо выбранных секций."
           }
         ],
         "ci": [
@@ -1685,7 +1685,7 @@
           {
             "task": "Проверять записанные байты до публикации состояния, различать отказ открытия и неопределённую запись",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-005, v1 I=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33"
+            "evidence": "AUDIT_PROGRESS.md: P-005, v1 I=1; [TODO:273](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L273); Build 161 CI success: [21 code/test commits](https://github.com/ivnavi78-wq/TakimiSU/compare/20686e161651ae48d65df2e49a02f9871e9b4d96...0df7721f383d6fed84e7a224c7c64908ef60b6b5) (recovery UI, verified storage, strict portable identity; nine JVM tests passed; see CI #79) · audit/audit-70.md#p-005 · c078e2486, Verify #101, Android #33 · 9c8bda06f, audit/source-timeouts-and-radar.md. VerifiedAtomicFile не начинает новую запись при неразрешённом конфликте с .bak. Испытания всех 12 хранилищ ещё нужны."
           }
         ],
         "tests": [
@@ -1980,7 +1980,7 @@
           {
             "task": "Full key inventory fixture",
             "state": "partial",
-            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; two creator/restorer and protected-key policy passed; broader inventory open"
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; two creator/restorer and protected-key policy passed; broader inventory open · 9c8bda06f, audit/source-timeouts-and-radar.md. BackupPreferencePolicyTest ограничивает экспорт данных TokenStore, адресов частных серверов и настроек только этого устройства."
           }
         ],
         "ci": [
@@ -2320,7 +2320,7 @@
           {
             "task": "Google Drive request/response transport fixtures",
             "state": "done",
-            "evidence": "DriveHttpIntegrationTest проверяет запрос создания с возвратом id и version, HTTP 307 при создании, передачу If-Match при обновлении, отсутствие повтора при конфликте и пересылки авторизации при перенаправлении. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "DriveHttpIntegrationTest проверяет запрос создания с возвратом id и version, HTTP 307 при создании, передачу If-Match при обновлении, отсутствие повтора при конфликте и пересылки авторизации при перенаправлении. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md · 9c8bda06f, audit/source-timeouts-and-radar.md. DriveHttpIntegrationTest проверяет условные операции на локальном HTTP-сервере, включая конфликт удаления. Доступ к реальному Drive не использовался."
           }
         ],
         "ci": [
@@ -2967,14 +2967,14 @@
           {
             "task": "Проверить фиксированный и адаптивный режимы, изменение во время запроса, отмену и восстановление сети.",
             "state": "done",
-            "evidence": "audit/r3-r8-library.md · audit/feedback-197-after-199.md"
+            "evidence": "audit/r3-r8-library.md · audit/feedback-197-after-199.md · 9c8bda06f, audit/source-timeouts-and-radar.md. LibraryFetchBudgetTest, LibraryCacheProgressTest, LibraryCallCancellationTest, MangaUpdateAccessTest и ChapterBranchRefreshTest. Проверены 4 страницы по 16 с, зависание, отмена соединения, конкуренция и адресный повтор ReManga обоих API."
           }
         ],
         "ci": [
           {
             "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md · 9c8bda06f, audit/source-timeouts-and-radar.md. Пройдены 883 JVM-теста, 68 тестов SQLite, 213 основных проверок Android, три полные очереди и две проверки обмена между эмуляторами."
           },
           {
             "task": "Проверка сборки 199 и установка поверх 198.",
@@ -3172,14 +3172,14 @@
           {
             "task": "Проверить выделение диапазона, исчезновение записей, ошибки входа, пропуски, таймауты и отложенные.",
             "state": "done",
-            "evidence": "audit/r3-r8-library.md · audit/feedback-197-after-199.md"
+            "evidence": "audit/r3-r8-library.md · audit/feedback-197-after-199.md · 9c8bda06f, audit/source-timeouts-and-radar.md. SourceFailureSignalTest, LibraryErrorSelectionTest и RadarErrorPolicyTest различают 404 с подсказкой, авторизацию и отказ списка глав."
           }
         ],
         "ci": [
           {
             "task": "Проверить целевые тесты, Spotless, lint, сборку и подпись APK.",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md"
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892546684 · https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48892808982 · audit/r3-r8-library.md · 9c8bda06f, audit/source-timeouts-and-radar.md. Пройдены 883 JVM-теста, 68 тестов SQLite, 213 основных проверок Android, три полные очереди и две проверки обмена между эмуляторами."
           },
           {
             "task": "Проверка сборки 199 и установка поверх 198.",
@@ -3259,7 +3259,7 @@
           {
             "task": "Проверить двусторонние совпадения и ложные пары на разных алфавитах по всем путям поиска",
             "state": "done",
-            "evidence": "AUDIT_PROGRESS.md: P-014; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open. · audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · WorkIdentityIntegrationTest"
+            "evidence": "AUDIT_PROGRESS.md: P-014; [TODO:72](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L72); [CI #74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48134714845): TakimiLibraryAuditTest; https://github.com/ivnavi78-wq/TakimiSU/compare/9ee328d8755b29aea2e27c029af6e49e2b4ed632...c283416f045b434cfcb54ff46b3657038bedc950 Shared normalization/matching facade and indexed alias matching, edit-distance rows reused; 3 tests authored not run. Complete caller audit and integration still open. · audit/audit-70.md#p-014 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · WorkIdentityIntegrationTest · 9c8bda06f, audit/source-timeouts-and-radar.md. RadarTitleQueriesTest и RadarDemandTest проверяют варианты заголовков, ICU, совпадающий псевдоним у продолжения и устаревшую подсказку."
           }
         ],
         "ci": [
@@ -3941,7 +3941,7 @@
           {
             "task": "Author sanitized path and Unicode alias regression cases",
             "state": "done",
-            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/a8e303aafffa3c32e5b3cef2bd5adf503bff47cc and https://github.com/ivnavi78-wq/TakimiSU/commit/4de24eb7617d69b7cbbd40c7b6a5ae1220bf911a: capture post-removal original/destination DB rows, finish journal before optional migration-only suspend cleanup, reject changed original title, local/merged/non-Http source, changed Manga snapshot, active bridge, known source-directory alias, same-source sanitized name alias, non-idle queue, changed directory URI/name. Failure/skip logged without treating it as failed migration; cancellation rethrown. General deleteManga unchanged. Three JVM methods authored and 8/8 copied pure Kotlin normalized-name checks passed in container, not actual Gradle/device tests."
+            "evidence": "https://github.com/ivnavi78-wq/TakimiSU/commit/a8e303aafffa3c32e5b3cef2bd5adf503bff47cc and https://github.com/ivnavi78-wq/TakimiSU/commit/4de24eb7617d69b7cbbd40c7b6a5ae1220bf911a: capture post-removal original/destination DB rows, finish journal before optional migration-only suspend cleanup, reject changed original title, local/merged/non-Http source, changed Manga snapshot, active bridge, known source-directory alias, same-source sanitized name alias, non-idle queue, changed directory URI/name. Failure/skip logged without treating it as failed migration; cancellation rethrown. General deleteManga unchanged. Three JVM methods authored and 8/8 copied pure Kotlin normalized-name checks passed in container, not actual Gradle/device tests. · 9c8bda06f, audit/source-timeouts-and-radar.md. MigrationDownloadCleanupPolicyTest проверяет неоднозначные имена при сравнении путей и правилах провайдера."
           },
           {
             "task": "Actual SAF/file deletion, queue restoration and concurrent alias/re-add/failure scenarios",
@@ -4070,7 +4070,7 @@
           {
             "task": "Проверить диалог, локализацию, повтор, отмену и переходы после частичного успеха",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-023 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · failedMigrationConfirmation · audit/numbered-transfer.md · failedMigrationConfirmation"
+            "evidence": "audit/audit-70.md#p-023 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · failedMigrationConfirmation · audit/numbered-transfer.md · failedMigrationConfirmation · 9c8bda06f, audit/source-timeouts-and-radar.md. Ранний выбор привязан к URL и источнику. Проверены отмена и устаревший выбор модели. Весь диалог с действующим источником ещё предстоит проверить."
           }
         ],
         "ci": [
@@ -4134,7 +4134,7 @@
           {
             "task": "Проверить cooldown, отмену, устаревшее свидетельство и временные сетевые ошибки на всех входах",
             "state": "partial",
-            "evidence": "AUDIT_PROGRESS.md: P-024; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open · audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · MigrationSearchTest · audit/numbered-transfer.md · approvedChapterTransfer"
+            "evidence": "AUDIT_PROGRESS.md: P-024; [TODO:201](https://github.com/ivnavi78-wq/TakimiSU/blob/e23ede23bbe39af945d87b244a6f3c368378095c/AUDIT_TODO.md#L201); after Build 158, pending CI: [b84a049](https://github.com/ivnavi78-wq/TakimiSU/commit/b84a049d08c279799c393213d1f710131ba4be44), [1b75223](https://github.com/ivnavi78-wq/TakimiSU/commit/1b75223c17bfb97d70980e078d5ad830dca17b72), [d1097b2](https://github.com/ivnavi78-wq/TakimiSU/commit/d1097b29ba741bf76f9095a873f8a5a9f1fc8544), [9ce63f9](https://github.com/ivnavi78-wq/TakimiSU/commit/9ce63f99393c43e62a6c1a675a5f03e960d9e34f), [e6de1b7](https://github.com/ivnavi78-wq/TakimiSU/commit/e6de1b77c08cfd33de2d6838d42b9ca3a4c8bcbf); [6da6c94](https://github.com/ivnavi78-wq/TakimiSU/commit/6da6c9476f50581fd878933041c7068ffe0d92f1), [f81bb78](https://github.com/ivnavi78-wq/TakimiSU/commit/f81bb780a6d9389059f4ae429e1f063d38f0f906); new checkpoint pending CI: [f526bcb](https://github.com/ivnavi78-wq/TakimiSU/commit/f526bcb), [c4b2e3e](https://github.com/ivnavi78-wq/TakimiSU/commit/c4b2e3e), [7cf6238](https://github.com/ivnavi78-wq/TakimiSU/commit/7cf6238), [6181658](https://github.com/ivnavi78-wq/TakimiSU/commit/6181658), [513db87](https://github.com/ivnavi78-wq/TakimiSU/commit/513db87), [e58b534](https://github.com/ivnavi78-wq/TakimiSU/commit/e58b534); [808a20b](https://github.com/ivnavi78-wq/TakimiSU/commit/808a20b), [540d497](https://github.com/ivnavi78-wq/TakimiSU/commit/540d497), [ac03589](https://github.com/ivnavi78-wq/TakimiSU/commit/ac03589); [883c00b](https://github.com/ivnavi78-wq/TakimiSU/commit/883c00b), [650115d](https://github.com/ivnavi78-wq/TakimiSU/commit/650115d); [CI #78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48152337026): 5 RepairEvidenceTest PASSED; one-shot authorization and error classification; full caller inventory/device integration open · audit/audit-70.md#p-024 · c078e2486, Verify #101, Android #33 · audit/feedback-201-migration.md · MigrationSearchTest · audit/numbered-transfer.md · approvedChapterTransfer · 9c8bda06f, audit/source-timeouts-and-radar.md. RadarDemandTest, RadarScanGateTest и RepairEvidenceTest проверяют замену в пределах текущего сайта, отказ от автоматического ремонта по 404 с подсказкой, вытеснение фонового поиска и отмену."
           }
         ],
         "ci": [
@@ -6723,14 +6723,14 @@
           {
             "task": "Добавить проверки основных функций на целевом APK для каждого способа установки",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#p-053 · c078e2486, Verify #101, Android #33 · 9c8bda06f, audit/source-timeouts-and-radar.md. check_signed_candidate.py проверяет две синтетические карточки и историю на подписанном приложении. На трёх образах проверены установка, обновление с №202, системный откат и повторное обновление с контролем 450 000 глав, двух карточек и истории."
           }
         ],
         "ci": [
           {
             "task": "Запустить матрицу на чистом, обновлённом и возвращённом APK с изолированными профилями",
-            "state": "partial",
-            "evidence": "Подписанные APK на трёх образах, результат запроса системного отката для каждого указан в отчёте. Полный набор функциональных тестов работает в debug, не на возвращённом APK. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "state": "done",
+            "evidence": "Подписанные APK на трёх образах, результат запроса системного отката для каждого указан в отчёте. Полный набор функциональных тестов работает в debug, не на возвращённом APK. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md · 9c8bda06f, audit/source-timeouts-and-radar.md. На трёх образах проверены установка, обновление с №202, системный откат и повторное обновление с контролем 450 000 глав, двух карточек и истории."
           }
         ],
         "integration": [
@@ -6792,7 +6792,7 @@
           {
             "task": "Проверить комплект подписанных артефактов финальной ревизии и возможность отката",
             "state": "done",
-            "evidence": "Проверены пять APK. На x86_64 в трёх AVD выполнен системный возврат до №202 с сохранением установки и разрешения, затем повторное обновление. Целостность пользовательского содержимого проверяется отдельно. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "Проверены пять APK. На x86_64 в трёх AVD выполнен системный возврат до №202 с сохранением установки и разрешения, затем повторное обновление. Целостность пользовательского содержимого проверяется отдельно. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md · 9c8bda06f, audit/source-timeouts-and-radar.md. Пройдены 883 JVM-теста, 68 тестов SQLite, 213 основных проверок Android, три полные очереди и две проверки обмена между эмуляторами. На трёх образах проверены установка, обновление с №202, системный откат и повторное обновление с контролем 450 000 глав, двух карточек и истории."
           }
         ],
         "ci": [
