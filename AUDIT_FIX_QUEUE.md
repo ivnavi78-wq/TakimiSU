@@ -1,5 +1,11 @@
 # TakimiSU targeted fix queue
 
+## ReManga и Радар · кандидат №213 · 27 декабря 2026 года
+
+[Разбор и проверки](audit/source-timeouts-and-radar.md) · [Build №131](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391005) · [Android №64](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391003) · [Что осталось](audit/remaining.md)
+
+P-010, P-013, P-014, P-023, P-024. Проверены ограничения времени, конкуренция за один URL, отличие 404 карточки от отказа списка, устаревшие предложения и прерывание проверки. Предварительный прогон выявил несовместимость шаблона с Android ICU, исправление включено в эту ревизию. Остаются реальные расширения и физическое устройство. P-001 остаётся открытым по Play Защите.
+
 ## Проверка кандидата №208 · 21 декабря 2026 года
 
 [Срез №208](audit/candidate-review.md) · [реестр незакрытых пакетов](audit/remaining.md) · [Build №126](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/50812365710) · [Android №59](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/50812365708)
