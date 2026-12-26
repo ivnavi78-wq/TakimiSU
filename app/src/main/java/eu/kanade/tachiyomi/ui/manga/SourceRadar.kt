@@ -15,7 +15,6 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.network.InFlightRequests
-import eu.kanade.tachiyomi.network.KeyedMutex
 import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.MangaUpdateAccess
 import eu.kanade.tachiyomi.network.SourceFailureSignal
@@ -300,7 +299,11 @@ class SourceRadar(
         suggestions: () -> List<SManga> = { emptyList() },
         onPartial: ((RadarScanResult) -> Unit)? = null,
     ): RadarScanResult? {
-        suspend fun scan(): RadarScanResult? = scanLocks.withLock(manga.id) {
+        suspend fun scan(): RadarScanResult? = scanLocks.withLock<RadarScanResult?>(
+            manga.id,
+            foreground = force && !automatic && onPartial != null,
+            superseded = null,
+        ) {
             try {
                 scanUnlocked(manga, force, replacementMode, automatic, suggestions, onPartial)
             } catch (e: CancellationException) {
@@ -337,9 +340,9 @@ class SourceRadar(
             detectedCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE
         // A manual request can find a replacement on the current site even without a saved HTTP error.
         // In particular, some extensions combine 404 and a login hint. This never authorizes auto-repair.
-        val allowSameSourceFix = interactive || detectedCategory == RadarErrorCategory.URL_OR_404
-        val inspectMissingLink = interactive && detectedErrMsg != null &&
+        val inspectMissingLink = onPartial != null && detectedErrMsg != null &&
             RadarErrorPolicy.classify(detectedErrMsg) == RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT
+        val allowSameSourceFix = interactive || inspectMissingLink || detectedCategory == RadarErrorCategory.URL_OR_404
 
         // The UI and batch caller may supply scanlator-filtered or outdated chapters.
         // KMK -->
@@ -355,7 +358,7 @@ class SourceRadar(
                 digest.update(bytes)
             }
             // KMK -->
-            add("radar-identity-coverage-v7")
+            add("radar-identity-coverage-v8")
             add(allowSameSourceFix)
             add(inspectMissingLink)
             // Installed/removed sources and pinning affect the candidate set and order.
@@ -451,7 +454,7 @@ class SourceRadar(
                 // KMK <--
             }
         }
-        if (!force && !effectiveReplacement &&
+        if (!force && !effectiveReplacement && !inspectMissingLink &&
             ((isCompletedAndRead && !hasGaps) || (onPartial == null && initialChapters.count { !it.read } > 1 && !hasGaps))
         ) {
             return@withIOContext null
@@ -683,8 +686,10 @@ class SourceRadar(
                         if (!canLookForAnotherUrl(e, interactive)) throw e
                         null
                     }
+                    // A working link with no additional chapters is a fallback, even after a 404.
+                    // Continue through the aliases before proposing it as a replacement.
                     fun useful(hit: RemoteChapterHit): Boolean =
-                        !interactive || effectiveReplacement || (inspectMissingLink && candidateSource.id == manga.source) ||
+                        (!interactive && !(inspectMissingLink && candidateSource.id == manga.source)) || initialChapters.isEmpty() ||
                             localSeries.continuationIn(hit.series).count > 0 ||
                             (hasGaps && RadarChapterPolicy.wholeNumbers(hit.keys).any { n -> localGapRanges.any { n in it.first..it.last } })
                     val res = preferredHit?.takeIf(::useful) ?: findRemoteMaxChapter(
@@ -803,7 +808,9 @@ class SourceRadar(
             // KMK <--
             val normalAheadHit = verifiedAhead > 0
             val gapFillHit = coveredMissing.isNotEmpty()
-            val replacementHit = (effectiveReplacement || (inspectMissingLink && isSameSourceFix && reason == null)) &&
+            val sameSiteReplacement = isSameSourceFix && (effectiveReplacement || inspectMissingLink)
+            val replacementHit = (effectiveReplacement || sameSiteReplacement) &&
+                (!sameSiteReplacement || initialChapters.isEmpty() || (remoteMax >= currentMax && reason == null)) &&
                 (!automatic || RadarChapterPolicy.coversBoundary(localKeys, remoteHit.keys)) &&
                 (
                     isSameSourceFix || currentMax <= 0.0 ||
@@ -1105,6 +1112,15 @@ class SourceRadar(
             return confirmed
         }
 
+        suspend fun chapters(card: SManga, query: String): RemoteChapterHit? = try {
+            fetchRemoteChapterHit(source, card, query, currentMaxChapter, priority)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!canLookForAnotherUrl(e, priority == SourceRequestPriority.USER_ACTION)) throw e
+            null
+        }
+
         // Reuse the current card's existing results before making another search. The cards are
         // only hints. Both full details and the chapter list must come from the candidate URL.
         for (index in 0..searchQueries.size) {
@@ -1112,16 +1128,9 @@ class SourceRadar(
                 val direct = confirm(suggestions(), fromSuggestions = true)
                 if (ambiguous) return null
                 if (direct != null) {
-                    val hit = try {
-                        fetchRemoteChapterHit(source, direct, direct.title, currentMaxChapter, priority)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        if (!canLookForAnotherUrl(e, priority == SourceRequestPriority.USER_ACTION)) throw e
-                        null
-                    }
+                    val hit = chapters(direct, direct.title)
                     if (hit != null && useful(hit)) return hit
-                    if (hit != null) fallback = hit
+                    if (hit != null && hit.series.maximum > (fallback?.series?.maximum ?: 0.0)) fallback = hit
                 }
             }
             if (index == searchQueries.size || detailsBudget == 0) break
@@ -1142,7 +1151,7 @@ class SourceRadar(
             val found = confirm(page.mangas, fromSuggestions = false)
             if (ambiguous) return null
             if (found != null) {
-                val hit = fetchRemoteChapterHit(source, found, query, currentMaxChapter, priority)
+                val hit = chapters(found, query)
                 if (hit != null && useful(hit)) return hit
                 if (hit != null && hit.series.maximum > (fallback?.series?.maximum ?: 0.0)) fallback = hit
             }
@@ -1334,7 +1343,11 @@ class SourceRadar(
         requestedChapter: ChapterIdentity.Key? = null,
         sameSourceOnly: Boolean = false,
         // KMK <--
-    ): List<RadarRepairCandidate> = scanLocks.withLock(manga.id) {
+    ): List<RadarRepairCandidate> = scanLocks.withLock(
+        manga.id,
+        foreground = requestedChapter != null && !automatic,
+        superseded = emptyList<RadarRepairCandidate>(),
+    ) {
         if (automatic && (!isAutoScanEnabled() || isMangaIgnored(manga.id))) return@withLock emptyList()
         // KMK -->
         TakimiTimings.measure(TakimiTimings.Metric.REPAIR_SEARCH, maxCandidates) {
@@ -1593,7 +1606,7 @@ class SourceRadar(
         const val PRIORITY_SOURCES_PREF_KEY = "takimisu_source_radar_priority_sources_v1"
 
         private val cacheIoLock = Any()
-        private val scanLocks = KeyedMutex<Long>()
+        private val scanLocks = RadarScanGate()
         private val cacheEpoch = java.util.concurrent.atomic.AtomicLong(0)
         private val brokenErrorsByManga = ConcurrentHashMap<Long, String>()
         private val repairEvidence = RepairEvidence()

@@ -85,6 +85,7 @@ class RadarDemandTest {
             if (fetchDetails) details.add(manga.url)
             if (manga.url == "/removed") error("HTTP error 404. Необходима авторизация через WebView")
             if (fetchChapters) lists.add(manga.url)
+            if (fetchChapters && manga.url == "/missing-list") error("HTTP error 404")
             if (hold && fetchChapters) {
                 entered.complete(Unit)
                 try {
@@ -229,6 +230,29 @@ class RadarDemandTest {
                 check(next?.match?.remoteUrl == "/candidate")
             }
             check("/sequel" !in source.details && source.searches.get() == 3)
+            // Old guest failures on the ORIGINAL series used to short-circuit this search.
+            for (error in listOf("HTTP error 404. Для просмотра контента необходима авторизация через WebView🌎", "HTTP error 404")) {
+                SourceRadar.markBrokenError(primary.id, error)
+                try {
+                    for (url in listOf("/outdated", "/missing-list")) {
+                        val old = SManga.create().also {
+                            it.url = url
+                            it.title = suggestion.title
+                        }
+                        val next = radar.scanWithDetails(primary, force = true, suggestions = { listOf(old) }, onPartial = {})
+                        check(next?.match?.remoteUrl == "/candidate" && next.match?.aheadBy == 1)
+                    }
+                    source.volumeChapters = listOf(1, 2)
+                    val shorter = radar.scanWithDetails(primary, force = true, suggestions = { emptyList() }, onPartial = {})
+                    check(shorter?.match == null)
+                    source.volumeChapters = listOf(1, 2, 3)
+                    val equal = radar.scanWithDetails(primary, force = true, onPartial = {})
+                    check(equal?.match?.remoteUrl == "/candidate" && equal.match?.aheadBy == 0)
+                } finally {
+                    source.volumeChapters = null
+                    SourceRadar.clearBrokenError(primary.id)
+                }
+            }
             check(lookup.await(row.url, source.id)?.id == primary.id && chapters.awaitStrict(primary.id) == original)
         } finally {
             registry.value = previous
