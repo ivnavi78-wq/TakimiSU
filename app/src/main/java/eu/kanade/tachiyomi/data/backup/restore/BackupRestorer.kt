@@ -22,7 +22,6 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.FeedRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
-import eu.kanade.tachiyomi.data.backup.restore.restorers.SavedSearchRestorer
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import eu.kanade.tachiyomi.util.crashCategory
@@ -53,10 +52,11 @@ class BackupRestorer(
     private val extensionStoreRestorer: ExtensionStoreRestorer = ExtensionStoreRestorer(),
     private val mangaRestorer: MangaRestorer = MangaRestorer(isSync),
     // SY -->
-    private val savedSearchRestorer: SavedSearchRestorer = SavedSearchRestorer(),
-    // SY <--
     // KMK -->
     private val feedRestorer: FeedRestorer = FeedRestorer(),
+    // KMK <--
+    // SY <--
+    // KMK -->
     private val progressNotificationId: Int = Notifications.ID_RESTORE_PROGRESS,
     // KMK <--
 ) {
@@ -296,9 +296,8 @@ class BackupRestorer(
         // KMK <--
     ) {
         ensureActive()
-        savedSearchRestorer.restoreSavedSearches(backupSavedSearches)
         // KMK -->
-        feedRestorer.restoreFeeds(backupFeeds)
+        feedRestorer.restoreFeeds(backupFeeds, backupSavedSearches)
         // KMK <--
 
         restoreProgress += 1

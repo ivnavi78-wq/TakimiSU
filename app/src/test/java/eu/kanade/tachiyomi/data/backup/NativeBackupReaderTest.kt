@@ -3,7 +3,14 @@ package eu.kanade.tachiyomi.data.backup
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
+import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
+import eu.kanade.tachiyomi.data.backup.models.BackupSource
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
@@ -63,6 +70,38 @@ class NativeBackupReaderTest {
                 }
                 val decoded = source.buffer().use { NativeBackupReader.decode(it, ProtoBuf, bytes.size.toLong(), staged) }
                 assertArrayEquals(expected, wire(decoded))
+            }
+        }
+    }
+
+    @Test
+    fun streamsMetadataBeforeAndBetweenMangaWithoutLosingSectionsOrSkippingTheBudget() {
+        val search = BackupSavedSearch("search", "q", "[]", 42)
+        val preference = BackupPreference("key", StringPreferenceValue("value"))
+        val sections = wire(
+            Backup(
+                emptyList(),
+                backupSources = listOf(BackupSource("source", 42)),
+                backupPreferences = listOf(preference),
+                backupSourcePreferences = listOf(BackupSourcePreferences("42", listOf(preference))),
+                backupExtensionStores = listOf(BackupExtensionStore("url", "store", null, "key", "site", null, null, null)),
+                backupSavedSearches = listOf(search),
+                backupFeeds = listOf(BackupFeed(42, true, search)),
+            ),
+        )
+        val first = title(1, "a".repeat(20_000))
+        val last = title(2, "b".repeat(30_000))
+        for (bytes in listOf(sections + first + metadata + last + sections, metadata + sections + byteArrayOf(0x78, 1) + last)) {
+            val expected = wire(ProtoBuf.decodeFromByteArray(Backup.serializer(), bytes))
+            for (staged in listOf(null, bytes.size.toLong())) {
+                val source = object : ForwardingSource(Buffer().write(bytes)) {
+                    override fun read(sink: Buffer, byteCount: Long) = super.read(sink, minOf(1L, byteCount))
+                }
+                val decoded = source.buffer().use { NativeBackupReader.decode(it, ProtoBuf, bytes.size.toLong(), staged) }
+                assertArrayEquals(expected, wire(decoded))
+            }
+            assertThrows(IOException::class.java) {
+                NativeBackupReader.decode(Buffer().write(bytes), ProtoBuf, bytes.size - 1L)
             }
         }
     }

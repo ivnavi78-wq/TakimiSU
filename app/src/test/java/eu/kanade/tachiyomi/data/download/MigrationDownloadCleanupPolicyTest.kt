@@ -28,6 +28,20 @@ class MigrationDownloadCleanupPolicyTest {
         assertFalse(MigrationDownloadCleanupPolicy.canRename("Old", "OLD", emptyList(), emptyList()))
     }
 
+    // KMK -->
+    @Test
+    fun `physical aliases and invalid normalized path components block cleanup`() {
+        for (name in listOf(".", "..", "．．", "(INVALID).", "a／b", "a\\b", "a\u0000b")) {
+            assertFalse(MigrationDownloadCleanupPolicy.hasExclusiveName(name, emptyList()))
+        }
+        for (alias in listOf("SERIES.", "Series  ", "ＳＥＲＩＥＳ． ")) {
+            assertFalse(MigrationDownloadCleanupPolicy.hasExclusiveName("Series", listOf(alias)))
+            assertFalse(MigrationDownloadCleanupPolicy.canRename("Other", "Series", emptyList(), listOf(alias)))
+        }
+        assertFalse(MigrationDownloadCleanupPolicy.hasExclusiveName("Straße", listOf("STRASSE")))
+    }
+    // KMK <--
+
     @Test
     fun `invalid and blank paths never authorize cleanup`() {
         assertFalse(MigrationDownloadCleanupPolicy.hasExclusiveName("(invalid)", emptyList()))

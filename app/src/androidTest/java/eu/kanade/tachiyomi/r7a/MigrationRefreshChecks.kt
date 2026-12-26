@@ -250,10 +250,12 @@ internal class MigrationRefreshChecks {
         val foreign = File(folder, "manual.txt").apply { writeText("external") }
         retained()
         check(foreign.readText() == "external" && foreign.delete())
-        val alias = File(folder.parentFile, folder.name.uppercase())
-        check(alias.mkdir())
-        retained()
-        check(alias.delete())
+        for (variant in listOf(folder.name.uppercase(), folder.name + ". ")) {
+            val alias = File(folder.parentFile, variant)
+            check(alias.mkdir())
+            retained()
+            check(alias.delete())
+        }
         val update = Injekt.get<UpdateManga>()
         check(update.awaitUpdateFavorite(manga.id, true))
         retained()

@@ -113,6 +113,11 @@ class LibraryIntegrityTest {
         val duplicates = Injekt.get<GetDuplicateLibraryManga>()
         check(duplicates(search).single().manga.id == owner.id)
         check(duplicates(search.copy(ogTitle = "$alt Season 2", ogDescription = "Alternative titles: $alt")).isEmpty())
+        check(duplicates(search.copy(ogTitle = "The King of Soloplay ２", ogDescription = "Alternative titles: $alt")).isEmpty())
+        check(duplicates(search.copy(ogTitle = "Unrelated story", ogDescription = "Alternative titles: $alt")).isEmpty())
+        check(duplicates(search.copy(ogTitle = "Unrelated story", ogDescription = "Alternative titles: $alt / 솔플의 제왕")).single().manga.id == owner.id)
+        check(duplicates(search.copy(ogTitle = "Другое название / $alt")).single().manga.id == owner.id)
+        check(duplicates(search.copy(ogTitle = "$alt Remake", ogDescription = "Alternative titles: $alt")).isEmpty())
         check(SourceRadar.extractFallbackQueriesForManga(owner).contains(alt))
         check(RadarIdentityPolicy.accepts(owner.workTitles(), search.workTitles(), null, null, null, null))
         val donor = BackupManga(13, "/donor", alt, chapters = listOf(BackupChapter("/c", "Chapter 8", read = true, chapterNumber = 8f)))
@@ -296,6 +301,18 @@ class LibraryIntegrityTest {
         failWrite("category_rules") {
             check(!rules.importManualLockedIds(setOf(52)))
             check(rules.exportManualLockedIdsStrict() == lockedBefore)
+        }
+        val base = file("category_rules")
+        val prior = base.readBytes()
+        val legacy = File(base.path + ".bak")
+        check(legacy.createNewFile())
+        try {
+            legacy.writeText("{}")
+            check(!rules.importManualLockedIds(setOf(52)))
+            check(rules.exportManualLockedIdsStrict() == lockedBefore)
+            check(base.readBytes().contentEquals(prior) && legacy.readText() == "{}")
+        } finally {
+            check(legacy.delete())
         }
         check(audit.commitFrozen(snapshot(52), 5) != null)
         check(audit.exportFrozenRecordsStrict().any { it.mangaId == 52L })

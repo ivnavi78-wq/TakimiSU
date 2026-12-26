@@ -56,6 +56,16 @@ internal class PreparedBackupArchive {
         val expected = compressed.clone()
         missingTrailerBytes = 0L
         val verifying = object : ForwardingSource(source) {
+            override fun close() {
+                try {
+                    super.close()
+                } catch (failure: Exception) {
+                    // use() suppresses close errors behind the short-read exception. That EOF is not reliable.
+                    missingTrailerBytes = 0L
+                    throw failure
+                }
+            }
+
             override fun read(sink: Buffer, byteCount: Long): Long {
                 checkCancelled()
                 val offset = sink.size

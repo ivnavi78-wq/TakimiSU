@@ -13,9 +13,11 @@ import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupMergedMangaReference
+import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
@@ -134,8 +136,52 @@ class RestoreContractsTest {
         }
     }
 
+    private suspend fun verifySearchReplay() {
+        val legacy = BackupSavedSearch(name = "legacy", source = TSUMINO_OLD_ID)
+        val exported = legacy.copy(source = TSUMINO_SOURCE_ID, filterList = "[]")
+        val embedded = legacy.copy(name = "embedded", query = "other")
+        val popular = BackupFeed(TSUMINO_OLD_ID)
+        val feed = popular.copy(savedSearch = legacy)
+        val archive = Backup(
+            backupManga = listOf(BackupManga(source, "/unselected", "unselected")),
+            backupSavedSearches = listOf(legacy, exported),
+            backupFeeds = listOf(
+                feed,
+                feed.copy(savedSearch = exported),
+                feed.copy(global = false),
+                feed.copy(savedSearch = embedded),
+                feed.copy(global = false, savedSearch = embedded),
+                popular,
+                popular,
+            ),
+        )
+        val restorer = BackupRestorer(context, BackupNotifier(context), false)
+        val options = RestoreOptions(false, false, false, false, false, true)
+        suspend fun replay(data: Backup) = restorer.restore(data, options, notifyCompletion = false)
+        val searches = "SELECT count(*) FROM saved_search WHERE source = $TSUMINO_SOURCE_ID"
+        val feeds = "SELECT count(*) FROM feed_saved_search WHERE source = $TSUMINO_SOURCE_ID"
+        execute(
+            "CREATE TRIGGER abort_legacy_feed BEFORE INSERT ON feed_saved_search " +
+                "WHEN NEW.source = $TSUMINO_SOURCE_ID AND NEW.global = 0 BEGIN SELECT RAISE(ABORT, 'feed'); END",
+        )
+        try {
+            check(runCatching { replay(archive) }.isFailure)
+            check(scalar(searches) == 0L && scalar(feeds) == 0L)
+        } finally {
+            execute("DROP TRIGGER abort_legacy_feed")
+        }
+
+        check(replay(archive.copy(backupFeeds = listOf(feed))) == 0)
+        repeat(2) { check(replay(archive) == 0) }
+        check(scalar(searches) == 2L && scalar(feeds) == 5L)
+        check(scalar("$feeds AND global = 1 AND saved_search IS NULL") == 1L)
+        check(scalar("$feeds AND global = 0 AND saved_search IS NOT NULL") == 2L)
+        check(scalar("SELECT count(*) FROM mangas WHERE url = '/unselected'") == 0L)
+    }
+
     @Test
     fun legacyDuplicates() = runBlocking {
+        verifySearchReplay()
         val url = "/legacy"
         val first = BackupChapter("/shared", "A", bookmark = true)
         val second = BackupChapter("/shared", "B", read = true)

@@ -83,6 +83,20 @@ class PreparedBackupArchiveTest {
     }
 
     @Test
+    fun `provider error on close cancels deletion even after an apparently clean short EOF`() {
+        val (archive, data) = prepare()
+        val failed = object : okio.ForwardingSource(Buffer().write(data, 0, data.size - 1)) {
+            override fun close() {
+                super.close()
+                throw IOException("provider failed on close")
+            }
+        }
+        val failure = assertThrows(IOException::class.java) { archive.verifyFragments(failed, {}) {} }
+        assertTrue(failure.suppressed.any { it.message == "provider failed on close" })
+        assertFalse(archive.confirmedShortWrite({ error("must not reopen an uncertain file") }) {})
+    }
+
+    @Test
     fun `cancellation interrupts readback and write between chunks`() {
         val (archive, data) = prepare()
         var calls = 0
