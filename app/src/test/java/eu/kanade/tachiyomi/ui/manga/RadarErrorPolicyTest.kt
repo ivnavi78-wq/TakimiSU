@@ -41,6 +41,7 @@ class RadarErrorPolicyTest {
 
     @Test
     fun `empty chapters are ambiguous`() {
+        assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("HTTP 404 · Не найден список глав ветки перевода"))
         assertEquals(RadarErrorPolicy.Kind.EMPTY_CHAPTERS, RadarErrorPolicy.classify("Нет глав"))
         assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("No chapters"))
     }

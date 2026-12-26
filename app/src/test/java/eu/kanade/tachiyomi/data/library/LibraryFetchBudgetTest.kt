@@ -60,6 +60,26 @@ class LibraryFetchBudgetTest {
     }
 
     @Test
+    fun `an active large response may cross idle time but never the total ceiling`() = runTest {
+        val size = read { report ->
+            delay(10_000)
+            report(Event.READING)
+            delay(54_000)
+            report(Event.COMPLETE)
+            400
+        }
+        assertEquals(400, size)
+        val error = runCatching {
+            read { report ->
+                report(Event.READING)
+                awaitCancellation()
+            }
+        }.exceptionOrNull() as LibraryFetchDeadline
+        assertFalse(error.idle)
+        assertEquals(184_000L, currentTime)
+    }
+
+    @Test
     fun `requests and unsuccessful responses cannot renew a stalled source`() = runTest {
         val failure = runCatching {
             read { report ->

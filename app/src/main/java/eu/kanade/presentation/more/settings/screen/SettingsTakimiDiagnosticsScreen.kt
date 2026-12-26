@@ -785,6 +785,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     "deadline.dns" to stringResource(KMR.strings.takimi_deadline_dns),
                                     "deadline.connect" to stringResource(KMR.strings.takimi_deadline_connect),
                                     "deadline.request" to stringResource(KMR.strings.takimi_deadline_request),
+                                    "deadline.reading" to stringResource(KMR.strings.takimi_deadline_reading),
                                     "deadline.response" to stringResource(KMR.strings.takimi_deadline_response),
                                     "deadline.complete" to stringResource(KMR.strings.takimi_deadline_complete),
                                     "deadline.failed" to stringResource(KMR.strings.takimi_deadline_failed),

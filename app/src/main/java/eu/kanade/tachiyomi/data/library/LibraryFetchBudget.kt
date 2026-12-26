@@ -58,8 +58,13 @@ internal data class LibraryFetchBudget(val totalMillis: Long, val idleMillis: Lo
                 val timer = launch(watchdog) {
                     while (true) {
                         val remaining = idleMillis - (clock() - progress.get())
-                        if (remaining <= 0L) throw LibraryFetchDeadline(last.get(), idle = true)
-                        delay(remaining)
+                        when {
+                            remaining > 0L -> delay(remaining)
+                            // A successful large page can stream for more than 35 s. Its socket
+                            // read timeout and the aggregate ceiling still apply during transfer.
+                            last.get() == LibraryCallCancellation.Event.READING -> delay(idleMillis)
+                            else -> throw LibraryFetchDeadline(last.get(), idle = true)
+                        }
                     }
                 }
                 try {

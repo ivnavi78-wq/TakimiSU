@@ -17,7 +17,7 @@ import java.io.IOException
 // KMK --> Some extensions call execute() while constructing their Observable, before any Rx subscription exists.
 object LibraryCallCancellation : EventListener.Factory {
     // A title may make concurrent calls. This is its last observed event, not a URL or a failure cause.
-    enum class Event { STARTED, DNS, CONNECT, REQUEST, RESPONSE, COMPLETE, REJECTED, FAILED }
+    enum class Event { STARTED, DNS, CONNECT, REQUEST, RESPONSE, READING, COMPLETE, REJECTED, FAILED }
 
     enum class NotFoundStage { TITLE, CHAPTERS, SEARCH, OTHER }
 
@@ -88,6 +88,10 @@ object LibraryCallCancellation : EventListener.Factory {
         override fun responseHeadersEnd(call: Call, response: Response) {
             observe(response)
             report?.invoke(Event.RESPONSE)
+        }
+
+        override fun responseBodyStart(call: Call) {
+            if (successful) report?.invoke(Event.READING)
         }
 
         override fun cacheHit(call: Call, response: Response) = observe(response)

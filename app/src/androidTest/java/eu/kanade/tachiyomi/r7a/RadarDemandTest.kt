@@ -83,6 +83,7 @@ class RadarDemandTest {
         ): SMangaUpdate {
             requests.incrementAndGet()
             if (fetchDetails) details.add(manga.url)
+            if (manga.url == "/removed") error("HTTP error 404. Необходима авторизация через WebView")
             if (fetchChapters) lists.add(manga.url)
             if (hold && fetchChapters) {
                 entered.complete(Unit)
@@ -92,7 +93,7 @@ class RadarDemandTest {
                     exited.complete(Unit)
                 }
             }
-            val volume = volumeChapters
+            val volume = if (manga.url == "/outdated") listOf(1, 2, 3) else volumeChapters
             val rows = (volume ?: (1..4).toList()).map { i ->
                 SChapter.create().apply {
                     name = if (volume != null) "Том 1 Глава $i" else "Chapter $i"
@@ -217,6 +218,17 @@ class RadarDemandTest {
             check(source.details.toList() == listOf(suggestion.url) && source.lists.toList() == listOf(suggestion.url))
             check(match.sourceId == primary.source && match.remoteUrl == suggestion.url)
             check(match.currentMaxChapter == 3.0 && match.aheadBy == 1 && match.continuationEnd == 4.0)
+            // A stale suggestion, a dead guest URL or a sequel with a shared alias must not block search.
+            for (link in listOf("/outdated", "/removed", "/sequel")) {
+                val stale = SManga.create().apply {
+                    url = link
+                    title = if (link == "/sequel") "The King of Soloplay 2" else "Emperor of Solo Play"
+                    description = "Alternative titles: Emperor of Solo Play"
+                }
+                val next = radar.scanWithDetails(primary, force = true, suggestions = { listOf(stale) }, onPartial = {})
+                check(next?.match?.remoteUrl == "/candidate")
+            }
+            check("/sequel" !in source.details && source.searches.get() == 3)
             check(lookup.await(row.url, source.id)?.id == primary.id && chapters.awaitStrict(primary.id) == original)
         } finally {
             registry.value = previous

@@ -6,6 +6,7 @@ import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.library.ChapterBranchRefresh
 import eu.kanade.tachiyomi.data.library.LibraryFetchBudget
 import eu.kanade.tachiyomi.data.library.LibraryFetchDeadline
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings
@@ -13,6 +14,8 @@ import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings.Phase
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.data.library.measurePhase
 import eu.kanade.tachiyomi.network.MangaUpdateAccess
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
@@ -208,15 +211,34 @@ class UpdateMangaFromRemote(
                         // KMK --> The timer belongs only to the network phase, never to database writes.
                         if (budget == null) return@measurePhase plannedFetch()
                         val sample = phaseTimings?.fetchTimings?.Sample(budget.totalMillis)
+                        val branch = if (!fetchDetails && fetchChapters && source.javaClass.name == MangaUpdateAccess.REMANGA &&
+                            source.javaClass.superclass?.name == MangaUpdateAccess.KEI_SOURCE
+                        ) {
+                            ChapterBranchRefresh()
+                        } else {
+                            null
+                        }
                         var deadline = false
                         var successful = false
                         try {
                             budget.run(
                                 onCancelling = sample?.let { it::cancelling },
                                 onEvent = sample?.let { it::httpEvent },
-                                onNotFound = phaseTimings?.let { it::recordNotFound },
-                            ) { plannedFetch() }
-                                .also { successful = true }
+                                onNotFound = { stage ->
+                                    phaseTimings?.recordNotFound(stage)
+                                    branch?.observe(stage)
+                                },
+                            ) {
+                                if (branch == null) {
+                                    plannedFetch()
+                                } else {
+                                    branch.fetch(::plannedFetch) {
+                                        SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.BACKGROUND) {
+                                            fetchRemoteUnlocked(source, manga, chapters, true, true, throttleFunc)
+                                        }
+                                    }
+                                }
+                            }.also { successful = true }
                         } catch (e: LibraryFetchDeadline) {
                             deadline = true
                             throw e

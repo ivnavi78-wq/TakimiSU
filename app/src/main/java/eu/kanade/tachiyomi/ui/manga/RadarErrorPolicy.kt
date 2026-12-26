@@ -42,7 +42,7 @@ internal object RadarErrorPolicy {
                 "unable to resolve host" in msg || "failed to connect" in msg ||
                 "connection reset" in msg || "connection refused" in msg ||
                 "connection closed" in msg || "предохранителем" in msg -> Kind.TEMPORARY_NETWORK
-            "нет глав" in msg || "no chapters" in msg -> Kind.EMPTY_CHAPTERS
+            "нет глав" in msg || "no chapters" in msg || "не найден список глав ветки перевода" in msg -> Kind.EMPTY_CHAPTERS
             "источник не найден" in msg || "source not found" in msg ||
                 "source not installed" in msg -> Kind.MISSING_SOURCE
             // KMK -->
