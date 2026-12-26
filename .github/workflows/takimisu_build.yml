@@ -1,6 +1,7 @@
 name: TakimiSU Build
 # Check installed permissions on all five signed APKs, including merged library manifests.
 # Exercise paginated sources, suggested same-site links and signed update navigation.
+# Recheck the metadata fallback and the per-title update queue with the full test matrix.
 
 on:
   push:
