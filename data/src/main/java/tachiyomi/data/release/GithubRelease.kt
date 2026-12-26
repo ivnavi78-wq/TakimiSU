@@ -32,4 +32,14 @@ data class GitHubAsset(
     val name: String,
     @SerialName("browser_download_url")
     val downloadLink: String,
+    // KMK -->
+    val digest: String? = null,
+    // KMK <--
 )
+
+// KMK -->
+internal fun GithubRelease.digestFor(link: String): String? {
+    val asset = assets.singleOrNull { it.downloadLink == link } ?: return null
+    return asset.digest?.takeIf { link.substringAfterLast('/') == asset.name }
+}
+// KMK <--

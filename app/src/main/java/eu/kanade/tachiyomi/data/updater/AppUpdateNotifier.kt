@@ -45,6 +45,9 @@ internal class AppUpdateNotifier(private val context: Context) {
             context,
             release.downloadLink,
             release.version,
+            // KMK -->
+            release.assetDigest,
+            // KMK <--
         )
 
         val releaseIntent = Intent(Intent.ACTION_VIEW, release.releaseLink.toUri()).run {
@@ -59,7 +62,9 @@ internal class AppUpdateNotifier(private val context: Context) {
 
         with(notificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.update_check_notification_update_available))
-            setContentText(release.version)
+            // KMK -->
+            setContentText("${release.version} · ${release.downloadLink.substringAfterLast('/')}")
+            // KMK <--
 
             setContentIntent(updateIntent)
 
@@ -152,34 +157,28 @@ internal class AppUpdateNotifier(private val context: Context) {
     }
     // KMK <--
 
-    /**
-     * Call when apk download throws a error
-     *
-     * @param url web location of apk to download.
-     */
-    fun onDownloadError(
-        url: String,
-        // KMK -->
-        error: String? = null,
-        // KMK <--
-    ) {
+    // KMK -->
+    fun onDownloadError(retry: PublishedUpdate?, error: String? = null) {
         with(notificationBuilder) {
-            setContentText(
-                context.stringResource(MR.strings.update_check_notification_download_error) +
-                    // KMK -->
-                    (": $error".takeIf { error != null } ?: ""),
-                // KMK <--
-            )
-
+            val message = context.stringResource(MR.strings.update_check_notification_download_error)
+            setContentText(if (error.isNullOrBlank()) message else "$message · $error")
+            setStyle(NotificationCompat.BigTextStyle().bigText(error ?: message))
             setOnlyAlertOnce(false)
+            setOngoing(false)
             setProgress(0, 0, false)
-
             clearActions()
-            addAction(
-                R.drawable.ic_refresh_24dp,
-                context.stringResource(MR.strings.action_retry),
-                NotificationReceiver.downloadAppUpdatePendingBroadcast(context, url),
-            )
+            if (retry != null) {
+                addAction(
+                    R.drawable.ic_refresh_24dp,
+                    context.stringResource(MR.strings.action_retry),
+                    NotificationReceiver.downloadAppUpdatePendingBroadcast(
+                        context,
+                        retry.url,
+                        retry.tag,
+                        retry.digest,
+                    ),
+                )
+            }
             addAction(
                 R.drawable.ic_close_24dp,
                 context.stringResource(MR.strings.action_cancel),
@@ -189,7 +188,6 @@ internal class AppUpdateNotifier(private val context: Context) {
         notificationBuilder.show(Notifications.ID_APP_UPDATE_ERROR)
     }
 
-    // KMK -->
     fun onInstallFinished() {
         cancelInstallNotification()
         with(notificationBuilder) {

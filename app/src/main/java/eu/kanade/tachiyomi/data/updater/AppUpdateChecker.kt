@@ -64,6 +64,7 @@ class AppUpdateChecker(
                         context = context,
                         url = result.release.downloadLink,
                         title = result.release.version,
+                        assetDigest = result.release.assetDigest,
                         scheduled = true,
                     )
                 }

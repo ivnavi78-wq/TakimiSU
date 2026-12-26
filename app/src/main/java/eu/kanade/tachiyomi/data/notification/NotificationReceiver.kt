@@ -191,7 +191,14 @@ class NotificationReceiver : BroadcastReceiver() {
 
     private fun startDownloadAppUpdate(context: Context, intent: Intent) {
         val url = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_URL) ?: return
-        AppUpdateDownloadJob.start(context, url)
+        // KMK -->
+        AppUpdateDownloadJob.start(
+            context = context,
+            url = url,
+            title = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_TITLE),
+            assetDigest = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_ASSET_DIGEST),
+        )
+        // KMK <--
     }
 
     private fun cancelDownloadAppUpdate(context: Context) {
@@ -569,12 +576,20 @@ class NotificationReceiver : BroadcastReceiver() {
         internal fun downloadAppUpdatePendingBroadcast(
             context: Context,
             url: String,
-            title: String? = null,
+            // KMK -->
+            title: String,
+            assetDigest: String?,
+            // KMK <--
         ): PendingIntent {
             return Intent(context, NotificationReceiver::class.java).run {
                 action = ACTION_START_APP_UPDATE
                 putExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_URL, url)
-                title?.let { putExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_TITLE, it) }
+                // KMK -->
+                // PendingIntent identity excludes extras. A retry must stay on its own release and bytes.
+                identifier = "$title#$url#$assetDigest"
+                putExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_TITLE, title)
+                putExtra(AppUpdateDownloadJob.EXTRA_ASSET_DIGEST, assetDigest)
+                // KMK <--
                 PendingIntent.getBroadcast(
                     context,
                     0,

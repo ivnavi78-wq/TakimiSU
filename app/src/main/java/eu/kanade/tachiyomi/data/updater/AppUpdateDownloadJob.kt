@@ -19,6 +19,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkerParameters
+import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -38,7 +39,7 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.release.service.AppUpdatePolicy
-import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -62,20 +63,28 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 return Result.failure()
             }
         }
-        // KMK <--
 
-        val url = inputData.getString(EXTRA_DOWNLOAD_URL)
-        val title = inputData.getString(EXTRA_DOWNLOAD_TITLE) ?: context.stringResource(MR.strings.app_name)
-
-        if (url.isNullOrEmpty()) {
+        val update = PublishedUpdate.parse(
+            repository = GITHUB_REPO,
+            tag = inputData.getString(EXTRA_DOWNLOAD_TITLE),
+            url = inputData.getString(EXTRA_DOWNLOAD_URL),
+            digest = inputData.getString(EXTRA_ASSET_DIGEST),
+            devChannel = BuildConfig.BUILD_TYPE == "devRelease",
+        )
+        if (update == null) {
+            // Queued work from older builds has no pinned digest. A new release check is required.
+            notifier.onDownloadError(null, context.stringResource(KMR.strings.takimi_apk_verification_failed))
             return Result.failure()
         }
+        // KMK <--
 
         if (!workerMutex.tryLock()) return Result.retry()
         try {
             setForegroundSafely()
             notifier.cancelInstallNotification()
-            return withIOContext { downloadApk(title, url, scheduled) }
+            // KMK -->
+            return withIOContext { downloadApk(update, scheduled) }
+            // KMK <--
         } finally {
             workerMutex.unlock()
         }
@@ -89,12 +98,10 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         )
     }
 
-    /**
-     * Called to start downloading apk of new update
-     *
-     * @param url url location of file
-     */
-    private suspend fun downloadApk(title: String, url: String, scheduled: Boolean): Result = coroutineScope {
+    // KMK -->
+    private suspend fun downloadApk(update: PublishedUpdate, scheduled: Boolean): Result = coroutineScope {
+        val title = update.title
+        // KMK <--
         // Show notification download starting.
         with(notifier) {
             onDownloadStarted(title)
@@ -137,21 +144,32 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         }
 
         // KMK -->
-        var requestingInstall = false
+        var downloaded = false
+        var handingOff = false
         try {
             deliverAppUpdate(
                 cacheDir = context.cacheDir,
                 scheduled = scheduled,
-                download = { network.downloadFileWithResumeCancellable(url, it, progressListener) },
+                download = {
+                    network.downloadFileWithResumeCancellable(update.url, it, progressListener)
+                    downloaded = true
+                },
                 verify = { file ->
-                    validateUpdateApk(file)
+                    validateUpdateApk(file, update)
+                    if (scheduled) {
+                        update.verify(file)
+                        Injekt.get<BasePreferences>().lastVerifiedUpdate().set(update.receipt)
+                    }
                     if (isStopped) throw CancellationException("Update worker stopped")
                     notifier.cancel()
                 },
-                notifyReady = { file -> notifier.promptInstall(file.getUriCompat(context), title) },
+                notifyReady = { file ->
+                    handingOff = true
+                    notifier.promptInstall(file.getUriCompat(context), title)
+                },
                 requestConfirmation = { file ->
-                    requestingInstall = true
-                    startInstalling(file, title)
+                    handingOff = true
+                    startInstalling(file, update)
                 },
             )
             Result.success()
@@ -165,11 +183,15 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                 if (e is CancellationException) throw e
                 if (isStopped) throw CancellationException("Update worker stopped")
                 Result.failure()
-            } else if (requestingInstall) {
+            } else if (e is UpdateDigestMismatch || (downloaded && !handingOff)) {
+                notifier.onDownloadError(null, context.stringResource(KMR.strings.takimi_apk_verification_failed))
+                Result.failure()
+            } else if (handingOff) {
                 notifier.onInstallError(title)
                 Result.failure()
             } else {
-                notifier.onDownloadError(url, e.message)
+                // Network exceptions may include an expiring signed redirect URL.
+                notifier.onDownloadError(update)
                 Result.failure()
             }
         }
@@ -177,7 +199,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
     }
 
     // KMK -->
-    private fun validateUpdateApk(file: File) {
+    private fun validateUpdateApk(file: File, update: PublishedUpdate) {
         val pm = context.packageManager
         val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
         val candidate = pm.getPackageArchiveInfo(file.absolutePath, flags)
@@ -185,6 +207,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         val installed = pm.getPackageInfo(context.packageName, flags)
         check(candidate.packageName == context.packageName) { "Update package does not match installed application" }
         check(candidate.longVersionCode > installed.longVersionCode) { "Update version code is not newer" }
+        check(update.matchesVersion(candidate.longVersionCode)) { "APK version does not match selected release" }
 
         fun signerSet(info: PackageInfo): Set<android.content.pm.Signature> =
             info.signingInfo?.apkContentsSigners?.toSet().orEmpty()
@@ -195,7 +218,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         }
     }
 
-    private suspend fun startInstalling(file: File, title: String) {
+    private suspend fun startInstalling(file: File, update: PublishedUpdate) {
         val packageInstaller = context.packageManager.packageInstaller
         var createdSessionId: Int? = null
         var committed = false
@@ -207,18 +230,18 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             val sessionId = packageInstaller.createSession(installParams)
             createdSessionId = sessionId
             packageInstaller.openSession(sessionId).use { session ->
-                file.inputStream().use { data ->
-                    session.openWrite("package", 0, file.length()).use { packageInSession ->
-                        data.copyTo(packageInSession)
-                        session.fsync(packageInSession)
-                    }
+                session.openWrite("package", 0, file.length()).use { packageInSession ->
+                    // Hash exactly the bytes written into this session before allowing commit.
+                    update.verify(file, packageInSession)
+                    session.fsync(packageInSession)
                 }
+                Injekt.get<BasePreferences>().lastVerifiedUpdate().set(update.receipt)
 
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (isStopped) throw CancellationException("Update worker stopped")
                 val newIntent = Intent(context, AppUpdateBroadcast::class.java)
                     .setAction(PACKAGE_INSTALLED_ACTION)
-                    .putExtra(EXTRA_DOWNLOAD_TITLE, title)
+                    .putExtra(EXTRA_DOWNLOAD_TITLE, update.title)
 
                 val pendingIntent = PendingIntent.getBroadcast(
                     context,
@@ -248,6 +271,7 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         const val PACKAGE_INSTALLED_ACTION =
             "${BuildConfig.APPLICATION_ID}.SESSION_SELF_API_PACKAGE_INSTALLED"
         private const val SCHEDULED_RUN = "scheduled_run"
+        const val EXTRA_ASSET_DIGEST = "ASSET_DIGEST"
         // KMK <--
 
         const val EXTRA_DOWNLOAD_URL = "DOWNLOAD_URL"
@@ -256,13 +280,16 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
         fun start(
             context: Context,
             url: String,
-            title: String? = null,
             // KMK -->
+            title: String?,
+            assetDigest: String?,
             scheduled: Boolean = false,
             // KMK <--
         ) {
             // KMK -->
-            val data = Data.Builder().putBoolean(SCHEDULED_RUN, scheduled)
+            val data = Data.Builder()
+                .putBoolean(SCHEDULED_RUN, scheduled)
+                .putString(EXTRA_ASSET_DIGEST, assetDigest)
             // KMK <--
             data.putString(EXTRA_DOWNLOAD_URL, url)
             data.putString(EXTRA_DOWNLOAD_TITLE, title)

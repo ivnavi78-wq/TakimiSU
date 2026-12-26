@@ -563,6 +563,9 @@ class MainActivity : BaseActivity() {
                             changelogInfo = result.release.info,
                             releaseLink = result.release.releaseLink,
                             downloadLink = result.release.downloadLink,
+                            // KMK -->
+                            assetDigest = result.release.assetDigest,
+                            // KMK <--
                         )
                         navigator.push(updateScreen)
                     }

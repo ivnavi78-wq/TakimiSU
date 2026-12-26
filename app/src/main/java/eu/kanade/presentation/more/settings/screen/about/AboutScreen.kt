@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.LogoHeader
@@ -34,6 +35,7 @@ import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
+import eu.kanade.tachiyomi.data.updater.RELEASE_TAG
 import eu.kanade.tachiyomi.ui.more.ComingUpdatesScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.WhatsNewScreen
@@ -60,6 +62,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.icons.CustomIcons
 import tachiyomi.presentation.core.icons.Discord
 import tachiyomi.presentation.core.icons.Github
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.Instant
@@ -80,6 +83,7 @@ class AboutScreen : Screen() {
         // KMK -->
         var isCheckingWhatsNew by remember { mutableStateOf(false) }
         var isCheckingWhatsComing by remember { mutableStateOf(false) }
+        val lastVerifiedUpdate by remember { Injekt.get<BasePreferences>().lastVerifiedUpdate() }.collectAsState()
         // KMK <--
 
         Scaffold(
@@ -135,6 +139,9 @@ class AboutScreen : Screen() {
                                                     changelogInfo = result.release.info,
                                                     releaseLink = result.release.releaseLink,
                                                     downloadLink = result.release.downloadLink,
+                                                    // KMK -->
+                                                    assetDigest = result.release.assetDigest,
+                                                    // KMK <--
                                                 )
                                                 navigator.push(updateScreen)
                                             },
@@ -150,6 +157,17 @@ class AboutScreen : Screen() {
                 }
 
                 // KMK -->
+                if (lastVerifiedUpdate.isNotBlank()) {
+                    item {
+                        val receipt = lastVerifiedUpdate
+                        AboutPreferenceCard(
+                            title = stringResource(KMR.strings.takimi_verified_apk),
+                            subtitle = receipt,
+                            onPreferenceClick = { context.copyToClipboard("SHA-256", receipt.substringAfterLast(' ')) },
+                        )
+                    }
+                }
+
                 item {
                     AboutPreferenceCard(
                         title = stringResource(MR.strings.whats_new),
@@ -212,6 +230,9 @@ class AboutScreen : Screen() {
                                                     changelogInfo = result.release.info,
                                                     releaseLink = result.release.releaseLink,
                                                     downloadLink = result.release.downloadLink,
+                                                    // KMK -->
+                                                    assetDigest = result.release.assetDigest,
+                                                    // KMK <--
                                                 )
                                                 navigator.push(updateScreen)
                                             },
@@ -364,6 +385,12 @@ class AboutScreen : Screen() {
 
         fun getVersionName(withBuildDate: Boolean): String {
             return when {
+                // KMK -->
+                BuildConfig.BUILD_TYPE == "devRelease" -> {
+                    if (withBuildDate) "$RELEASE_TAG (${getFormattedBuildTime()})" else RELEASE_TAG
+                }
+                // KMK <--
+
                 isDebugBuildType -> {
                     "Debug ${BuildConfig.COMMIT_SHA}".let {
                         if (withBuildDate) {

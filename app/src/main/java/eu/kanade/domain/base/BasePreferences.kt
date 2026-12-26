@@ -35,5 +35,9 @@ class BasePreferences(
 
     fun alwaysDecodeLongStripWithSSIV() = preferenceStore.getBoolean("pref_always_decode_long_strip_with_ssiv", false)
 
+    // KMK -->
+    fun lastVerifiedUpdate() = preferenceStore.getString(Preference.appStateKey("last_verified_update_apk"))
+    // KMK <--
+
     fun installationId() = preferenceStore.getString(Preference.appStateKey("installation_id"), "")
 }

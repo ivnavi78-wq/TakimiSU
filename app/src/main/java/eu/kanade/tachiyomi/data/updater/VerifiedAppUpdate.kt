@@ -13,7 +13,7 @@ internal suspend fun deliverAppUpdate(
     cacheDir: File,
     scheduled: Boolean,
     download: suspend (File) -> Unit,
-    verify: (File) -> Unit,
+    verify: suspend (File) -> Unit,
     notifyReady: (File) -> Unit,
     requestConfirmation: suspend (File) -> Unit,
 ) {

@@ -33,6 +33,9 @@ class ReleaseServiceImpl(
             },
             releaseLink = release.releaseLink,
             downloadLink = downloadLink,
+            // KMK -->
+            assetDigest = release.digestFor(downloadLink),
+            // KMK <--
         )
     }
 
@@ -67,6 +70,7 @@ class ReleaseServiceImpl(
                         // KMK -->
                         preRelease = release.preRelease,
                         draft = release.draft,
+                        assetDigest = release.digestFor(downloadLink),
                         // KMK <--
                     )
                 }

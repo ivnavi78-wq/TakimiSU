@@ -11,6 +11,7 @@ data class Release(
     // KMK -->
     val preRelease: Boolean = false,
     val draft: Boolean = false,
+    val assetDigest: String? = null,
     // KMK <--
 )
 
