@@ -5,9 +5,10 @@ import re
 import shlex
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from r7a_device_check import EVIDENCE, PACKAGE, adb, captured, foreground, install, main as compare, shell, start
+from r7a_device_check import ACTIVITY, EVIDENCE, PACKAGE, adb, captured, foreground, install, main as compare, shell, start
 
 
 def uid_counters(dump, uid):
@@ -82,7 +83,9 @@ INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,chapter_
 SELECT _id*1000+n,_id,url||'/'||n,'Chapter '||n,n%3=1,n%11=2,n%25,n,last-n,1700000000000,1700000000000
 FROM lengths CROSS JOIN pages WHERE n<=last;
 INSERT INTO history(chapter_id,last_read,time_read)
-SELECT _id,1700000000000,37000 FROM chapters WHERE manga_id BETWEEN 900001 AND 901805 AND chapter_number=1;
+-- Pin the first two history rows away from the first library grid entries.
+SELECT _id,1700000000000+CASE manga_id WHEN 901805 THEN 120000 WHEN 900873 THEN 60000 ELSE 0 END,37000
+FROM chapters WHERE manga_id BETWEEN 900001 AND 901805 AND chapter_number=1;
 COMMIT;
 """
 VERIFY = """
@@ -101,7 +104,8 @@ WHERE m._id BETWEEN 900001 AND 901805 AND m.favorite=1 AND m.source=798887
   AND c._id=m._id*1000+c.chapter_number AND c.url=m.url||'/'||CAST(c.chapter_number AS INTEGER)
   AND c.read=(c.chapter_number%3=1) AND c.bookmark=(c.chapter_number%11=2)
   AND c.last_page_read=c.chapter_number%25
-  AND ((c.chapter_number=1 AND h.last_read=1700000000000 AND h.time_read=37000)
+  AND ((c.chapter_number=1 AND h.time_read=37000 AND
+        h.last_read=1700000000000+CASE m._id WHEN 901805 THEN 120000 WHEN 900873 THEN 60000 ELSE 0 END)
     OR (c.chapter_number!=1 AND h._id IS NULL));
 """
 
@@ -182,6 +186,82 @@ def launch(expected):
         raise RuntimeError("Crash in signed installation scenario")
 
 
+def visible_fixture_ids(xml):
+    """Only synthetic labels in this app count. Never include the raw hierarchy in evidence."""
+    tree = ET.fromstring(xml)
+    labels = set()
+    for node in tree.iter("node"):
+        if node.get("package") != PACKAGE or node.get("visible-to-user") == "false":
+            continue
+        for field in ("text", "content-desc"):
+            for match in re.finditer(r"\bCI\s+([1-9]\d{0,3})\b", node.get(field, "")):
+                value = int(match[1])
+                if value <= 1805:
+                    labels.add(value)
+    return labels
+
+
+def wait_for_screen(expected=None):
+    # Compose transition timing varies by device. Inspect labels, never navigate by fixed coordinates.
+    location = "/data/local/tmp/takimisu-signed-fixture.xml"
+    deadline = time.monotonic() + 20
+    observed = set()
+    while time.monotonic() < deadline:
+        try:
+            # Only the XML goes over this pipe, into memory. Delete the temporary emulator file on exit.
+            xml = shell(f"rm -f {location}; uiautomator dump {location} >/dev/null 2>&1 && cat {location}; rm -f {location}")
+            current = visible_fixture_ids(xml)
+        except (ET.ParseError, subprocess.SubprocessError):
+            time.sleep(0.5)
+            continue
+        if expected is not None and current == {expected}:
+            return "verified"
+        if expected is None and {1805, 873}.issubset(current):
+            return "verified"
+        observed.update(current)
+        time.sleep(0.5)
+    return "unexpected-fixture" if observed else "not-observed"
+
+
+def exercise_library(result, stage, expected_version):
+    """Run only on the emulator fixture. Do not accept an activity launch as proof of navigation."""
+    report = result.setdefault("signedOperations", {})[stage] = {}
+    if not result["library"]["available"]:
+        report["status"] = "fixture-unavailable"
+        return
+    # The explicit shortcut opens the library item without changing app settings or permissions.
+    for index, number in enumerate((1805, 873), 1):
+        # A cold activity may report resumed before registering its intent listener.
+        # Repeat only navigation, never installation or database mutation.
+        for _ in range(2):
+            status = shell("am", "start", "-W", "-n", ACTIVITY, "-a", "eu.kanade.tachiyomi.SHOW_MANGA",
+                           "--el", "manga", str(900000 + number))
+            if "Status: ok" not in status or "Error:" in status:
+                raise RuntimeError("Failed to open the signed fixture at " + stage)
+            foreground()
+            report[f"card{index}"] = wait_for_screen(number)
+            if report[f"card{index}"] == "verified":
+                break
+        if report[f"card{index}"] != "verified":
+            break
+    if report.get("card2") == "verified":
+        shell("input", "keyevent", "KEYCODE_BACK")
+        foreground()
+        start("eu.kanade.tachiyomi.SHOW_RECENTLY_READ")
+        foreground()
+        report["history"] = wait_for_screen()
+    complete = all(report.get(key) == "verified" for key in ("card1", "card2", "history"))
+    report["status"] = "verified" if complete else "incomplete"
+    (EVIDENCE / "signed-navigation.json").write_text(json.dumps(result["signedOperations"], indent=2))
+    if installed()[0] != expected_version:
+        raise RuntimeError("Unexpected installed version during signed navigation")
+    crash = adb("logcat", "-d", "-b", "crash")
+    if re.search(r"Process: " + re.escape(PACKAGE) + r"\b|>>> " + re.escape(PACKAGE) + r" <<<", crash):
+        raise RuntimeError("Crash while navigating the signed fixture at " + stage)
+    if report["status"] != "verified":
+        print("::warning::Signed fixture navigation incomplete at " + stage, flush=True)
+
+
 def fresh():
     # Never uninstall an app that predated this disposable CI run.
     if shell("pm", "list", "packages", "-u", PACKAGE).strip():
@@ -218,6 +298,11 @@ def main():
     time.sleep(3)
     result["clean"] = True
     result["cleanPrivacy"] = privacy_snapshot()
+    verify_library(result, "clean-seed", seed=True)
+    launch(candidate)
+    exercise_library(result, "clean", candidate)
+    verify_library(result, "clean")
+    result["cleanLibrary"] = result.pop("library")
     path.write_text(json.dumps(result, indent=2))
 
     # Repeat with a permission marker and request an Android rollback snapshot.
@@ -232,6 +317,7 @@ def main():
     time.sleep(3)
     verify_library(result, "seed", seed=True)
     launch(base)
+    exercise_library(result, "baseline", base)
     verify_library(result, "baseline")
     apk = Path(os.environ["RUNNER_TEMP"]) / f"{candidate}.apk"
     try:
@@ -246,6 +332,7 @@ def main():
     launch(candidate)
     if installed() != (candidate, first, True):
         raise RuntimeError("Upgrade lost the installation or permission marker")
+    exercise_library(result, "upgraded", candidate)
     verify_library(result, "upgraded", mark=requested)
     result["permissionRetained"] = True
     result["rollbackRequested"] = requested
@@ -263,6 +350,7 @@ def main():
             launch(base)
             if installed() != (base, first, True):
                 raise RuntimeError("Rollback lost the installation or permission marker")
+            exercise_library(result, "rollback", base)
             verify_library(result, "rollback")
             result["rollback"] = "verified-install-and-permission"
             install(candidate)
@@ -272,9 +360,20 @@ def main():
     if installed() != (candidate, first, True):
         raise RuntimeError("Final package check failed")
     if result["rollback"] == "verified-install-and-permission":
+        exercise_library(result, "reinstalled", candidate)
         verify_library(result, "reinstalled")
     path.write_text(json.dumps(result, indent=2))
     print(json.dumps(result))
+    # Compare like-for-like. If all AVD hierarchies are unavailable, evidence remains explicitly incomplete.
+    reports = result.get("signedOperations", {})
+    reference = reports.get("baseline", {})
+    for stage, report in reports.items():
+        if report.get("status") == "fixture-unavailable":
+            continue
+        for key in ("card1", "card2", "history"):
+            if report.get(key) == "unexpected-fixture" or (
+                    reference.get(key) == "verified" and report.get(key) != "verified"):
+                raise RuntimeError("Signed navigation mismatch at " + stage + " / " + key)
 
 
 if __name__ == "__main__":

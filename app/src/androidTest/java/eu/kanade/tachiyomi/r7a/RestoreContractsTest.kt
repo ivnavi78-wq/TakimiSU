@@ -528,13 +528,17 @@ class RestoreContractsTest {
         if (existing) {
             val original = BackupManga(source, row.url, "original", customTitle = "local", customModifiedAt = 100)
             db.await(true) {
+                val beforeReceipt = editReceiptQueries.readReceipt().executeAsOne()
                 restorer.restore(original, emptyList())
+                seedPendingEdits(beforeReceipt, editReceiptQueries.readReceipt().executeAsOne(), committed = true)
                 snapshotJournal(live, "committed")
             }
         }
         val failure = runCatching {
             db.await(true) {
+                val beforeReceipt = editReceiptQueries.readReceipt().executeAsOne()
                 restorer.restore(row, emptyList())
+                if (existing) seedPendingEdits(beforeReceipt, editReceiptQueries.readReceipt().executeAsOne(), committed = false)
                 snapshotJournal(live, "rolled-back-$existing")
                 val owner = title(row.url)
                 check(owner.ogTitle == row.title && chapters(owner).single().bookmark)
@@ -550,6 +554,54 @@ class RestoreContractsTest {
         check(scalar("SELECT count(*) FROM chapters WHERE url='${row.chapters.single().url}'") == 0L)
     }
 
+    // Leave real journal files pending across the workflow's process stop. These isolated repositories
+    // share the live transaction's receipt and intentionally never receive a completion callback.
+    private fun seedPendingEdits(before: String, after: String, committed: Boolean) {
+        check(before != after)
+        for (superseded in listOf(false, true)) {
+            val root = File(editsRoot, "pending-$committed-$superseded").apply { check(mkdirs()) }
+            val repo = edits(root)
+            val local = CustomMangaInfo(11, "before", modifiedAtMillis = 100)
+            val selected = local.copy(title = "imported", modifiedAtMillis = 200)
+            check(repo.restoreRevision(null, local))
+            check(repo.beginRestore(local, selected, before, after))
+            check(repo.get(11) == local && runCatching { repo.getRevisionStrict(11) }.isFailure)
+
+            // Editing a different title must not publish the speculative title to open screens.
+            repo.set(CustomMangaInfo(12, "independent"))
+            check(repo.get(11) == local && repo.getStrict(12)?.title == "independent")
+            if (superseded) {
+                repo.set(CustomMangaInfo(11, null))
+                check(repo.get(11) == null)
+            }
+            check(File(root, "edits.json.restore").isFile)
+        }
+    }
+
+    private suspend fun verifyPendingEdits(database: Database) {
+        for (committed in listOf(false, true)) {
+            for (superseded in listOf(false, true)) {
+                val root = File(editsRoot, "pending-$committed-$superseded")
+                val journal = File(root, "edits.json.restore")
+                check(journal.isFile)
+                val isolated = object : ContextWrapper(context) {
+                    override fun getExternalFilesDir(type: String?): File = root
+                }
+                val repo = CustomMangaRepositoryImpl(isolated) { database.editReceiptQueries.readReceipt().executeAsOne() }
+                repo.awaitReady()
+                val recovered = checkNotNull(repo.getRevisionStrict(11))
+                when {
+                    superseded -> check(!recovered.hasEdits && recovered.modifiedAtMillis > 200)
+                    committed -> check(recovered == CustomMangaInfo(11, "imported", modifiedAtMillis = 200))
+                    else -> check(recovered == CustomMangaInfo(11, "before", modifiedAtMillis = 100))
+                }
+                check(!journal.exists() && repo.getStrict(12)?.title == "independent")
+                val reopened = edits(root)
+                check(reopened.getRevisionStrict(11) == recovered && reopened.getStrict(12) == repo.getStrict(12))
+            }
+        }
+    }
+
     private fun snapshotJournal(live: File, name: String) {
         val snapshot = File(editsRoot, name).apply { check(mkdirs()) }
         for (part in listOf("edits.json", "edits.json.restore")) {
@@ -560,6 +612,7 @@ class RestoreContractsTest {
     // These snapshots all refer to the same final SQL receipt. Recover before the next import.
     private suspend fun verifyJournalRecovery() {
         val database = Injekt.get<Database>()
+        verifyPendingEdits(database)
         for (name in listOf("committed", "rolled-back-true", "rolled-back-false")) {
             val root = File(editsRoot, name)
             val journal = File(root, "edits.json.restore")
