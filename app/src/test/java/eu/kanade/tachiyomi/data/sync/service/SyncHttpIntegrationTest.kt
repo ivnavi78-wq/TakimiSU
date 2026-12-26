@@ -430,6 +430,11 @@ class SyncHttpIntegrationTest {
             listOf(
                 BackupPreference("APIKEY", StringPreferenceValue("synthetic-secret")),
                 BackupPreference("APIURL", StringPreferenceValue("synthetic-host")),
+                BackupPreference("TokenStore", StringPreferenceValue("""{"access_token":"synthetic-token"}""")),
+                BackupPreference("user_id", StringPreferenceValue("42")),
+                BackupPreference("expires_in", StringPreferenceValue("3600")),
+                BackupPreference("email", StringPreferenceValue("fixture@example.invalid")),
+                BackupPreference("password", StringPreferenceValue("synthetic-password")),
                 BackupPreference("preferred_language", StringPreferenceValue("ru")),
             ),
         )

@@ -131,6 +131,35 @@ class BackupPreferencePolicyTest {
     }
 
     @Test
+    fun extensionAccountBundlesAndServerLocationsRequirePrivateExport() {
+        // ReManga, LibGroup, Komga and LANraragi preference names.
+        for (key in listOf(
+            "email", "password", "TokenStore", "user_id", "expires_in", "bearer_token",
+            "Address", "API key", "Username", "Password", "hostname", "apiKey", "site.token_store.2",
+        )) {
+            assertFalse(BackupPreferencePolicy.allowSource(key, false), key)
+            assertTrue(BackupPreferencePolicy.allowSource(key, true), key)
+        }
+        for (key in listOf("DOMAIN_PREF_EX", "ScanlatorUsername", "Source display name", "Default libraries", "customLabel")) {
+            assertTrue(BackupPreferencePolicy.allowSource(key, false), key)
+        }
+    }
+
+    @Test
+    fun legacyPrivatePrefixesCannotReenableDeviceOnlySecrets() {
+        for (key in listOf("google_drive_refresh_token", "connection_google_drive_access_token", "track_pkce_code_verifier_1")) {
+            val marked = Preference.privateKey(key)
+            assertFalse(BackupPreferencePolicy.allowApp(marked, true), key)
+            assertFalse(BackupPreferencePolicy.allowApp(marked, true, forSync = true), key)
+        }
+        for (key in listOf("connection_webdav_password", "sync_client_api_key", "discord_accounts")) {
+            val marked = Preference.privateKey(key)
+            assertTrue(BackupPreferencePolicy.allowApp(marked, true), key)
+            assertFalse(BackupPreferencePolicy.allowApp(marked, true, forSync = true), key)
+        }
+    }
+
+    @Test
     fun retiredConsentAndUnprefixedOauthNeverTravel() {
         for (key in listOf("analytics", "crashlytics", "connection_google_drive_access_token", "connection_google_drive_refresh_token")) {
             for (includePrivate in listOf(false, true)) {

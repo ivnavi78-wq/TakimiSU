@@ -2,7 +2,9 @@ package mihon.data.extension.service
 
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.awaitSuccess
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.Json
@@ -17,9 +19,14 @@ import mihon.domain.extension.model.ChangedExtensionStore
 import mihon.domain.extension.model.ExtensionStore
 import mihon.domain.extension.model.ExtensionStoreChangedException
 import mihon.domain.extension.model.NO_SIGNING_KEY
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Response
 import okio.BufferedSource
 import okio.buffer
 import okio.gzip
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
 class ExtensionStoreService(
@@ -48,9 +55,41 @@ class ExtensionStoreService(
         }
     }
 
+    // Inspect redirects before OkHttp can connect to an opted-out destination. Fragments never reach the server.
+    private suspend fun fetchPage(url: String, disabledRepos: Set<String>): Response {
+        val client = network.client
+        if (disabledRepos.isEmpty()) return client.newCall(GET(url)).awaitSuccess()
+
+        fun HttpUrl.endpoint() = newBuilder().fragment(null).username("").password("").build()
+
+        val blocked = disabledRepos.mapNotNullTo(mutableSetOf()) { it.toHttpUrlOrNull()?.endpoint() }
+        val transport = client.newBuilder().followRedirects(false).build()
+        // Redirects share the original call timeout even though each hop now uses a separate Call.
+        val deadline = client.callTimeoutMillis.takeIf { it > 0 }?.let {
+            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(it.toLong())
+        }
+        val seen = mutableSetOf<HttpUrl>()
+        var target = url.toHttpUrl()
+        while (true) {
+            val endpoint = target.endpoint()
+            check(endpoint !in blocked) { "Extension store disabled" }
+            check(seen.size <= 20 && seen.add(endpoint)) { "Invalid extension store redirect chain" }
+            val call = transport.newCall(GET(target))
+            if (deadline != null) call.timeout().deadlineNanoTime(deadline)
+            val response = call.await()
+            if (response.isSuccessful) return response
+            target = response.use {
+                if (!it.isRedirect || !client.followRedirects) throw HttpException(it.code)
+                val next = it.header("Location")?.let(it.request.url::resolve) ?: throw HttpException(it.code)
+                if (next.scheme != target.scheme && !client.followSslRedirects) throw HttpException(it.code)
+                next
+            }
+        }
+    }
+
     private suspend fun fetchMetadata(indexUrl: String, disabledRepos: Set<String>): Pair<String, BaseNetworkExtensionStore> {
         var updatedIndexUrl: String = indexUrl
-        val store = network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().use { response ->
+        val store = fetchPage(updatedIndexUrl, disabledRepos).use { response ->
             val source = response.body.source().decompressIfGzipped()
             val networkStore = when (source.peek().readByte()) {
                 // "[..."
@@ -60,7 +99,7 @@ class ExtensionStoreService(
                     }
                     updatedIndexUrl = indexUrl.replace("/index.min.json", "/repo.json")
                     check(updatedIndexUrl !in disabledRepos) { "Extension store disabled" }
-                    network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().use {
+                    fetchPage(updatedIndexUrl, disabledRepos).use {
                         json.decodeFromBufferedSource<NetworkLegacyExtensionRepo>(it.body.source())
                     }
                 }
@@ -91,7 +130,7 @@ class ExtensionStoreService(
             // KMK <--
             val extensions = if (store.extensionListUrl != null) {
                 // KMK -->
-                network.client.newCall(GET(endpoint)).awaitSuccess().use { response ->
+                fetchPage(endpoint, disabledRepos).use { response ->
                     val source = response.body.source().decompressIfGzipped()
                     // KMK <--
                     when (source.peek().readByte()) {
@@ -105,7 +144,7 @@ class ExtensionStoreService(
                 }
             } else if (!store.isLegacy) {
                 // KMK -->
-                network.client.newCall(GET(endpoint)).awaitSuccess().use { response ->
+                fetchPage(endpoint, disabledRepos).use { response ->
                     val source = response.body.source().decompressIfGzipped()
                     // KMK <--
                     when (source.peek().readByte()) {
@@ -131,7 +170,7 @@ class ExtensionStoreService(
             } else {
                 val storeBaseUrl = store.indexUrl.removeSuffix("/repo.json")
                 // KMK -->
-                network.client.newCall(GET(endpoint)).awaitSuccess().use { response ->
+                fetchPage(endpoint, disabledRepos).use { response ->
                     val source = response.body.source()
                     // KMK <--
                     json.decodeFromBufferedSource<List<NetworkLegacyExtension>>(source)

@@ -25,7 +25,7 @@ internal object BackupPreferencePolicy {
     // Each serialized Discord account also contains its token. Require an explicit private manual export.
     private fun isConnectionCredential(key: String): Boolean =
         key == "discord_accounts" || key.startsWith("pref_connections_") ||
-            key.startsWith("connection_token_") || key.startsWith(Preference.privateKey("connection_token_"))
+            key.startsWith("connection_token_")
     // KMK <--
 
     // These keys contain database-local manga/category IDs. The native portable payload
@@ -58,9 +58,10 @@ internal object BackupPreferencePolicy {
     fun allowApp(key: String, includePrivate: Boolean, forSync: Boolean = false): Boolean {
         // KMK -->
         // Retired telemetry toggles and OAuth grants must never be revived by old backups.
-        if (key == "analytics" || key == "crashlytics" || key.startsWith("connection_google_drive_")) return false
-        if (key.startsWith("google_drive_") || key.startsWith("track_pkce_code_verifier_")) return false
-        if (isConnectionCredential(key) || key in legacyPrivateAppKeys) return includePrivate && !forSync
+        val rawKey = key.removePrefix(Preference.privateKey(""))
+        if (rawKey == "analytics" || rawKey == "crashlytics" || rawKey.startsWith("connection_google_drive_")) return false
+        if (rawKey.startsWith("google_drive_") || rawKey.startsWith("track_pkce_code_verifier_")) return false
+        if (isConnectionCredential(rawKey) || rawKey in legacyPrivateAppKeys) return includePrivate && !forSync
         if (key.startsWith("pref_mangasync_") || key.startsWith("track_token_")) return includePrivate
         // KMK <--
         if (Preference.isAppState(key) || key == "sync_etag" || key == "takimisu_portable_tachibk_v2" ||
@@ -81,13 +82,17 @@ internal object BackupPreferencePolicy {
         "apikey", "apiurl", "apitoken", "username", "password", "authorization",
         "token", "accesstoken", "refreshtoken", "clientsecret", "cookie", "cookies", "sessionid",
         "auth", "authtoken", "bearertoken", "login", "email", "passwd", "apikeyheader", "session", "secret",
+        // LibGroup (MangaLib) serializes the whole authorization response under TokenStore.
+        "tokenstore", "userid", "expiresin",
+        // Private server locations in Komga and LANraragi can contain credentials.
+        "address", "hostname",
     )
 
     // Older extensions may prefix secrets with a namespace or suffix them with an account number.
     // Match credential fields at a key boundary, not display options like show_username or token_color.
     private val sourceCredentialSuffix = Regex(
         "(?:^|[^a-z0-9])(?:api[_. -]?(?:key|url|token)|(?:access|refresh|auth|bearer)[_. -]?token|" +
-            "client[_. -]?secret|session[_. -]?id|password|passwd|authorization|token|cookies?)(?:[_. -]?[0-9]+)?$",
+            "client[_. -]?secret|session[_. -]?id|token[_. -]?store|password|passwd|authorization|token|cookies?)(?:[_. -]?[0-9]+)?$",
         RegexOption.IGNORE_CASE,
     )
 

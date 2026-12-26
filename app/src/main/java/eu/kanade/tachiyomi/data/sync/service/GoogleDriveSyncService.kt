@@ -15,7 +15,6 @@ import com.google.api.client.http.ByteArrayContent
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
-import com.google.api.services.drive.DriveScopes
 import com.google.api.services.drive.model.File
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
@@ -84,7 +83,9 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     private val protoBuf: ProtoBuf = Injekt.get()
 
-    private data class RemoteSnapshot(val data: SyncData, val revision: DriveRevision, val etag: String?)
+    // KMK -->
+    private data class RemoteSnapshot(val data: SyncData, val revision: DriveRevision, val etag: String)
+    // KMK <--
 
     override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? {
         requireUnchangedSyncSettings()
@@ -113,15 +114,17 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         try {
             requireUnchangedSyncSettings()
             caller.ensureActive()
-            val request = drive.files().get(revision.id)
-            val backup = request.executeMediaAsInputStream().use { input ->
+            // KMK -->
+            val (backup, etag) = DriveHttpPolicy.readSnapshot(drive, revision.id) { input ->
+                caller.ensureActive()
+                requireUnchangedSyncSettings()
                 GZIPInputStream(input).use { gzip ->
                     val bytes = BoundedBackupPayload.read(gzip.source()) { caller.ensureActive() }
                     protoBuf.decodeFromByteArray(Backup.serializer(), bytes)
                 }
             }
             caller.ensureActive()
-            val etag = request.lastResponseHeaders?.getETag()?.takeIf { DriveRevisionPolicy.isStrongEtag(it) }
+            // KMK <--
             // Reject a read that crossed a visible remote revision change.
             DriveRevisionPolicy.requireUnchanged(revision, currentRevision(drive))
             return RemoteSnapshot(SyncData(backup = backup), revision, etag)
@@ -134,7 +137,6 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     private suspend fun pushSyncData(drive: Drive, syncData: SyncData, remote: RemoteSnapshot?, beforeUpload: suspend () -> Unit) {
         val caller = currentCoroutineContext()
-        val writeValidator = remote?.let { DriveRevisionPolicy.requireWriteValidator(it.etag) }
         val backup = requireNotNull(syncData.backup)
         validateOutgoingBackup(backup)
         val bytes = protoBuf.encodeToByteArray(Backup.serializer(), backup)
@@ -161,16 +163,9 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         requireUnchangedSyncSettings()
         caller.ensureActive()
         val uploaded = if (remote != null) {
-            // KMK --> No account or installation identifier in file metadata.
-            val metadata = File().setName(remoteFileName).setMimeType("application/octet-stream")
-            val request = drive.files().update(remote.revision.id, metadata, mediaContent)
-                // KMK <--
-                .setFields("id,version")
-            // Direct upload sends the precondition with the write, rather than
-            // only at resumable session initiation. Live server CAS is unverified.
-            request.mediaHttpUploader.setDirectUploadEnabled(true)
-            request.requestHeaders.setIfMatch(checkNotNull(writeValidator))
-            request.execute()
+            // KMK -->
+            DriveHttpPolicy.replaceSnapshot(drive, remote.revision, remote.etag, remoteFileName, mediaContent)
+            // KMK <--
         } else {
             // KMK -->
             DriveHttpPolicy.createSnapshot(drive, remoteFileName, mediaContent)
@@ -188,20 +183,15 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     }
 
     private suspend fun getAppDataFileList(drive: Drive): MutableList<File> {
-        // Include files written by both the old and current uploader MIME types.
-        val query = "name = '$remoteFileName' and trashed = false"
         val files = mutableListOf<File>()
         var pageToken: String? = null
         val seenPageTokens = mutableSetOf<String>()
         do {
             currentCoroutineContext().ensureActive()
             requireCurrentConnection()
-            val result = drive.files().list()
-                .setSpaces("appDataFolder")
-                .setQ(query)
-                .setPageToken(pageToken)
-                .setFields("nextPageToken, files(id, name, version)")
-                .execute()
+            // KMK -->
+            val result = DriveHttpPolicy.listPage(drive, remoteFileName, pageToken)
+            // KMK <--
             files.addAll(result.files.orEmpty())
             pageToken = result.nextPageToken
             DriveRevisionPolicy.recordNextPageToken(seenPageTokens, pageToken)
@@ -223,13 +213,17 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 val drive = googleDriveService.driveService ?: return@withIOContext DeleteSyncDataStatus.NOT_INITIALIZED
                 val files = getAppDataFileList(drive)
                 if (files.isEmpty()) return@withIOContext DeleteSyncDataStatus.NO_FILES
+                // KMK --> Bind deletion to the listed revision, never retry against a newer file.
+                val caller = currentCoroutineContext()
                 for (file in files) {
-                    currentCoroutineContext().ensureActive()
-                    requireCurrentConnection()
-                    drive.files().delete(file.id).execute()
+                    val expected = DriveRevision(requireNotNull(file.id), requireNotNull(file.version))
+                    DriveHttpPolicy.deleteSnapshot(drive, expected) {
+                        caller.ensureActive()
+                        requireCurrentConnection()
+                    }
                 }
-                currentCoroutineContext().ensureActive()
-                requireCurrentConnection()
+                check(getAppDataFileList(drive).isEmpty()) { "Drive snapshots remain after deletion" }
+                // KMK <--
                 DeleteSyncDataStatus.SUCCESS
             }
         } catch (e: CancellationException) {
@@ -351,7 +345,9 @@ class GoogleDriveService(private val context: Context) {
             NetHttpTransport(),
             jsonFactory,
             secrets,
-            listOf(DriveScopes.DRIVE_FILE, DriveScopes.DRIVE_APPDATA),
+            // KMK --> Sync only uses the isolated application data folder.
+            DriveHttpPolicy.authorizationScopes,
+            // KMK <--
         ).setAccessType("offline").build()
 
         return flow.newAuthorizationUrl()
@@ -520,7 +516,9 @@ class GoogleDriveService(private val context: Context) {
             }.execute()
 
             failureStage = "Получение токенов"
-            // Save the access token and refresh token
+            // KMK --> A previous connection must survive an incomplete grant.
+            DriveHttpPolicy.requireAppDataGrant(tokenResponse.scope)
+            // KMK <--
             val accessToken = requireNotNull(tokenResponse.accessToken).also { require(it.isNotBlank()) }
             val refreshToken = requireNotNull(tokenResponse.refreshToken).also { require(it.isNotBlank()) }
 

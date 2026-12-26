@@ -15,12 +15,18 @@ import mihon.domain.extension.interactor.UpdateExtensionStores
 import mihon.domain.extension.model.ChangedExtensionStore
 import mihon.domain.extension.model.ExtensionStore
 import mihon.domain.extension.model.ExtensionStoresRefresh
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
+import java.net.InetAddress
+import java.util.concurrent.CopyOnWriteArrayList
 
 class RefreshExtensionStoresTest {
 
@@ -84,6 +90,43 @@ class RefreshExtensionStoresTest {
         calls shouldContainExactly listOf(YU, legacy, OTHER)
         service.fetch(KEI_NEW, blocked).getOrThrow().name shouldBe "Allowed"
         calls shouldContainExactly listOf(YU, legacy, OTHER, KEI_NEW)
+    }
+
+    @Test
+    fun `redirects respect disabled stores for metadata and lists and allow normal moves`() = runBlocking<Unit> {
+        val calls = CopyOnWriteArrayList<String>()
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.url.encodedPath
+                    calls += path
+                    val location = when (path) {
+                        "/entry" -> "hop"
+                        "/hop" -> "/disabled#ignored"
+                        "/list" -> "/disabled"
+                        "/move" -> "/allowed"
+                        else -> null
+                    }
+                    return if (location != null) {
+                        MockResponse.Builder().code(307).addHeader("Location", location).build()
+                    } else {
+                        MockResponse.Builder()
+                            .body("""{"index_v2":null,"meta":{"name":"Allowed","shortName":null,"website":"$YU","signingKeyFingerprint":"key"}}""")
+                            .build()
+                    }
+                }
+            }
+            server.start(InetAddress.getByName("127.0.0.1"), 0)
+            val root = "http://127.0.0.1:${server.port}"
+            val blocked = setOf("$root/disabled")
+            val transport = OkHttpClient()
+            val network = mockk<NetworkHelper> { every { client } returns transport }
+            val service = ExtensionStoreService(network, Json, ProtoBuf)
+            service.fetch("$root/entry", blocked).isFailure shouldBe true
+            service.getExtensions(store("$root/store").copy(extensionListUrl = "$root/list"), blocked).isFailure shouldBe true
+            service.fetch("$root/move", blocked).getOrThrow().name shouldBe "Allowed"
+            calls shouldContainExactly listOf("/entry", "/hop", "/list", "/move", "/allowed")
+        }
     }
     // KMK <--
 
