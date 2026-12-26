@@ -1,5 +1,6 @@
 name: R7A Android integration
 on:
+# Verify title/branch 404 diagnostics, rolling Radar previews and recovery after process death.
   workflow_dispatch:
   push:
     branches: [fix/build187-feedback]
