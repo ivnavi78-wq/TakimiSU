@@ -8,7 +8,7 @@ import java.util.Locale
 private const val MAX_TITLE_QUERIES = 7
 private val querySpaces = Regex("""[\s\p{Z}]+""")
 private val headingDivider = Regex("""\s+/\s+|\s*\|\s*""")
-private val annotations = Regex("""\([^()]*\)|\[[^\[\]]*]|\{[^{}]*}""")
+private val annotations = Regex("""\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}""")
 private val subtitle = Regex(""" (?:—|–|-) |: """)
 private val trailingNumber = Regex("""(?:^| )(\d+)$""")
 

@@ -29,6 +29,7 @@ class RadarTitleQueriesTest {
         val queries = radarTitleQueries("Север ／ North ｜ 北斗", "")
         assertEquals(listOf("Север / North | 北斗", "Север", "North", "北斗"), queries)
         assertEquals(listOf("Star/Light"), radarTitleQueries("Star/Light", ""))
+        assertTrue("North" in radarTitleQueries("North [archive] {draft} (preview)", ""))
     }
 
     @Test

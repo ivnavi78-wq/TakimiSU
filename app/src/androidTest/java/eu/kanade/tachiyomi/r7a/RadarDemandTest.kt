@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.manga.RadarReviewReason
 import eu.kanade.tachiyomi.ui.manga.RadarScanResult
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.radarTitleQueries
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -262,6 +263,8 @@ class RadarDemandTest {
 
     @Test
     fun demandAndInvalidation() = runBlocking {
+        // Android ICU rejects unescaped closing braces that the JVM regex engine accepts.
+        check("North" in radarTitleQueries("North [archive] {draft} (preview)", ""))
         val manager = Injekt.get<SourceManager>()
         withTimeout(30000) { manager.isInitialized.first { it } }
         val field = manager.javaClass.getDeclaredField("sourcesMapFlow").apply { isAccessible = true }

@@ -334,7 +334,7 @@ jobs:
           diff <(grep 'certificate SHA-256 digest' "evidence/signer-$R7A_BASE.txt") <(grep 'certificate SHA-256 digest' "evidence/signer-$code.txt")
       - name: Boot isolated emulator
         run: bash scripts/r7a_start_emulator.sh
-      - name: Verify clean install, upgrade and system rollback with an isolated library
+      - name: Verify signed card navigation, history, upgrade and rollback on an isolated library
         run: python3 scripts/check_signed_candidate.py
       - uses: actions/upload-artifact@v4
         if: always()
