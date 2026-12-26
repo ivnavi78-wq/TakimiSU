@@ -8,8 +8,11 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import rx.Observable
 import tachiyomi.core.common.util.QuerySanitizer.sanitize
@@ -209,28 +212,34 @@ interface Source {
         manga: SManga,
         pushResults: suspend (relatedManga: Pair<String, List<SManga>>, completed: Boolean) -> Unit,
     ) {
-        val words = HashSet<String>()
-        words.add(manga.title)
-        if (manga.title.lowercase() != manga.originalTitle.lowercase()) words.add(manga.originalTitle)
-        manga.title.stripKeywordForRelatedMangas()
-            .filterNot { word -> words.any { it.lowercase() == word } }
-            .onEach { words.add(it) }
-        manga.originalTitle.stripKeywordForRelatedMangas()
-            .filterNot { word -> words.any { it.lowercase() == word } }
-            .onEach { words.add(it) }
-        if (words.isEmpty()) return
+        val titles = listOf(manga.title, manga.originalTitle).distinctBy { it.lowercase() }
+        val keywords = titles + titles.flatMap { it.stripKeywordForRelatedMangas() }
+        val queries = keywords.map { it to it.sanitize() }
+            .filter { it.second.isNotBlank() }
+            .distinctBy { it.second.lowercase() }
 
+        // Try both full titles first. Keep long titles from flooding the same source while
+        // chapters load, and let a free worker pick up the next word without waiting for its peer.
+        val pending = ArrayDeque(queries)
+        val lock = Mutex()
         coroutineScope {
-            val filterList = getFilterList()
-            words.map { keyword ->
+            repeat(minOf(2, queries.size)) {
+                // Extensions can mutate filters, so each worker gets its own list.
+                val filters = getFilterList()
                 launch {
-                    runCatching {
-                        getSearchManga(1, keyword.sanitize(), filterList).mangas
-                    }
-                        .onSuccess { if (it.isNotEmpty()) pushResults(Pair(keyword, it), false) }
-                        .onFailure { e ->
+                    while (true) {
+                        ensureActive()
+                        val (keyword, query) = lock.withLock { pending.removeFirstOrNull() } ?: break
+                        val mangas = try {
+                            getSearchManga(1, query, filters).mangas
+                        } catch (e: Exception) {
+                            ensureActive()
                             logcat(LogPriority.ERROR, e) { "## getRelatedMangaListBySearch: $e" }
+                            continue
                         }
+                        ensureActive()
+                        if (mangas.isNotEmpty()) pushResults(keyword to mangas, false)
+                    }
                 }
             }
         }

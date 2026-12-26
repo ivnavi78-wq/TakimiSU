@@ -1,5 +1,10 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 
 // KMK -->
@@ -32,6 +37,49 @@ class RadarSourceBatchesTest {
         }
         check(batches.map { it.size } == listOf(2, 2, 2, 2, 4))
         check(batches.flatten() == (1..12).toList())
+    }
+
+    @Test
+    fun `slow first host never holds back the fifth or hides a verified preview`() = runTest {
+        val slow = CompletableDeferred<Unit>()
+        val fifth = CompletableDeferred<Unit>()
+        val seen = mutableListOf<Int>()
+        val scan = async {
+            (1..5).toList().collectRadarResults(4, { id ->
+                if (id == 1) slow.await()
+                id
+            }) { id, result ->
+                check(id == result)
+                seen.add(result)
+                if (id == 5) fifth.complete(Unit)
+            }
+        }
+        fifth.await()
+        check(1 !in seen && 5 in seen && !scan.isCompleted)
+        slow.complete(Unit)
+        scan.await()
+        check(seen.last() == 1 && seen.sorted() == (1..5).toList())
+    }
+
+    @Test
+    fun `cancellation cleans up both workers without launching queued requests`() = runTest {
+        val entered = mutableListOf<Int>()
+        val exited = mutableListOf<Int>()
+        val ready = CompletableDeferred<Unit>()
+        val scan = async {
+            (1..5).toList().collectRadarResults<Int, Unit>(2, { id ->
+                entered.add(id)
+                if (entered.size == 2) ready.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    exited.add(id)
+                }
+            }) { _, _ -> error("cancelled") }
+        }
+        ready.await()
+        scan.cancelAndJoin()
+        check(entered == listOf(1, 2) && exited.sorted() == entered)
     }
 }
 // KMK <--

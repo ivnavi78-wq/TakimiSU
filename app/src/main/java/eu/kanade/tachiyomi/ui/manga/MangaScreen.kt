@@ -479,6 +479,9 @@ class MangaScreen(
             hazeState = hazeState,
             // TakimiSU -->
             onCheckRadarClicked = screenModel::checkSourceRadarManually,
+            // KMK -->
+            onRestartRadarClicked = screenModel::restartSourceRadarManually,
+            // KMK <--
             onDismissRadarClicked = screenModel::dismissRadarMatch,
             onIgnoreRadarClicked = screenModel::ignoreRadarManga,
             onIgnoreRadarSourceClicked = screenModel::ignoreRadarSource,

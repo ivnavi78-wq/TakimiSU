@@ -1576,7 +1576,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
     companion object {
         private val workerMutex = Mutex()
-        // Shared with radar scans: never run a library update and radar network scan together.
+        // KMK --> Keep automatic and mass scans separate. An explicit title lookup uses the same
+        // per-source permits as a manual search and a smaller window during library updates.
+        internal val libraryUpdateRunning: Boolean get() = workerMutex.isLocked
+        // KMK <--
         private val radarNetworkGate = Mutex()
         private const val RADAR_QUIET_PERIOD_MS = 60_000L
 

@@ -311,6 +311,14 @@
     <string name="takimi_radar_loading">Загрузка находок…</string>
     <!-- KMK -->
     <string name="takimi_radar_lead">%1$s · до главы %2$d (+%3$d)</string>
+    <string name="takimi_radar_sources">Радар источников</string>
+    <string name="takimi_radar_found_live">Найдено вариантов — %1$d · %2$s</string>
+    <string name="takimi_radar_checking">Проверяю источники…</string>
+    <string name="takimi_radar_refresh">Обновить</string>
+    <string name="takimi_radar_check_now">Проверить сейчас</string>
+    <string name="takimi_radar_stop_now">Остановить</string>
+    <string name="takimi_radar_bridge">Мост</string>
+    <string name="takimi_radar_local_max">У вас до главы %1$s</string>
     <string name="takimi_radar_review">%1$s · до главы %2$s, у вас %3$s</string>
     <string name="takimi_radar_numbering">Нумерация неоднозначна. Сверьте главы в источнике.</string>
     <string name="takimi_radar_missing_boundary">Не удалось сопоставить главу %1$d с вашей последней главой.</string>

@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.manga.RadarReviewReason
+import eu.kanade.tachiyomi.ui.manga.RadarScanResult
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -22,11 +23,15 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Test
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.workTitles
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
 // KMK -->
@@ -37,6 +42,9 @@ class RadarDemandTest {
         override val baseUrl = "https://fixture-$index.invalid"
         override val supportsLatest = false
         val requests = AtomicInteger()
+        val searches = AtomicInteger()
+        val details = ConcurrentLinkedQueue<String>()
+        val lists = ConcurrentLinkedQueue<String>()
 
         @Volatile
         var entered = CompletableDeferred<Unit>()
@@ -54,6 +62,7 @@ class RadarDemandTest {
 
         override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
             requests.incrementAndGet()
+            searches.incrementAndGet()
             if (restricted) error("HTTP 451")
             return MangasPage(
                 listOf(
@@ -73,6 +82,8 @@ class RadarDemandTest {
             fetchChapters: Boolean,
         ): SMangaUpdate {
             requests.incrementAndGet()
+            if (fetchDetails) details.add(manga.url)
+            if (fetchChapters) lists.add(manga.url)
             if (hold && fetchChapters) {
                 entered.complete(Unit)
                 try {
@@ -93,6 +104,126 @@ class RadarDemandTest {
         }
     }
 
+    private suspend fun verifyStreamingCancellation(
+        radar: SourceRadar,
+        tail: Manga,
+        registry: MutableStateFlow<Map<Long, Source>>,
+        cache: File,
+        prefs: PreferenceStore,
+    ) {
+        val previous = registry.value
+        val donors = (1..5).map { index ->
+            Donor(20 + index).apply {
+                hold = true
+                volumeChapters = (252..(253 + index)).toList()
+            }
+        }
+        val second = CompletableDeferred<RadarScanResult>()
+        val fifth = CompletableDeferred<RadarScanResult>()
+        val memory = prefs.getString("takimisu_radar_donor_memory_v1", "{}")
+        val remembered = memory.get()
+        fun checkUnpublished() {
+            check(tail.id !in SourceRadar.matchMap.value && tail.id !in SourceRadar.aheadMap.value)
+            check(!org.json.JSONObject(cache.readText()).has(tail.id.toString()))
+            check(memory.get() == remembered)
+        }
+
+        registry.value = donors.associateBy { it.id }
+        try {
+            checkUnpublished()
+            withTimeout(30_000) {
+                val scan = async {
+                    radar.scanWithDetails(
+                        tail,
+                        force = true,
+                        onPartial = { result ->
+                            when (result.match?.sourceId) {
+                                donors[1].id -> second.complete(result)
+                                donors[4].id -> fifth.complete(result)
+                                else -> Unit
+                            }
+                        },
+                    )
+                }
+                try {
+                    donors.take(4).forEach { it.entered.await() }
+                    check(donors.last().requests.get() == 0)
+                    donors[1].resume.complete(Unit)
+                    val early = second.await()
+                    check(!early.cached && early.match?.aheadBy == 2)
+                    check(scan.isActive && !donors.first().exited.isCompleted)
+                    checkUnpublished()
+
+                    // The freed slot must start source five without waiting for one, three or four.
+                    donors.last().entered.await()
+                    donors.last().resume.complete(Unit)
+                    val improved = fifth.await()
+                    check(!improved.cached && improved.match?.aheadBy == 5)
+                    check(scan.isActive && !donors.first().exited.isCompleted)
+                    checkUnpublished()
+                } finally {
+                    scan.cancelAndJoin()
+                }
+                donors.forEach { it.exited.await() }
+                check(tail.id !in SourceRadar.lastStatusMap.value)
+                checkUnpublished()
+            }
+        } finally {
+            donors.forEach { it.resume.complete(Unit) }
+            registry.value = previous
+        }
+    }
+
+    private suspend fun verifySuggestedCard(radar: SourceRadar, registry: MutableStateFlow<Map<Long, Source>>) {
+        val previous = registry.value
+        val source = Donor(50)
+        val row = BackupManga(
+            source.id,
+            "/suggestion-original",
+            "The King of Soloplay",
+            description = "Alternative titles: Emperor of Solo Play",
+            chapters = (1..3).map { i ->
+                BackupChapter("/original/$i", "Chapter $i", read = true, chapterNumber = i.toFloat())
+            },
+            status = SManga.ONGOING,
+            initialized = true,
+        )
+        MangaRestorer().restore(row, emptyList())
+        val lookup = Injekt.get<GetMangaByUrlAndSourceId>()
+        val primary = checkNotNull(lookup.await(row.url, source.id))
+        val chapters = Injekt.get<GetChaptersByMangaId>()
+        val original = chapters.awaitStrict(primary.id)
+        val suggestion = SManga.create().apply {
+            url = "/suggestion-new"
+            title = "Emperor of Solo Play"
+        }
+        val loads = AtomicInteger()
+        registry.value = mapOf(source.id to source)
+        try {
+            // No 404, no other catalogue. The suggestion URL differs from the search fixture's /candidate.
+            val result = withTimeout(30_000) {
+                radar.scanWithDetails(
+                    primary,
+                    force = true,
+                    onPartial = {},
+                    suggestions = {
+                        loads.incrementAndGet()
+                        listOf(suggestion)
+                    },
+                )
+            }
+            val match = checkNotNull(result?.match)
+            check(loads.get() == 1 && source.searches.get() == 0)
+            check(source.details.toList() == listOf(suggestion.url) && source.lists.toList() == listOf(suggestion.url))
+            check(match.sourceId == primary.source && match.remoteUrl == suggestion.url)
+            check(match.currentMaxChapter == 3.0 && match.aheadBy == 1 && match.continuationEnd == 4.0)
+            check(lookup.await(row.url, source.id)?.id == primary.id && chapters.awaitStrict(primary.id) == original)
+        } finally {
+            registry.value = previous
+            SourceRadar.clearCacheForManga(primary.id)
+        }
+    }
+
     @Test
     fun demandAndInvalidation() = runBlocking {
         val manager = Injekt.get<SourceManager>()
@@ -108,7 +239,7 @@ class RadarDemandTest {
         SourceRadar.initCacheDir(InstrumentationRegistry.getInstrumentation().targetContext)
         prefs.getBoolean(SourceRadar.NOTIFY_BATCH_PREF_KEY, true).set(false)
         prefs.getBoolean(SourceRadar.AUTO_AFTER_UPDATE_PREF_KEY, false).set(true)
-        suspend fun seed(url: String, numbers: List<Int>, complete: Boolean = false, read: Boolean = complete): tachiyomi.domain.manga.model.Manga {
+        suspend fun seed(url: String, numbers: List<Int>, complete: Boolean = false, read: Boolean = complete): Manga {
             val row = BackupManga(
                 12,
                 url,
@@ -128,7 +259,7 @@ class RadarDemandTest {
             val gap = seed("/gap", listOf(1, 3))
             check(radar.scanIfNeeded(finished) == null && radar.scanIfNeeded(backlog) == null)
             check(donor.requests.get() == 0)
-            val cache = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "takimisu_radar_cache.json")
+            val cache = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "takimisu_radar_cache.json")
             val now = System.currentTimeMillis()
             cache.writeText(
                 (1000..1349).joinToString(prefix = "{", postfix = "}") { id ->
@@ -199,6 +330,7 @@ class RadarDemandTest {
             val recovered = checkNotNull(radar.scanWithDetails(tail))
             check(!recovered.cached && recovered.match?.aheadBy == 4)
             SourceRadar.clearCacheForManga(tail.id)
+            verifyStreamingCancellation(radar, tail, registry, cache, prefs)
             registry.value = mapOf(donor.id to donor)
             donor.volumeChapters = null
             SourceRadar.clearCacheForManga(ready.id)
@@ -242,6 +374,7 @@ class RadarDemandTest {
                 limit.set(previousLimit)
                 registry.value = mapOf(donor.id to donor)
             }
+            verifySuggestedCard(radar, registry)
             val refused = object : PreferenceStore by prefs {
                 override fun getStringSet(key: String, defaultValue: Set<String>): tachiyomi.core.common.preference.Preference<Set<String>> {
                     val pref = prefs.getStringSet(key, defaultValue)

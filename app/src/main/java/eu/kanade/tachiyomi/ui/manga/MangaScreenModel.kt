@@ -86,6 +86,7 @@ import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
@@ -101,6 +102,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.manga.model.toDomainManga
@@ -279,6 +281,7 @@ class MangaScreenModel(
 
     // TakimiSU -->
     private val radarUiLock = kotlinx.coroutines.sync.Mutex()
+    private var radarCheckJob: Job? = null
     private val sourceRadar by lazy {
         SourceRadar(
             preferenceStore = preferenceStore,
@@ -2073,18 +2076,35 @@ class MangaScreenModel(
         if (!manga.favorite || !sourceRadar.isAutoScanEnabled() || sourceRadar.isMangaIgnored(manga.id)) return
         // Radar owns demand and cache validation against strict unfiltered chapters.
         // The screen's filtered chapter list cannot establish absence of gaps.
-        runRadarScan(manga = manga, force = false)
+        startRadarCheck(manga, force = false)
     }
 
     fun checkSourceRadarManually() {
         val current = successState ?: return
-        screenModelScope.launchIO {
-            runRadarScan(manga = current.manga, force = true)
+        if (current.isManualRadarCheck) stopRadarCheck() else restartSourceRadarManually()
+    }
+
+    fun restartSourceRadarManually() {
+        startRadarCheck(successState?.manga ?: return, force = true)
+    }
+
+    @Synchronized
+    private fun stopRadarCheck() {
+        radarCheckJob?.cancel()
+    }
+
+    @Synchronized
+    private fun startRadarCheck(manga: Manga, force: Boolean) {
+        if (!force && radarCheckJob?.isActive == true) return
+        radarCheckJob?.cancel()
+        radarCheckJob = screenModelScope.launchIO {
+            radarUiLock.withLock { runRadarScan(manga, force) }
         }
     }
 
     // KMK -->
     fun dismissRadarMatch() {
+        stopRadarCheck()
         updateSuccessState { it.copy(radarMatch = null, radarReview = null, radarCheckedEmpty = false) }
     }
 
@@ -2237,7 +2257,6 @@ class MangaScreenModel(
     }
 
     private suspend fun runRadarScan(manga: Manga, force: Boolean) {
-        if (!radarUiLock.tryLock()) return
         val timing = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(
             if (force) {
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.RADAR_SCREEN_MANUAL
@@ -2255,8 +2274,36 @@ class MangaScreenModel(
             val current = successState ?: return
             if (!sameIdentity(current)) return
             // KMK -->
-            updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = true, radarReview = null, radarCheckedEmpty = false) else it }
-            val result = sourceRadar.scanWithDetails(manga, force = force)
+            updateSuccessState {
+                if (sameIdentity(it)) {
+                    it.copy(
+                        isRadarChecking = true,
+                        isManualRadarCheck = force,
+                        radarMatch = null,
+                        radarReview = null,
+                        radarCheckedEmpty = false,
+                    )
+                } else {
+                    it
+                }
+            }
+            val result = sourceRadar.scanWithDetails(
+                manga,
+                force = force,
+                suggestions = {
+                    successState?.takeIf(::sameIdentity)?.relatedMangasSorted.orEmpty()
+                        .filterIsInstance<RelatedManga.Success>()
+                        .flatMap { it.mangaList }
+                        .filter { it.source == manga.source && it.url != manga.url && it.url.isNotBlank() }
+                        .distinctBy { it.url }
+                        .map { it.toSManga() }
+                },
+                onPartial = { preview ->
+                    updateSuccessState {
+                        if (sameIdentity(it)) it.copy(radarMatch = preview.match, radarReview = preview.review) else it
+                    }
+                },
+            )
             scan = result
             // KMK <--
             val live = getManga.awaitStrict(manga.id)
@@ -2273,7 +2320,7 @@ class MangaScreenModel(
                         // KMK -->
                         radarMatch = result?.match,
                         radarReview = result?.review,
-                        radarCheckedEmpty = force && result?.match == null,
+                        radarCheckedEmpty = force && result?.match == null && result?.review == null,
                         // KMK <--
                     )
                 }
@@ -2288,9 +2335,8 @@ class MangaScreenModel(
             updateSuccessState { if (sameIdentity(it)) it.copy(radarCheckedEmpty = false) else it }
         } finally {
             try {
-                updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = false) else it }
+                updateSuccessState { if (sameIdentity(it)) it.copy(isRadarChecking = false, isManualRadarCheck = false) else it }
             } finally {
-                radarUiLock.unlock()
                 // KMK -->
                 eu.kanade.tachiyomi.data.library.TakimiTimings.finish(
                     timing,
@@ -2354,6 +2400,7 @@ class MangaScreenModel(
             val radarReview: RadarReview? = null,
             // KMK <--
             val isRadarChecking: Boolean = false,
+            val isManualRadarCheck: Boolean = false,
             val radarCheckedEmpty: Boolean = false,
             // TakimiSU <--
         ) : State {

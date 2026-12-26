@@ -134,6 +134,7 @@ import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.MangaScreenModel
 import eu.kanade.tachiyomi.ui.manga.MergedMangaData
 import eu.kanade.tachiyomi.ui.manga.PagePreviewState
+import eu.kanade.tachiyomi.ui.manga.RadarAlternative
 import eu.kanade.tachiyomi.ui.manga.RadarMatch
 import eu.kanade.tachiyomi.ui.manga.RadarReview
 import eu.kanade.tachiyomi.ui.manga.RadarReviewReason
@@ -141,7 +142,6 @@ import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.util.system.copyToClipboard
-import eu.kanade.tachiyomi.util.system.toast
 import exh.metadata.MetadataUtil
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
@@ -256,6 +256,9 @@ fun MangaScreen(
     // KMK <--
     // TakimiSU -->
     onCheckRadarClicked: () -> Unit = {},
+    // KMK -->
+    onRestartRadarClicked: () -> Unit = onCheckRadarClicked,
+    // KMK <--
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
@@ -349,6 +352,9 @@ fun MangaScreen(
             // KMK <--
             // TakimiSU -->
             onCheckRadarClicked = onCheckRadarClicked,
+            // KMK -->
+            onRestartRadarClicked = onRestartRadarClicked,
+            // KMK <--
             onDismissRadarClicked = onDismissRadarClicked,
             onIgnoreRadarClicked = onIgnoreRadarClicked,
             onOpenRadarMatchClicked = onOpenRadarMatchClicked,
@@ -422,6 +428,9 @@ fun MangaScreen(
             // KMK <--
             // TakimiSU -->
             onCheckRadarClicked = onCheckRadarClicked,
+            // KMK -->
+            onRestartRadarClicked = onRestartRadarClicked,
+            // KMK <--
             onDismissRadarClicked = onDismissRadarClicked,
             onIgnoreRadarClicked = onIgnoreRadarClicked,
             onOpenRadarMatchClicked = onOpenRadarMatchClicked,
@@ -512,6 +521,9 @@ private fun MangaScreenSmallImpl(
     // KMK <--
     // TakimiSU -->
     onCheckRadarClicked: () -> Unit = {},
+    // KMK -->
+    onRestartRadarClicked: () -> Unit = onCheckRadarClicked,
+    // KMK <--
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
@@ -546,7 +558,7 @@ private fun MangaScreenSmallImpl(
                 }
             }
         },
-        onCheckRadar = onCheckRadarClicked,
+        onCheckRadar = onRestartRadarClicked,
     )
     // KMK <--
     // SY -->
@@ -761,6 +773,7 @@ private fun MangaScreenSmallImpl(
                                 match = state.radarMatch,
                                 // KMK -->
                                 review = state.radarReview,
+                                isManualRadarCheck = state.isManualRadarCheck,
                                 // KMK <--
                                 isChecking = state.isRadarChecking,
                                 checkedEmpty = state.radarCheckedEmpty,
@@ -962,7 +975,7 @@ private fun MangaScreenSmallImpl(
                     sharedChapterItems(
                         manga = state.manga,
                         radarMatch = state.radarMatch,
-                        onTriggerRadar = onCheckRadarClicked,
+                        onTriggerRadar = onRestartRadarClicked,
                         mergedData = state.mergedData,
                         chapters = listItem,
                         isAnyChapterSelected = chapters.fastAny { it.selected },
@@ -1062,6 +1075,9 @@ private fun MangaScreenLargeImpl(
     // KMK <--
     // TakimiSU -->
     onCheckRadarClicked: () -> Unit = {},
+    // KMK -->
+    onRestartRadarClicked: () -> Unit = onCheckRadarClicked,
+    // KMK <--
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
@@ -1120,7 +1136,7 @@ private fun MangaScreenLargeImpl(
                 }
             }
         },
-        onCheckRadar = onCheckRadarClicked,
+        onCheckRadar = onRestartRadarClicked,
     )
     // KMK <--
 
@@ -1301,6 +1317,7 @@ private fun MangaScreenLargeImpl(
                                 match = state.radarMatch,
                                 // KMK -->
                                 review = state.radarReview,
+                                isManualRadarCheck = state.isManualRadarCheck,
                                 // KMK <--
                                 isChecking = state.isRadarChecking,
                                 checkedEmpty = state.radarCheckedEmpty,
@@ -1475,7 +1492,7 @@ private fun MangaScreenLargeImpl(
                             sharedChapterItems(
                                 manga = state.manga,
                                 radarMatch = state.radarMatch,
-                                onTriggerRadar = onCheckRadarClicked,
+                                onTriggerRadar = onRestartRadarClicked,
                                 mergedData = state.mergedData,
                                 chapters = listItem,
                                 isAnyChapterSelected = chapters.fastAny { it.selected },
@@ -1581,7 +1598,9 @@ private fun LazyListScope.sharedChapterItems(
                     TakimiMissingChaptersDialog(
                         manga = manga,
                         missing = item,
-                        radarMatch = radarMatch,
+                        // KMK --> The best continuation may lack this gap. Prefer a donor that actually covers it.
+                        radarMatch = radarMatch?.forMissingChapters(item),
+                        // KMK <--
                         onTriggerRadar = onTriggerRadar,
                         onDismiss = { showMissingDialog = false },
                     )
@@ -1673,6 +1692,70 @@ private fun onChapterItemClick(
     }
 }
 
+// KMK -->
+private fun RadarMatch.withAlternative(alt: RadarAlternative) = copy(
+    sourceId = alt.sourceId,
+    sourceName = alt.sourceName,
+    remoteMaxChapter = alt.remoteMaxChapter,
+    aheadBy = alt.aheadBy,
+    remoteUrl = alt.remoteUrl,
+    remoteTitle = alt.remoteTitle,
+    remoteThumbnailUrl = alt.remoteThumbnailUrl,
+    coveredMissingChapters = alt.coveredMissingChapters,
+)
+
+private fun RadarMatch.forMissingChapters(gap: ChapterList.MissingCount): RadarMatch? {
+    fun inRange(number: Int) = number > gap.lowerChapterNumber && number < gap.higherChapterNumber
+    if (remoteUrl.isNotBlank() && coveredMissingChapters.any(::inRange)) return this
+    val source = alternatives.firstOrNull { it.remoteUrl.isNotBlank() && it.coveredMissingChapters.any(::inRange) }
+    return source?.let { withAlternative(it) }
+}
+
+@Composable
+private fun RadarScanProgress(status: String?, found: Int) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(vertical = 4.dp),
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        val progress = status?.substringBefore('\n')?.takeIf { it.isNotBlank() } ?: stringResource(KMR.strings.takimi_radar_checking)
+        Text(
+            text = if (found > 0) stringResource(KMR.strings.takimi_radar_found_live, found, progress) else progress,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun RadarReviewText(review: RadarReview) {
+    val candidate = review.candidate
+    val numbers = remember { java.text.NumberFormat.getNumberInstance().apply { isGroupingUsed = false } }
+    Text(
+        text = stringResource(
+            KMR.strings.takimi_radar_review,
+            candidate.sourceName,
+            numbers.format(candidate.remoteMaxChapter),
+            numbers.format(candidate.currentMaxChapter),
+        ),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+    Text(
+        text = when (review.reason) {
+            RadarReviewReason.NUMBERING -> stringResource(KMR.strings.takimi_radar_numbering)
+            RadarReviewReason.MISSING_BOUNDARY ->
+                stringResource(KMR.strings.takimi_radar_missing_boundary, candidate.currentMaxChapter.toInt())
+            RadarReviewReason.MISSING_NEXT ->
+                stringResource(KMR.strings.takimi_radar_missing_next, candidate.currentMaxChapter.toInt() + 1)
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+// KMK <--
+
 // TakimiSU -->
 @Composable
 private fun SourceRadarSection(
@@ -1680,6 +1763,7 @@ private fun SourceRadarSection(
     match: RadarMatch?,
     // KMK -->
     review: RadarReview?,
+    isManualRadarCheck: Boolean,
     // KMK <--
     isChecking: Boolean,
     checkedEmpty: Boolean,
@@ -1696,33 +1780,28 @@ private fun SourceRadarSection(
     val statusMap by SourceRadar.lastStatusMap.collectAsState()
     val statusText = if (mangaId > 0L) statusMap[mangaId] else null
 
+    // KMK -->
+    val actionLabel = when {
+        isChecking && isManualRadarCheck -> stringResource(KMR.strings.takimi_radar_stop_now)
+        isChecking -> stringResource(KMR.strings.takimi_radar_check_now)
+        match != null -> stringResource(KMR.strings.takimi_radar_refresh)
+        checkedEmpty || review != null -> stringResource(KMR.strings.takimi_radar_retry)
+        else -> stringResource(KMR.strings.takimi_radar_sources)
+    }
+    // The next server response may reorder the list. An explicit choice belongs to a source and URL.
+    var selected by remember(mangaId) { mutableStateOf<Pair<Long, String>?>(null) }
+    var showAll by rememberSaveable(mangaId) { mutableStateOf(false) }
     if (match != null) {
-        val sortedAlts = remember(match) {
+        val sortedAlts = remember(match.alternatives) {
             SourceRadar.sortAlternativesByPriority(match.alternatives)
         }
-        // KMK -->
-        var selectedAltIndex by remember(match) { mutableIntStateOf(0) }
+        val chosen = sortedAlts.firstOrNull { selected == (it.sourceId to it.remoteUrl) } ?: sortedAlts.firstOrNull()
+        val activeMatch = chosen?.let { match.withAlternative(it) } ?: match
+        var migrationTarget by remember(mangaId) { mutableStateOf<RadarMatch?>(null) }
+        var isMigrating by remember(mangaId) { mutableStateOf(false) }
+        var migrateError by remember(mangaId) { mutableStateOf<String?>(null) }
+        var openingBridge by remember(mangaId) { mutableStateOf(false) }
         // KMK <--
-        val activeMatch = if (sortedAlts.isNotEmpty()) {
-            val alt = sortedAlts.getOrElse(selectedAltIndex) { sortedAlts.first() }
-            match.copy(
-                sourceId = alt.sourceId,
-                sourceName = alt.sourceName,
-                remoteMaxChapter = alt.remoteMaxChapter,
-                aheadBy = alt.aheadBy,
-                remoteUrl = alt.remoteUrl,
-                remoteTitle = alt.remoteTitle,
-                remoteThumbnailUrl = alt.remoteThumbnailUrl,
-                // KMK -->
-                coveredMissingChapters = alt.coveredMissingChapters,
-                // KMK <--
-            )
-        } else {
-            match
-        }
-        var showAutoMigrateDialog by remember(match) { mutableStateOf(false) }
-        var isMigrating by remember(match) { mutableStateOf(false) }
-        var migrateError by remember(match) { mutableStateOf<String?>(null) }
 
         Surface(modifier = modifier.fillMaxWidth(), color = Color.Transparent) {
             Column(
@@ -1753,116 +1832,144 @@ private fun SourceRadarSection(
                         maxLines = 2,
                     )
                 }
+                // KMK -->
                 Text(
-                    text = "Текущий максимум: ~гл. ${activeMatch.currentMaxChapter.toInt()}",
+                    text = stringResource(KMR.strings.takimi_radar_local_max, formatChapterNumber(activeMatch.currentMaxChapter)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (isChecking) {
+                    RadarScanProgress(statusText, sortedAlts.size.coerceAtLeast(1))
+                } else if (!statusText.isNullOrBlank()) {
+                    Text(
+                        text = statusText.substringBefore('\n'),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (sortedAlts.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        sortedAlts.forEachIndexed { idx, alt ->
-                            FilterChip(
-                                selected = idx == selectedAltIndex,
-                                onClick = { selectedAltIndex = idx },
-                                label = { Text(if (alt.aheadBy > 0) "${alt.sourceName} (+${alt.aheadBy})" else alt.sourceName) },
-                            )
+                    val visible = when {
+                        showAll || sortedAlts.size <= 3 -> sortedAlts
+                        chosen != null && chosen !in sortedAlts.take(3) -> sortedAlts.take(2) + chosen
+                        else -> sortedAlts.take(3)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        visible.forEach { alt ->
+                            key(alt.sourceId, alt.remoteUrl) {
+                                FilterChip(
+                                    selected = alt == chosen,
+                                    enabled = !openingBridge,
+                                    onClick = { selected = alt.sourceId to alt.remoteUrl },
+                                    label = { Text(if (alt.aheadBy > 0) "${alt.sourceName} (+${alt.aheadBy})" else alt.sourceName) },
+                                )
+                            }
+                        }
+                        if (sortedAlts.size > 3) {
+                            TextButton(onClick = { showAll = !showAll }) {
+                                Text(
+                                    if (showAll) {
+                                        stringResource(KMR.strings.takimi_radar_hide_details)
+                                    } else {
+                                        stringResource(KMR.strings.takimi_radar_all, sortedAlts.size)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.Start,
-                ) {
-                    if (activeMatch.remoteUrl.isNotBlank() && onAutoMigrate != null) {
-                        TextButton(
-                            onClick = {
-                                migrateError = null
-                                showAutoMigrateDialog = true
-                            },
-                        ) {
-                            Text("Автомиграция")
-                        }
-                    } else if (onMigrate != null) {
-                        TextButton(onClick = onMigrate) {
-                            Text("Миграция")
-                        }
-                    }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (activeMatch.remoteUrl.isNotBlank() && onOpenSource != null) {
                         val bridgeScope = rememberCoroutineScope()
                         val bridgeContext = LocalContext.current
-                        TextButton(
-                            onClick = {
-                                bridgeScope.launch {
-                                    bridgeContext.toast("Мост: открываю след. главу на ${activeMatch.sourceName}...")
-                                    val opened = TakimiV21Coordinator.openBridgeNextChapter(
-                                        context = bridgeContext,
-                                        primaryMangaId = mangaId,
-                                        bridgeSourceId = activeMatch.sourceId,
-                                        bridgeUrl = activeMatch.remoteUrl,
-                                        bridgeTitle = activeMatch.remoteTitle.ifBlank { activeMatch.queryTitle },
-                                        bridgeThumbnailUrl = activeMatch.remoteThumbnailUrl,
-                                        bridgeSourceName = activeMatch.sourceName,
-                                        afterChapterNumber = activeMatch.currentMaxChapter,
-                                    )
-                                    if (!opened) {
-                                        onOpenSource(activeMatch)
+                        if (activeMatch.aheadBy > 0) {
+                            TextButton(
+                                enabled = !openingBridge,
+                                onClick = {
+                                    selected = activeMatch.sourceId to activeMatch.remoteUrl
+                                    openingBridge = true
+                                    bridgeScope.launch {
+                                        try {
+                                            val opened = TakimiV21Coordinator.openBridgeNextChapter(
+                                                context = bridgeContext,
+                                                primaryMangaId = mangaId,
+                                                bridgeSourceId = activeMatch.sourceId,
+                                                bridgeUrl = activeMatch.remoteUrl,
+                                                bridgeTitle = activeMatch.remoteTitle.ifBlank { activeMatch.queryTitle },
+                                                bridgeThumbnailUrl = activeMatch.remoteThumbnailUrl,
+                                                bridgeSourceName = activeMatch.sourceName,
+                                                afterChapterNumber = activeMatch.currentMaxChapter,
+                                            )
+                                            if (!opened) onOpenSource(activeMatch)
+                                        } finally {
+                                            openingBridge = false
+                                        }
                                     }
+                                },
+                            ) {
+                                if (openingBridge) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text(stringResource(KMR.strings.takimi_radar_bridge))
                                 }
-                            },
-                        ) {
-                            Text("Мост")
+                            }
                         }
-                        TextButton(onClick = { onOpenSource(activeMatch) }) {
-                            Text("Открыть")
+                        TextButton(enabled = !openingBridge, onClick = { onOpenSource(activeMatch) }) {
+                            Text(stringResource(KMR.strings.takimi_radar_open_source))
                         }
                     } else {
                         TextButton(onClick = { onSearchSource(activeMatch.queryTitle) }) {
                             Text("Найти")
                         }
                     }
-                    TextButton(
-                        enabled = !isChecking,
-                        onClick = onCheckRadar,
-                    ) {
-                        Text("Обновить")
+                    TextButton(onClick = onCheckRadar) { Text(actionLabel) }
+                    if (activeMatch.remoteUrl.isNotBlank() && onAutoMigrate != null) {
+                        TextButton(
+                            enabled = !openingBridge,
+                            onClick = {
+                                migrateError = null
+                                // Freeze this selection. Later previews may reorder the alternatives.
+                                migrationTarget = activeMatch
+                            },
+                        ) { Text("Автомиграция") }
+                    } else if (onMigrate != null) {
+                        TextButton(enabled = !openingBridge, onClick = onMigrate) {
+                            Text("Миграция")
+                        }
                     }
                     if (onIgnore != null) {
-                        TextButton(onClick = onIgnore) {
-                            Text("Игнор")
-                        }
+                        TextButton(onClick = onIgnore) { Text("Игнор") }
                     } else {
-                        TextButton(onClick = onDismiss) {
-                            Text("Скрыть")
-                        }
+                        TextButton(onClick = onDismiss) { Text("Скрыть") }
                     }
                     if (onIgnoreSource != null) {
-                        TextButton(onClick = { onIgnoreSource(activeMatch.sourceId) }) {
-                            Text("Искл. источник")
+                        TextButton(onClick = { onIgnoreSource(activeMatch.sourceId) }) { Text("Искл. источник") }
+                    }
+                }
+                if (review != null) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    RadarReviewText(review)
+                    if (onOpenSource != null && review.candidate.remoteUrl.isNotBlank()) {
+                        TextButton(onClick = { onOpenSource(review.candidate) }) {
+                            Text(stringResource(KMR.strings.takimi_radar_open_source))
                         }
                     }
                 }
+                // KMK <--
             }
         }
 
         // KMK -->
-        if (showAutoMigrateDialog) {
+        migrationTarget?.let { target ->
             AlertDialog(
-                onDismissRequest = { if (!isMigrating) showAutoMigrateDialog = false },
-                title = { Text("Миграция на ${activeMatch.sourceName}") },
+                onDismissRequest = { if (!isMigrating) migrationTarget = null },
+                title = { Text("Миграция на ${target.sourceName}") },
                 text = {
                     Column(
                         modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Перенести тайтл на «${activeMatch.remoteTitle.ifBlank { activeMatch.queryTitle }}» (${activeMatch.sourceName}, до гл. ${activeMatch.remoteMaxChapter.toInt()})?",
+                            text = "Перенести тайтл на «${target.remoteTitle.ifBlank { target.queryTitle }}» (${target.sourceName}, до гл. ${target.remoteMaxChapter.toInt()})?",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Text(
@@ -1894,12 +2001,12 @@ private fun SourceRadarSection(
                         onClick = {
                             isMigrating = true
                             migrateError = null
-                            onAutoMigrate?.invoke(activeMatch, true) { err ->
+                            onAutoMigrate?.invoke(target, true) { err ->
                                 isMigrating = false
                                 if (err != null) {
                                     migrateError = err
                                 } else {
-                                    showAutoMigrateDialog = false
+                                    migrationTarget = null
                                 }
                             }
                         },
@@ -1915,9 +2022,9 @@ private fun SourceRadarSection(
                                 onClick = {
                                     isMigrating = true
                                     migrateError = null
-                                    onAutoMigrate.invoke(activeMatch, false) { err ->
+                                    onAutoMigrate.invoke(target, false) { err ->
                                         isMigrating = false
-                                        if (err != null) migrateError = err else showAutoMigrateDialog = false
+                                        if (err != null) migrateError = err else migrationTarget = null
                                     }
                                 },
                             ) {
@@ -1928,7 +2035,7 @@ private fun SourceRadarSection(
                             TextButton(
                                 enabled = !isMigrating,
                                 onClick = {
-                                    showAutoMigrateDialog = false
+                                    migrationTarget = null
                                     onMigrate()
                                 },
                             ) {
@@ -1937,7 +2044,7 @@ private fun SourceRadarSection(
                         }
                         TextButton(
                             enabled = !isMigrating,
-                            onClick = { showAutoMigrateDialog = false },
+                            onClick = { migrationTarget = null },
                         ) {
                             Text("Отмена")
                         }
@@ -1949,54 +2056,23 @@ private fun SourceRadarSection(
     } else {
         // KMK -->
         Column(modifier = modifier.fillMaxWidth()) {
-            var expanded by remember(mangaId, statusText) { mutableStateOf(false) }
-            if (review != null) {
-                val candidate = review.candidate
-                val numbers = remember { java.text.NumberFormat.getNumberInstance().apply { isGroupingUsed = false } }
-                Text(
-                    text = stringResource(
-                        KMR.strings.takimi_radar_review,
-                        candidate.sourceName,
-                        numbers.format(candidate.remoteMaxChapter),
-                        numbers.format(candidate.currentMaxChapter),
-                    ),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = when (review.reason) {
-                        RadarReviewReason.NUMBERING -> stringResource(KMR.strings.takimi_radar_numbering)
-                        RadarReviewReason.MISSING_BOUNDARY ->
-                            stringResource(KMR.strings.takimi_radar_missing_boundary, candidate.currentMaxChapter.toInt())
-                        RadarReviewReason.MISSING_NEXT ->
-                            stringResource(KMR.strings.takimi_radar_missing_next, candidate.currentMaxChapter.toInt() + 1)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            var expanded by remember(mangaId, isChecking) { mutableStateOf(false) }
+            if (isChecking) RadarScanProgress(statusText, 0)
+            if (review != null) RadarReviewText(review)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (review != null && onOpenSource != null) {
+                if (review != null && onOpenSource != null && review.candidate.remoteUrl.isNotBlank()) {
                     TextButton(onClick = { onOpenSource(review.candidate) }) {
                         Text(stringResource(KMR.strings.takimi_radar_open_source))
                     }
                 }
-                TextButton(onClick = onCheckRadar, enabled = !isChecking) {
-                    Text(
-                        when {
-                            isChecking -> "Радар: поиск..."
-                            checkedEmpty || review != null -> stringResource(KMR.strings.takimi_radar_retry)
-                            else -> "Радар источников"
-                        },
-                    )
-                }
-                if (!statusText.isNullOrBlank() && (review != null || '\n' in statusText)) {
+                TextButton(onClick = onCheckRadar) { Text(actionLabel) }
+                if (!isChecking && !statusText.isNullOrBlank() && (review != null || '\n' in statusText)) {
                     TextButton(onClick = { expanded = !expanded }) {
                         Text(stringResource(if (expanded) KMR.strings.takimi_radar_hide_details else KMR.strings.takimi_radar_details))
                     }
                 }
             }
-            if (!statusText.isNullOrBlank() && (review == null || expanded)) {
+            if (!isChecking && !statusText.isNullOrBlank() && (review == null || expanded)) {
                 Text(
                     text = if (expanded) statusText else statusText.substringBefore('\n'),
                     style = MaterialTheme.typography.bodySmall,
