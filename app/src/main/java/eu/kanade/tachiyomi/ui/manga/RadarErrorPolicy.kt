@@ -26,7 +26,7 @@ internal object RadarErrorPolicy {
             httpStatus.findAll(msg).mapNotNullTo(this) { it.groupValues[1].toIntOrNull() }
         }
         val loginHint = eu.kanade.tachiyomi.network.SourceFailureSignal.requestsLogin(msg) ||
-            "авториз" in msg || "login" in msg || "webview" in msg ||
+            "авториз" in msg || "login" in msg || ("webview" in msg && codes.isEmpty()) ||
             "authentication" in msg || "unauthorized" in msg
         return when {
             451 in codes -> Kind.ACCESS_RESTRICTED

@@ -695,10 +695,11 @@ class MangaScreenModel(
             }
             // KMK -->
             if (!fetchChapters) return
-            val formattedErr = with(context) { e.formattedMessage }
-            writeErrorToDB(state.manga to formattedErr)
-            val brokenMsg = if (formattedErr.isNullOrBlank()) message else formattedErr
-            SourceRadar.markBrokenError(state.manga.id, brokenMsg)
+            // The translated HTTP snackbar suggests WebView for every status, including 404.
+            // Keep display advice out of the evidence used for source health and URL repair.
+            val evidence = if (e is eu.kanade.tachiyomi.network.HttpException) "HTTP error ${e.code}" else message
+            writeErrorToDB(state.manga to evidence)
+            SourceRadar.markBrokenError(state.manga.id, evidence)
             // KMK <--
         }
     }

@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings.Phase
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.data.library.measurePhase
+import eu.kanade.tachiyomi.network.MangaUpdateAccess
 import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
@@ -194,34 +195,38 @@ class UpdateMangaFromRemote(
                 // ReManga's details parser fills the translation-branch cache used by its chapter list.
                 val detailsFirst = fetchDetails && fetchChapters &&
                     source.javaClass.name == TakimiUpdateAccelerator.REMANGA_CLASS
-                suspend fun fetch() = fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+                suspend fun fetch() = fetchRemoteUnlocked(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
                 suspend fun plannedFetch() = if (detailsFirst || phaseTimings != null) {
                     val plan = CatalogueUpdatePlan(detailsFirst, phaseTimings?.let { it::recordRemotePart })
                     withContext(plan) { fetch() }
                 } else {
                     fetch()
                 }
-                phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
-                    // KMK --> The timer belongs only to the network phase, never to database writes.
-                    if (budget == null) return@measurePhase plannedFetch()
-                    val sample = phaseTimings?.fetchTimings?.Sample(budget.totalMillis)
-                    var deadline = false
-                    var successful = false
-                    try {
-                        budget.run(
-                            onCancelling = sample?.let { it::cancelling },
-                            onEvent = sample?.let { it::httpEvent },
-                            onNotFound = phaseTimings?.let { it::recordNotFound },
-                        ) { plannedFetch() }
-                            .also { successful = true }
-                    } catch (e: LibraryFetchDeadline) {
-                        deadline = true
-                        throw e
-                    } finally {
-                        sample?.finish(deadline, successful)
+                // KMK --> Waiting for a foreground lookup is not time spent fetching the library title.
+                MangaUpdateAccess.run(source, manga.url) {
+                    phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
+                        // KMK --> The timer belongs only to the network phase, never to database writes.
+                        if (budget == null) return@measurePhase plannedFetch()
+                        val sample = phaseTimings?.fetchTimings?.Sample(budget.totalMillis)
+                        var deadline = false
+                        var successful = false
+                        try {
+                            budget.run(
+                                onCancelling = sample?.let { it::cancelling },
+                                onEvent = sample?.let { it::httpEvent },
+                                onNotFound = phaseTimings?.let { it::recordNotFound },
+                            ) { plannedFetch() }
+                                .also { successful = true }
+                        } catch (e: LibraryFetchDeadline) {
+                            deadline = true
+                            throw e
+                        } finally {
+                            sample?.finish(deadline, successful)
+                        }
+                        // KMK <--
                     }
-                    // KMK <--
                 }
+                // KMK <--
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -290,13 +295,32 @@ class UpdateMangaFromRemote(
         fetchDetails: Boolean,
         fetchChapters: Boolean,
         throttleFunc: suspend () -> Unit,
+    ): SMangaUpdate = MangaUpdateAccess.run(source, manga.url) {
+        fetchRemoteUnlocked(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+    }
+
+    private suspend fun fetchRemoteUnlocked(
+        source: Source,
+        manga: Manga,
+        chapters: List<Chapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+        throttleFunc: suspend () -> Unit,
     ): SMangaUpdate = withIOContext {
         val inputManga = manga.toSManga()
         val inputChapters = chapters.map(Chapter::toSChapter)
         if (source is EHentai) {
             source.getMangaUpdate(inputManga, inputChapters, fetchDetails, fetchChapters, throttleFunc)
         } else {
-            source.getMangaUpdate(inputManga, inputChapters, fetchDetails, fetchChapters)
+            val result = source.getMangaUpdate(inputManga, inputChapters, fetchDetails, fetchChapters)
+            if (fetchDetails && MangaUpdateAccess.unavailableDetails(source.javaClass.name, result.manga.description)) {
+                // The extension sometimes substitutes the login notice for the entire synopsis.
+                // Keep usable chapters, but never save this as metadata or count a cover refresh.
+                if (!fetchChapters || result.chapters.isEmpty()) throw IllegalStateException(result.manga.description)
+                SMangaUpdate(manga.toSManga(), result.chapters)
+            } else {
+                result
+            }
         }
     }
 

@@ -1508,7 +1508,7 @@ object TakimiV21Coordinator {
                 val source = Injekt.get<SourceManager>().get(bridgeSourceId)
                 if (source != null) {
                     runBridgeCatching {
-                        eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                        eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false, foreground = true) {
                             SourceRateLimiter.withPermitOrDefer(bridgeSourceId, SourceRequestPriority.USER_ACTION) {
                                 Injekt.get<UpdateMangaFromRemote>().invoke(
                                     source = source,
@@ -1654,7 +1654,7 @@ object TakimiV21Coordinator {
                         donorSourceMissing = true
                     } else {
                         val fetchRes = runBridgeCatching {
-                            eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                            eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false, foreground = true) {
                                 SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.USER_ACTION) {
                                     updateFromRemote.probeDonorChapters(
                                         source = source,
@@ -2009,7 +2009,7 @@ object TakimiV21Coordinator {
                 if (donorManga.source != candidate.sourceId || donorManga.url != candidate.remoteUrl) continue
                 val donorSource = sourceManager.get(donorManga.source) ?: continue
                 val refreshed = runBridgeCatching {
-                    eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
+                    eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false, foreground = true) {
                         SourceRateLimiter.withPermitOrDefer(donorSource.id, SourceRequestPriority.USER_ACTION) {
                             updateFromRemote(
                                 source = donorSource,

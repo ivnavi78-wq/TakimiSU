@@ -29,6 +29,7 @@ internal fun <T> List<T>.radarSourceBatches(
 internal suspend fun <S, T> List<S>.collectRadarResults(
     parallelism: Int,
     query: suspend (S) -> T,
+    keepGoing: () -> Boolean = { true },
     consume: suspend (S, T) -> Unit,
 ) = coroutineScope {
     require(parallelism > 0)
@@ -45,6 +46,10 @@ internal suspend fun <S, T> List<S>.collectRadarResults(
         }
         val (source, value) = pending.removeAt(index).await()
         consume(source, value)
+        if (!keepGoing()) {
+            pending.forEach { it.cancel() }
+            break
+        }
     }
 }
 // KMK <--

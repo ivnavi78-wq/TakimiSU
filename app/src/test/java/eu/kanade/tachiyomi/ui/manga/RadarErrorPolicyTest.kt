@@ -5,6 +5,15 @@ import org.junit.jupiter.api.Test
 
 class RadarErrorPolicyTest {
     @Test
+    fun `translated generic WebView advice is not evidence of login`() {
+        for (message in listOf("HTTP 404, проверьте сайт в WebView", "HTTP 404, check website in WebView")) {
+            assertEquals(RadarErrorPolicy.Kind.URL_CHANGED, RadarErrorPolicy.classify(message))
+        }
+        assertEquals(RadarErrorPolicy.Kind.TEMPORARY_NETWORK, RadarErrorPolicy.classify("HTTP 503, check website in WebView"))
+        assertEquals(RadarErrorPolicy.Kind.AUTH_REQUIRED, RadarErrorPolicy.classify("HTTP 401, проверьте сайт в WebView"))
+    }
+
+    @Test
     fun `restricted content is not proof of dead source`() {
         assertEquals(RadarErrorPolicy.Kind.ACCESS_RESTRICTED, RadarErrorPolicy.classify("HTTP error 451"))
         assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("HTTP error 451"))

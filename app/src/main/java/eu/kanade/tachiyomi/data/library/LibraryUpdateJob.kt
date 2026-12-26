@@ -1596,8 +1596,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
         internal suspend fun <T> withRadarNetworkAccess(
             automatic: Boolean,
+            foreground: Boolean = false,
             block: suspend () -> T,
         ): T {
+            // A single explicit reader action uses normal source permits, not the entire worker queue.
+            if (foreground && !automatic) return block()
             while (true) {
                 val wait = radarWaitMillis(automatic)
                 if (wait > 0L) {

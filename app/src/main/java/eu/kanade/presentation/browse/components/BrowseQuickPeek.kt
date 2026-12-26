@@ -34,6 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.presentation.manga.components.MangaCover
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
+import eu.kanade.tachiyomi.network.MangaUpdateAccess
+import eu.kanade.tachiyomi.network.serializedMangaUpdate
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.Dispatchers
@@ -176,14 +179,16 @@ fun BrowseQuickPeekDialog(
         }
 
         val result = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(18_000L) {
+            withTimeoutOrNull(if (source.javaClass.name == MangaUpdateAccess.REMANGA) 60_000L else 18_000L) {
                 runCatching {
-                    source.getMangaUpdate(
-                        manga = manga.toSManga(),
-                        chapters = emptyList(),
-                        fetchDetails = true,
-                        fetchChapters = true,
-                    )
+                    LibraryCallCancellation.duringFetch {
+                        source.serializedMangaUpdate(
+                            manga = manga.toSManga(),
+                            chapters = emptyList(),
+                            fetchDetails = true,
+                            fetchChapters = true,
+                        )
+                    }
                 }
             }
         }

@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
+import eu.kanade.tachiyomi.network.serializedMangaUpdate
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -153,7 +154,7 @@ internal class HttpPageLoader(
         return try {
             withTimeoutOrNull(8_000L) {
                 val refresh = readerRequest(useLimiter) {
-                    source.getMangaUpdate(manga.toSManga(), emptyList(), fetchDetails = false, fetchChapters = true)
+                    source.serializedMangaUpdate(manga.toSManga(), emptyList(), fetchDetails = false, fetchChapters = true)
                 }
                 if (refresh.manga.url != manga.url) return@withTimeoutOrNull null
                 val index = PageListRecovery.replacement(

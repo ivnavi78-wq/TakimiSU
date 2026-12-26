@@ -43,7 +43,7 @@ internal data class SourceFailureSignal(
     fun journalMessage(outer: String?, loginLabel: () -> String): String? {
         if (!authentication) return outer
         if (httpCode != 401 && requestsLogin(outer.orEmpty())) return outer
-        if (httpCode == 401 && "401" in outer.orEmpty()) return outer
+        if (httpCode == 401 && explicitStatus.find(clean(outer))?.groupValues?.get(1) == "401") return outer
         val label = loginLabel()
         return if (httpCode == null) label else "HTTP $httpCode · $label"
     }

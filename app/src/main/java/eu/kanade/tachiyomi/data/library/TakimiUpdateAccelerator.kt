@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.library
 
+import eu.kanade.tachiyomi.network.MangaUpdateAccess
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -59,11 +60,11 @@ object TakimiUpdateAccelerator {
         store.getInt(MANGA_TIMEOUT_SEC_KEY, LibraryFetchBudget.AUTO).get(),
     )
 
-    internal const val REMANGA_CLASS = "eu.kanade.tachiyomi.extension.ru.remanga.Remanga"
+    internal const val REMANGA_CLASS = MangaUpdateAccess.REMANGA
 
     /** KeiSource ReManga shares mutable branch and title maps and paginates within getMangaUpdate. */
     internal fun sourceWorkers(setting: Int, implementation: String?, parent: String?): Int =
-        if (setting == ADAPTIVE_SOURCE_CONCURRENCY && implementation == REMANGA_CLASS && parent == "keiyoushi.source.KeiSource") {
+        if (setting == ADAPTIVE_SOURCE_CONCURRENCY && implementation == REMANGA_CLASS && parent == MangaUpdateAccess.KEI_SOURCE) {
             1
         } else {
             baseSourceConcurrency(setting)

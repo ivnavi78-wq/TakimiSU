@@ -81,5 +81,28 @@ class RadarSourceBatchesTest {
         scan.cancelAndJoin()
         check(entered == listOf(1, 2) && exited.sorted() == entered)
     }
+
+    @Test
+    fun `discarding a stale snapshot cancels the pending worker and does not start the next source`() = runTest {
+        var valid = true
+        val started = mutableListOf<Int>()
+        var cleaned = false
+        (1..5).toList().collectRadarResults(
+            parallelism = 2,
+            query = { id ->
+                started.add(id)
+                if (id == 1) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cleaned = true
+                    }
+                }
+                id
+            },
+            keepGoing = { valid },
+        ) { _, _ -> valid = false }
+        check(cleaned && started == listOf(1, 2))
+    }
 }
 // KMK <--

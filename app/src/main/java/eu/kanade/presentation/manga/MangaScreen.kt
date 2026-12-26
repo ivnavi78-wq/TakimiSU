@@ -58,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -271,6 +272,22 @@ fun MangaScreen(
     val toolsDialogState = key(state.manga.id) {
         rememberSaveable(saver = MangaToolsDialogState.Saver) { MangaToolsDialogState() }
     }
+
+    // Keep a confirmed transfer visible if its preview disappears or the layout changes.
+    var migrationTarget by remember(state.manga.id, state.manga.source, state.manga.url) {
+        mutableStateOf<RadarMatch?>(null)
+    }
+    val radarMigration = onAutoMigrateRadarMatchClicked.takeIf { state.manga.favorite }
+    val requestRadarMigration: (RadarMatch) -> Unit = { migrationTarget = it }
+    migrationTarget?.let { target ->
+        RadarMigrationDialog(
+            target = target,
+            match = state.radarMatch,
+            onAutoMigrate = radarMigration,
+            onMigrate = onMigrateClicked.takeIf { state.manga.favorite },
+            onDismiss = { migrationTarget = null },
+        )
+    }
     // KMK <--
     var pendingTagForRuleDialog by remember { mutableStateOf<String?>(null) }
     val onCopyTagToClipboard: (tag: String) -> Unit = {
@@ -358,7 +375,9 @@ fun MangaScreen(
             onDismissRadarClicked = onDismissRadarClicked,
             onIgnoreRadarClicked = onIgnoreRadarClicked,
             onOpenRadarMatchClicked = onOpenRadarMatchClicked,
-            onAutoMigrateRadarMatchClicked = onAutoMigrateRadarMatchClicked,
+            // KMK -->
+            onRequestRadarMigration = requestRadarMigration.takeIf { radarMigration != null },
+            // KMK <--
             onIgnoreRadarSourceClicked = onIgnoreRadarSourceClicked,
             // TakimiSU <--
         )
@@ -434,7 +453,9 @@ fun MangaScreen(
             onDismissRadarClicked = onDismissRadarClicked,
             onIgnoreRadarClicked = onIgnoreRadarClicked,
             onOpenRadarMatchClicked = onOpenRadarMatchClicked,
-            onAutoMigrateRadarMatchClicked = onAutoMigrateRadarMatchClicked,
+            // KMK -->
+            onRequestRadarMigration = requestRadarMigration.takeIf { radarMigration != null },
+            // KMK <--
             onIgnoreRadarSourceClicked = onIgnoreRadarSourceClicked,
             // TakimiSU <--
         )
@@ -527,7 +548,9 @@ private fun MangaScreenSmallImpl(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
-    onAutoMigrateRadarMatchClicked: ((RadarMatch, Boolean, (String?) -> Unit) -> Unit)? = null,
+    // KMK -->
+    onRequestRadarMigration: ((RadarMatch) -> Unit)? = null,
+    // KMK <--
     onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
@@ -779,9 +802,11 @@ private fun MangaScreenSmallImpl(
                                 checkedEmpty = state.radarCheckedEmpty,
                                 onCheckRadar = onCheckRadarClicked,
                                 onSearchSource = { query -> onSearch(query, true) },
-                                onMigrate = onMigrateClicked,
+                                // KMK -->
+                                onMigrate = onMigrateClicked.takeIf { state.manga.favorite },
+                                onRequestMigration = onRequestRadarMigration,
+                                // KMK <--
                                 onOpenSource = onOpenRadarMatchClicked,
-                                onAutoMigrate = onAutoMigrateRadarMatchClicked,
                                 onIgnore = onIgnoreRadarClicked,
                                 onIgnoreSource = onIgnoreRadarSourceClicked,
                                 onDismiss = onDismissRadarClicked,
@@ -1081,7 +1106,9 @@ private fun MangaScreenLargeImpl(
     onDismissRadarClicked: () -> Unit = {},
     onIgnoreRadarClicked: () -> Unit = {},
     onOpenRadarMatchClicked: (RadarMatch) -> Unit = {},
-    onAutoMigrateRadarMatchClicked: ((RadarMatch, Boolean, (String?) -> Unit) -> Unit)? = null,
+    // KMK -->
+    onRequestRadarMigration: ((RadarMatch) -> Unit)? = null,
+    // KMK <--
     onIgnoreRadarSourceClicked: (Long) -> Unit = {},
     // TakimiSU <--
 ) {
@@ -1323,9 +1350,11 @@ private fun MangaScreenLargeImpl(
                                 checkedEmpty = state.radarCheckedEmpty,
                                 onCheckRadar = onCheckRadarClicked,
                                 onSearchSource = { query -> onSearch(query, true) },
-                                onMigrate = onMigrateClicked,
+                                // KMK -->
+                                onMigrate = onMigrateClicked.takeIf { state.manga.favorite },
+                                onRequestMigration = onRequestRadarMigration,
+                                // KMK <--
                                 onOpenSource = onOpenRadarMatchClicked,
-                                onAutoMigrate = onAutoMigrateRadarMatchClicked,
                                 onIgnore = onIgnoreRadarClicked,
                                 onIgnoreSource = onIgnoreRadarSourceClicked,
                                 onDismiss = onDismissRadarClicked,
@@ -1771,7 +1800,9 @@ private fun SourceRadarSection(
     onSearchSource: (String) -> Unit,
     onMigrate: (() -> Unit)? = null,
     onOpenSource: ((RadarMatch) -> Unit)? = null,
-    onAutoMigrate: ((RadarMatch, Boolean, (String?) -> Unit) -> Unit)? = null,
+    // KMK -->
+    onRequestMigration: ((RadarMatch) -> Unit)? = null,
+    // KMK <--
     onIgnore: (() -> Unit)? = null,
     onIgnoreSource: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -1797,9 +1828,6 @@ private fun SourceRadarSection(
         }
         val chosen = sortedAlts.firstOrNull { selected == (it.sourceId to it.remoteUrl) } ?: sortedAlts.firstOrNull()
         val activeMatch = chosen?.let { match.withAlternative(it) } ?: match
-        var migrationTarget by remember(mangaId) { mutableStateOf<RadarMatch?>(null) }
-        var isMigrating by remember(mangaId) { mutableStateOf(false) }
-        var migrateError by remember(mangaId) { mutableStateOf<String?>(null) }
         var openingBridge by remember(mangaId) { mutableStateOf(false) }
         // KMK <--
 
@@ -1922,14 +1950,10 @@ private fun SourceRadarSection(
                         }
                     }
                     TextButton(onClick = onCheckRadar) { Text(actionLabel) }
-                    if (activeMatch.remoteUrl.isNotBlank() && onAutoMigrate != null) {
+                    if (activeMatch.remoteUrl.isNotBlank() && onRequestMigration != null) {
                         TextButton(
                             enabled = !openingBridge,
-                            onClick = {
-                                migrateError = null
-                                // Freeze this selection. Later previews may reorder the alternatives.
-                                migrationTarget = activeMatch
-                            },
+                            onClick = { onRequestMigration(activeMatch) },
                         ) { Text("Автомиграция") }
                     } else if (onMigrate != null) {
                         TextButton(enabled = !openingBridge, onClick = onMigrate) {
@@ -1957,102 +1981,6 @@ private fun SourceRadarSection(
                 // KMK <--
             }
         }
-
-        // KMK -->
-        migrationTarget?.let { target ->
-            AlertDialog(
-                onDismissRequest = { if (!isMigrating) migrationTarget = null },
-                title = { Text("Миграция на ${target.sourceName}") },
-                text = {
-                    Column(
-                        modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "Перенести тайтл на «${target.remoteTitle.ifBlank { target.queryTitle }}» (${target.sourceName}, до гл. ${target.remoteMaxChapter.toInt()})?",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = "При переносе проверяется сохранность прогресса. Копирование оставляет оригинал в библиотеке и переносит только подтверждённые совпадения.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (isMigrating) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Text("Переношу главы и данные...", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        if (!migrateError.isNullOrBlank()) {
-                            Text(
-                                text = migrateError.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        enabled = !isMigrating && onAutoMigrate != null,
-                        onClick = {
-                            isMigrating = true
-                            migrateError = null
-                            onAutoMigrate?.invoke(target, true) { err ->
-                                isMigrating = false
-                                if (err != null) {
-                                    migrateError = err
-                                } else {
-                                    migrationTarget = null
-                                }
-                            }
-                        },
-                    ) {
-                        Text("Перенести сюда")
-                    }
-                },
-                dismissButton = {
-                    FlowRow(horizontalArrangement = Arrangement.End) {
-                        if (onAutoMigrate != null) {
-                            TextButton(
-                                enabled = !isMigrating,
-                                onClick = {
-                                    isMigrating = true
-                                    migrateError = null
-                                    onAutoMigrate.invoke(target, false) { err ->
-                                        isMigrating = false
-                                        if (err != null) migrateError = err else migrationTarget = null
-                                    }
-                                },
-                            ) {
-                                Text("Копировать, сохранив оригинал")
-                            }
-                        }
-                        if (onMigrate != null) {
-                            TextButton(
-                                enabled = !isMigrating,
-                                onClick = {
-                                    migrationTarget = null
-                                    onMigrate()
-                                },
-                            ) {
-                                Text("Ручной поиск")
-                            }
-                        }
-                        TextButton(
-                            enabled = !isMigrating,
-                            onClick = { migrationTarget = null },
-                        ) {
-                            Text("Отмена")
-                        }
-                    }
-                },
-            )
-        }
-        // KMK <--
     } else {
         // KMK -->
         Column(modifier = modifier.fillMaxWidth()) {
@@ -2084,6 +2012,105 @@ private fun SourceRadarSection(
     }
 }
 // TakimiSU <--
+
+// KMK -->
+@Composable
+private fun RadarMigrationDialog(
+    target: RadarMatch,
+    match: RadarMatch?,
+    onAutoMigrate: ((RadarMatch, Boolean, (String?) -> Unit) -> Unit)?,
+    onMigrate: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    var isMigrating by remember(target) { mutableStateOf(false) }
+    var migrateError by remember(target) { mutableStateOf<String?>(null) }
+
+    // A later result may reorder the alternatives. Never substitute a different destination.
+    val available = onAutoMigrate != null && match != null && match.mangaId == target.mangaId &&
+        (
+            (match.sourceId == target.sourceId && match.remoteUrl == target.remoteUrl) ||
+                match.alternatives.any { it.sourceId == target.sourceId && it.remoteUrl == target.remoteUrl }
+            )
+    if (!available && !isMigrating && migrateError == null) {
+        SideEffect { onDismiss() }
+        return
+    }
+
+    fun submit(replace: Boolean) {
+        if (!available || isMigrating) return
+        isMigrating = true
+        migrateError = null
+        onAutoMigrate(target, replace) { error ->
+            migrateError = error
+            isMigrating = false
+            if (error == null) onDismiss()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isMigrating) onDismiss() },
+        title = { Text("Миграция на ${target.sourceName}") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Перенести тайтл на «${target.remoteTitle.ifBlank { target.queryTitle }}» (${target.sourceName}, до гл. ${target.remoteMaxChapter.toInt()})?",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = "При переносе проверяется сохранность прогресса. Копирование оставляет оригинал в библиотеке и переносит только подтверждённые совпадения.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (isMigrating) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("Переношу главы и данные...", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (!migrateError.isNullOrBlank()) {
+                    Text(
+                        text = migrateError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = available && !isMigrating, onClick = { submit(replace = true) }) {
+                Text("Перенести сюда")
+            }
+        },
+        dismissButton = {
+            FlowRow(horizontalArrangement = Arrangement.End) {
+                TextButton(enabled = available && !isMigrating, onClick = { submit(replace = false) }) {
+                    Text("Копировать, сохранив оригинал")
+                }
+                if (onMigrate != null) {
+                    TextButton(
+                        enabled = !isMigrating,
+                        onClick = {
+                            onDismiss()
+                            onMigrate()
+                        },
+                    ) {
+                        Text("Ручной поиск")
+                    }
+                }
+                TextButton(enabled = !isMigrating, onClick = onDismiss) {
+                    Text("Отмена")
+                }
+            }
+        },
+    )
+}
+// KMK <--
 
 // SY -->
 typealias MetadataDescriptionComposable = @Composable (
