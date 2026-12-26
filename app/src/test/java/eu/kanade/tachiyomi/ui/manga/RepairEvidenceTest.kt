@@ -45,6 +45,7 @@ class RepairEvidenceTest {
             IOException("HTTP 451"),
             IOException("Login required"),
             SocketTimeoutException("timeout"),
+            java.io.InterruptedIOException("timeout"),
             CancellationException("cancelled"),
             IOException("No chapters"),
         )) {

@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.TakimiTimings
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.network.InFlightRequests
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
@@ -83,7 +84,9 @@ import kotlin.math.max
 
 private const val RADAR_CACHE_TTL_MILLIS = 36L * 60L * 60L * 1000L
 private const val RADAR_MAX_SOURCES = 12
-private const val RADAR_PER_SOURCE_TIMEOUT_MILLIS = 20_000L
+// KMK --> The budget covers search, confirmation and pagination. A socket still has its own 30 s timeout.
+private const val RADAR_PER_SOURCE_TIMEOUT_MILLIS = 60_000L
+// KMK <--
 private const val RADAR_REQUEST_DELAY_MILLIS = 750L
 
 @Immutable
@@ -923,7 +926,9 @@ class SourceRadar(
     private suspend fun <T> radarRequest(sourceId: Long, block: suspend () -> T): T =
         SourceRateLimiter.withPermitOrDefer(sourceId, SourceRequestPriority.BACKGROUND) {
             try {
-                block()
+                // KMK --> In-flight lookups can be shared. Bind their sockets to the producer, not its first waiter.
+                LibraryCallCancellation.duringFetch(block = block)
+                // KMK <--
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -939,7 +944,10 @@ class SourceRadar(
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            if (SourceFailureSignal.from(e).stopImmediateRetry || isSourceRestriction(e)) throw e
+            // KMK --> Do not consume another socket timeout or retry a cancelled network call.
+            currentCoroutineContext().ensureActive()
+            if (SourceFailureSignal.isTimeout(e) || SourceFailureSignal.from(e).stopImmediateRetry || isSourceRestriction(e)) throw e
+            // KMK <--
             delay(750L)
             block()
         }
@@ -997,7 +1005,7 @@ class SourceRadar(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is SourceRateLimiter.SourceCooldownException || isSourceRestriction(e)) throw e
+                if (e is SourceRateLimiter.SourceCooldownException || SourceFailureSignal.isTimeout(e) || isSourceRestriction(e)) throw e
                 lastError = e
                 continue
             }
@@ -1055,7 +1063,7 @@ class SourceRadar(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        if (e is SourceRateLimiter.SourceCooldownException || isSourceRestriction(e)) throw e
+                        if (e is SourceRateLimiter.SourceCooldownException || SourceFailureSignal.isTimeout(e) || isSourceRestriction(e)) throw e
                         continue
                     }
                     if (detail.url == candidate.url && detail.url != excludeUrl &&

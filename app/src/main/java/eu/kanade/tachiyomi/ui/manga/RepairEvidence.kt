@@ -133,7 +133,9 @@ internal object AutomaticRepairPolicy {
         if (coolingDown) return null
         if (error == null) return RadarErrorCategory.DEAD_OR_MISSING_SOURCE.takeIf { sourceMissing }
         val causes = generateSequence(error) { it.cause?.takeUnless { cause -> cause === it } }.take(8).toList()
-        if (causes.any { it is CancellationException || it is java.net.SocketTimeoutException }) return null
+        // KMK --> A nested whole-call timeout must veto a misleading outer 404.
+        if (SourceFailureSignal.isTimeout(error) || causes.any { it is CancellationException }) return null
+        // KMK <--
         val signal = SourceFailureSignal.from(error)
         if (signal.deferred || signal.authentication || signal.challenge || signal.rateLimited ||
             signal.httpCode in setOf(401, 403, 429, 451) || signal.httpCode?.let { it in 500..599 } == true

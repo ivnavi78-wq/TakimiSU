@@ -81,6 +81,7 @@ import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.backup.writeNewDocument
 import eu.kanade.tachiyomi.data.download.SmartAheadDownloadPlanner
 import eu.kanade.tachiyomi.data.download.TakimiDownloadCleaner
+import eu.kanade.tachiyomi.data.library.LibraryFetchBudget
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.ui.library.FrozenReview
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
@@ -216,7 +217,7 @@ object TakimiBootstrap {
                 // KMK --> Export an unset choice as the actual adaptive default, not a fixed worker count.
                 TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY to TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY,
                 // KMK <--
-                TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY to 20,
+                TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY to LibraryFetchBudget.AUTO,
                 TakimiUpdateAccelerator.CIRCUIT_BREAKER_THRESHOLD_KEY to 3,
                 TakimiTextCruiseControl.STRENGTH_PREF_KEY to 1,
                 TakimiDownloadCleaner.KEEP_LAST_PREF_KEY to 2,
@@ -1127,14 +1128,22 @@ object SettingsTakimiLibraryScreen : Screen() {
                             },
                         ),
                         Preference.PreferenceItem.ListPreference(
-                            preference = prefStore.getInt(TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY, 20),
+                            preference = prefStore.getInt(TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY, LibraryFetchBudget.AUTO),
                             entries = persistentMapOf(
+                                LibraryFetchBudget.AUTO to stringResource(KMR.strings.takimi_timeout_auto),
                                 15 to "15 секунд",
-                                20 to "20 секунд (рекомендуется)",
+                                20 to "20 секунд",
                                 30 to "30 секунд",
                                 0 to "Без ограничения",
                             ),
                             title = TakimiSetting.LIBRARY_TITLE_TIMEOUT.title,
+                            subtitleProvider = { value, entries ->
+                                if (value == LibraryFetchBudget.AUTO) {
+                                    stringResource(KMR.strings.takimi_timeout_auto_hint)
+                                } else {
+                                    entries[value] ?: stringResource(KMR.strings.takimi_timeout_fixed, value)
+                                }
+                            },
                         ),
                         Preference.PreferenceItem.SwitchPreference(
                             preference = prefStore.getBoolean(TakimiUpdateAccelerator.CIRCUIT_BREAKER_ENABLED_KEY, true),

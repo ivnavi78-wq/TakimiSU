@@ -17,7 +17,7 @@ import java.io.IOException
 // KMK --> Some extensions call execute() while constructing their Observable, before any Rx subscription exists.
 object LibraryCallCancellation : EventListener.Factory {
     // A title may make concurrent calls. This is its last observed event, not a URL or a failure cause.
-    enum class Event { STARTED, DNS, CONNECT, REQUEST, RESPONSE, COMPLETE, FAILED }
+    enum class Event { STARTED, DNS, CONNECT, REQUEST, RESPONSE, COMPLETE, REJECTED, FAILED }
 
     private class Owner(val job: Job, val onEvent: ((Event) -> Unit)?)
     private val owner = ThreadLocal<Owner?>()
@@ -50,6 +50,7 @@ object LibraryCallCancellation : EventListener.Factory {
     private class Listener : EventListener() {
         private var report: ((Event) -> Unit)? = null
         private var handle: DisposableHandle? = null
+        private var successful = false
 
         // The job cannot finish until execute() returns, so detach the socket as soon as cancellation starts.
         @OptIn(InternalCoroutinesApi::class)
@@ -75,10 +76,15 @@ object LibraryCallCancellation : EventListener.Factory {
         }
 
         override fun responseHeadersEnd(call: Call, response: Response) {
+            successful = response.isSuccessful
             report?.invoke(Event.RESPONSE)
         }
 
-        override fun callEnd(call: Call) = release(call, Event.COMPLETE)
+        override fun cacheHit(call: Call, response: Response) {
+            successful = response.isSuccessful
+        }
+
+        override fun callEnd(call: Call) = release(call, if (successful) Event.COMPLETE else Event.REJECTED)
 
         override fun callFailed(call: Call, ioe: IOException) = release(call, Event.FAILED)
 

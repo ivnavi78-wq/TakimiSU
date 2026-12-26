@@ -61,10 +61,16 @@ internal data class SourceFailureSignal(
                 "manga not found" in text || "series not found" in text || "title not found" in text
         }
 
+        // OkHttp's whole-call timeout is an InterruptedIOException, unlike a socket read timeout.
+        fun isTimeout(error: Throwable): Boolean = generateSequence(error) { it.cause }.take(8).any {
+            it is java.net.SocketTimeoutException ||
+                (it is java.io.InterruptedIOException && it.message.equals("timeout", ignoreCase = true))
+        }
+
         fun failureKind(error: Exception): String {
             val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
             return when {
-                causes.any { it is java.net.SocketTimeoutException } -> "timeout"
+                isTimeout(error) -> "timeout"
                 causes.any { it is java.net.UnknownHostException } -> "dns"
                 causes.any { it is javax.net.ssl.SSLException } -> "tls"
                 causes.any { it is java.net.ConnectException || it is java.net.SocketException } -> "connection"
@@ -107,6 +113,7 @@ internal data class SourceFailureSignal(
         fun remoteReason(error: Exception): String {
             val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
             if (causes.any { it is java.net.SocketTimeoutException }) return "socket_timeout"
+            if (isTimeout(error)) return "call_timeout"
             val messages = causes.map { clean(it.message) }
             return classify(messages, causes).detail(messages) ?: when (val kind = failureKind(error)) {
                 "other" -> when (error.javaClass) {

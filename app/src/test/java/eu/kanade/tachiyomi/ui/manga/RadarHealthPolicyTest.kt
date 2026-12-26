@@ -13,6 +13,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class RadarHealthPolicyTest {
+    // KMK -->
+    @Test
+    fun `time spent on a paginated title does not put Radar on cooldown`() {
+        val limit = eu.kanade.tachiyomi.data.library.LibraryFetchDeadline()
+        assertFalse(RadarHealthPolicy.shouldRecord(limit))
+        assertFalse(RadarHealthPolicy.shouldRecord(IOException("wrapped", limit)))
+        assertTrue(RadarHealthPolicy.shouldRecord(SocketTimeoutException()))
+    }
+    // KMK <--
+
     @Test
     fun `wrapped title errors do not count as source outages`() {
         for (message in listOf("HTTP 403", "HTTP 404", "HTTP 410", "HTTP 451", "No chapters", "Source not installed", "Login required")) {

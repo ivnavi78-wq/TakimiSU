@@ -19,6 +19,8 @@ internal data class LibraryFetchReport(
     val cancellations: Int,
     val slowCancellations: Int,
     val maxCancellationMs: Long,
+    val successfulAfter20s: Int = 0,
+    val completedHttpCalls: Int = 0,
 )
 
 internal class LibraryFetchTimings(
@@ -26,6 +28,8 @@ internal class LibraryFetchTimings(
     private val awake: () -> Long = { SystemClock.uptimeMillis() },
 ) {
     private var samples = 0
+    private var slowSuccesses = 0
+    private val completedCalls = java.util.concurrent.atomic.AtomicInteger()
     private var maxElapsed = 0L
     private var maxAwake = 0L
     private var withSleep = 0
@@ -52,6 +56,7 @@ internal class LibraryFetchTimings(
             private set
 
         fun httpEvent(event: LibraryCallCancellation.Event) {
+            if (event == LibraryCallCancellation.Event.COMPLETE) completedCalls.incrementAndGet()
             lastEvent = event
         }
 
@@ -60,7 +65,7 @@ internal class LibraryFetchTimings(
             cancellingAt = awake()
         }
 
-        fun finish(deadline: Boolean) {
+        fun finish(deadline: Boolean, successful: Boolean = false) {
             val endAwake = awake()
             val total = (elapsed() - started).coerceAtLeast(0L)
             val active = (endAwake - startedAwake).coerceAtLeast(0L)
@@ -69,6 +74,7 @@ internal class LibraryFetchTimings(
             val cleanup = cancellingAt?.let { (endAwake - it).coerceAtLeast(0L) }
             synchronized(this@LibraryFetchTimings) {
                 samples++
+                if (successful && active >= 20_000L) slowSuccesses++
                 maxElapsed = maxOf(maxElapsed, total)
                 maxAwake = maxOf(maxAwake, active)
                 if (gap >= 100L) withSleep++
@@ -91,7 +97,7 @@ internal class LibraryFetchTimings(
     } else {
         LibraryFetchReport(
             samples, maxElapsed, maxAwake, withSleep, maxSleep, deadlines,
-            late, maxOverrun, cancellations, slowCancellations, maxCancellation,
+            late, maxOverrun, cancellations, slowCancellations, maxCancellation, slowSuccesses, completedCalls.get(),
         )
     }
 }

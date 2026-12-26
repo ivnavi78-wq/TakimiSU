@@ -1632,6 +1632,11 @@ object TakimiV21Coordinator {
 
             var donorFetchError: Throwable? = null
             var extensionFetchError: Throwable? = null
+            // KMK --> Keep the exact extension that produced the evidence, including a missing extension.
+            val probedSource = sourceManager.get(donor.source)
+            fun paused(id: Long) = SourceRateLimiter.remainingCooldownMillis(id) > 0L ||
+                eu.kanade.tachiyomi.ui.manga.RadarSourceHealth.shouldSkipInBatch(id)
+            // KMK <--
             var donorSourceMissing = false
             val repairPreferences = Injekt.get<PreferenceStore>()
             var repairCategory: RadarErrorCategory? = null
@@ -1644,7 +1649,7 @@ object TakimiV21Coordinator {
                 val probe = SourceRadar.startRepairProbe(donor.id, donor.source, donor.url)
                     ?: return@withIOContext null
                 try {
-                    val source = sourceManager.get(donor.source)
+                    val source = probedSource
                     if (source == null) {
                         donorSourceMissing = true
                     } else {
@@ -1674,7 +1679,7 @@ object TakimiV21Coordinator {
                     repairCategory = eu.kanade.tachiyomi.ui.manga.AutomaticRepairPolicy.category(
                         error = extensionFetchError,
                         sourceMissing = donorSourceMissing,
-                        coolingDown = SourceRateLimiter.remainingCooldownMillis(link.bridgeSourceId) > 0L,
+                        coolingDown = paused(link.bridgeSourceId) || sourceManager.get(donor.source) !== probedSource,
                     ).takeIf {
                         automaticEnabled && link.primaryMangaId > 0L &&
                             link.primaryMangaId.toString() !in ignored &&
@@ -1747,6 +1752,15 @@ object TakimiV21Coordinator {
                             !(primaryManga != null && candidate.sourceId == primaryManga.source && candidate.remoteUrl == primaryManga.url)
 
                         if (validReplacement && candidate != null) {
+                            // KMK --> A scan may have waited on multiple sources, or the user may have changed the bridge.
+                            if (!SourceRadar.isAutomaticRepairCurrent(acquiredLease) ||
+                                TakimiChapterBridgeStore.getLinkForPrimary(link.primaryMangaId) != link ||
+                                sourceManager.get(donor.source) !== probedSource || paused(donor.source) || paused(candidate.sourceId)
+                            ) {
+                                return@withIOContext null
+                            }
+                            val candidateSource = sourceManager.get(candidate.sourceId) ?: return@withIOContext null
+                            // KMK <--
                             val repairedDonor = runBridgeCatching {
                                 if (getManga.awaitAllExact(candidate.remoteUrl, candidate.sourceId).size > 1) return@runBridgeCatching null
                                 Injekt.get<NetworkToLocalManga>().invoke(
@@ -1762,7 +1776,7 @@ object TakimiV21Coordinator {
 
                             if (repairedDonor != null && repairedDonor.id != link.primaryMangaId) {
                                 val repairedSource = sourceManager.get(repairedDonor.source)
-                                if (repairedSource != null) {
+                                if (repairedSource != null && repairedSource === candidateSource) {
                                     val refreshed = runBridgeCatching {
                                         eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
                                             SourceRateLimiter.withPermitOrDefer(repairedSource.id, SourceRequestPriority.USER_ACTION) {
@@ -1827,8 +1841,10 @@ object TakimiV21Coordinator {
                                             link.primaryMangaId.toString() in liveIgnored || link.bridgeMangaId.toString() in liveIgnored ||
                                             candidate.sourceId.toString() in repairPreferences.getStringSet(SourceRadar.IGNORED_SOURCES_PREF_KEY, emptySet()).get() ||
                                             candidate.sourceId.toString() in Injekt.get<SourcePreferences>().disabledSources().get() ||
-                                            sourceManager.get(candidate.sourceId) == null ||
-                                            SourceRateLimiter.remainingCooldownMillis(candidate.sourceId) > 0L
+                                            repairedDonor.id.toString() in liveIgnored ||
+                                            sourceManager.get(candidate.sourceId) !== candidateSource ||
+                                            sourceManager.get(donor.source) !== probedSource ||
+                                            paused(donor.source) || paused(candidate.sourceId)
                                         ) {
                                             return@withLock false
                                         }

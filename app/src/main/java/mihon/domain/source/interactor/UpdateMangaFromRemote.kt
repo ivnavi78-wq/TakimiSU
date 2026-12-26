@@ -6,11 +6,12 @@ import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.library.LibraryFetchBudget
 import eu.kanade.tachiyomi.data.library.LibraryFetchDeadline
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings.Phase
+import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.data.library.measurePhase
-import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
@@ -20,7 +21,6 @@ import eu.kanade.tachiyomi.source.online.all.MergedSource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.source.models.RemoteMangaUpdate
 import tachiyomi.core.common.util.lang.withIOContext
@@ -163,13 +163,13 @@ class UpdateMangaFromRemote(
         manga: Manga,
         fetchDetails: Boolean,
         fetchWindow: Pair<Long, Long>,
-        timeoutMillis: Long,
+        budget: LibraryFetchBudget,
         onSourceFailure: (Exception) -> Unit,
         onSourceSuccess: () -> Unit = {},
         phaseTimings: LibrarySourcePhaseTimings? = null,
         automatic: Boolean = false,
     ): Result<RemoteMangaUpdate> = updateWithSource(
-        source, manga, fetchDetails, true, false, fetchWindow, {}, onSourceFailure, timeoutMillis, onSourceSuccess, phaseTimings,
+        source, manga, fetchDetails, true, false, fetchWindow, {}, onSourceFailure, budget, onSourceSuccess, phaseTimings,
         libraryRefresh = true, automatic = automatic,
     )
 
@@ -182,7 +182,7 @@ class UpdateMangaFromRemote(
         fetchWindow: Pair<Long, Long>,
         throttleFunc: suspend () -> Unit,
         onSourceFailure: ((Exception) -> Unit)? = null,
-        remoteTimeoutMillis: Long = 0L,
+        budget: LibraryFetchBudget? = null,
         onSourceSuccess: (() -> Unit)? = null,
         phaseTimings: LibrarySourcePhaseTimings? = null,
         libraryRefresh: Boolean = false,
@@ -192,8 +192,8 @@ class UpdateMangaFromRemote(
             val chapters = phaseTimings.measurePhase(Phase.CHAPTER_SNAPSHOT) { readChapterSnapshot(manga.id) }
             val update = try {
                 // ReManga's details parser fills the translation-branch cache used by its chapter list.
-                val detailsFirst = onSourceFailure != null && fetchDetails && fetchChapters &&
-                    source.javaClass.name == "eu.kanade.tachiyomi.extension.ru.remanga.Remanga"
+                val detailsFirst = fetchDetails && fetchChapters &&
+                    source.javaClass.name == TakimiUpdateAccelerator.REMANGA_CLASS
                 suspend fun fetch() = fetchRemote(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
                 suspend fun plannedFetch() = if (detailsFirst || phaseTimings != null) {
                     val plan = CatalogueUpdatePlan(detailsFirst, phaseTimings?.let { it::recordRemotePart })
@@ -202,25 +202,19 @@ class UpdateMangaFromRemote(
                     fetch()
                 }
                 phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
-                    // KMK --> Timestamp cancellation of the title job, even when an extension bypasses our HTTP client.
-                    val sample = phaseTimings?.fetchTimings?.Sample(remoteTimeoutMillis)
-                    val mark = sample?.let { it::cancelling }
+                    // KMK --> The timer belongs only to the network phase, never to database writes.
+                    if (budget == null) return@measurePhase plannedFetch()
+                    val sample = phaseTimings?.fetchTimings?.Sample(budget.totalMillis)
                     var deadline = false
+                    var successful = false
                     try {
-                        if (remoteTimeoutMillis > 0L) {
-                            withTimeoutOrNull(remoteTimeoutMillis) {
-                                LibraryCallCancellation.duringFetch(mark, sample?.let { it::httpEvent }) { plannedFetch() }
-                            } ?: run {
-                                deadline = true
-                                throw LibraryFetchDeadline(sample?.lastEventAtCancellation)
-                            }
-                        } else if (libraryRefresh) {
-                            LibraryCallCancellation.duringFetch(mark) { plannedFetch() }
-                        } else {
-                            plannedFetch()
-                        }
+                        budget.run(sample?.let { it::cancelling }, sample?.let { it::httpEvent }) { plannedFetch() }
+                            .also { successful = true }
+                    } catch (e: LibraryFetchDeadline) {
+                        deadline = true
+                        throw e
                     } finally {
-                        sample?.finish(deadline)
+                        sample?.finish(deadline, successful)
                     }
                     // KMK <--
                 }

@@ -8,6 +8,18 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class SourceFailureSignalTest {
+    // KMK -->
+    @Test
+    fun `call deadline and network read timeout stay distinct from unrelated interruptions`() {
+        val call = IllegalStateException("wrapped", java.io.InterruptedIOException("timeout"))
+        assertEquals("call_timeout", SourceFailureSignal.remoteReason(call))
+        assertEquals("timeout", SourceFailureSignal.failureKind(call))
+        assertEquals("socket_timeout", SourceFailureSignal.remoteReason(java.net.SocketTimeoutException()))
+        assertEquals("io", SourceFailureSignal.failureKind(java.io.InterruptedIOException("interrupted")))
+        assertEquals("http_404_login_hint", SourceFailureSignal.remoteReason(Exception("HTTP error 404. Для просмотра контента необходима авторизация через WebView")))
+    }
+    // KMK <--
+
     @Test
     fun `arbitrary numeric identifier is not HTTP status`() {
         val signal = SourceFailureSignal.from(IllegalStateException("Failed to parse item 403"))

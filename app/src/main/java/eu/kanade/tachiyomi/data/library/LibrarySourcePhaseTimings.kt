@@ -1,14 +1,9 @@
 package eu.kanade.tachiyomi.data.library
 
-import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicLongArray
-
-// KMK --> Retain the existing timeout handling, distinguish an expired app budget from transport timeouts.
-internal class LibraryFetchDeadline(val lastHttpEvent: LibraryCallCancellation.Event? = null) : java.net.SocketTimeoutException("Таймаут запроса источника")
-// KMK <--
 
 /** Run-local anonymous worker-time sums. Concurrent phases can overlap in wall time. */
 internal class LibrarySourcePhaseTimings(
@@ -48,6 +43,7 @@ internal class LibrarySourcePhaseTimings(
         synchronized(remoteFailures) {
             remoteFailures[key] = (remoteFailures[key] ?: 0) + 1
             if (stage == "fetch" && error is LibraryFetchDeadline) {
+                if (error.idle) remoteFailures["deadline.idle"] = (remoteFailures["deadline.idle"] ?: 0) + 1
                 val event = "deadline." + (error.lastHttpEvent?.name?.lowercase() ?: "unobserved")
                 remoteFailures[event] = (remoteFailures[event] ?: 0) + 1
             }

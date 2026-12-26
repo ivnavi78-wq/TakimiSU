@@ -11,6 +11,18 @@ import java.net.SocketTimeoutException
 class TakimiUpdateAcceleratorTest {
     // KMK -->
     @Test
+    fun `a modern ReManga queue is serial in auto without rewriting explicit choices or other sources`() {
+        val remanga = TakimiUpdateAccelerator.REMANGA_CLASS
+        val kei = "keiyoushi.source.KeiSource"
+        assertEquals(1, TakimiUpdateAccelerator.sourceWorkers(0, remanga, kei))
+        assertEquals(2, TakimiUpdateAccelerator.sourceWorkers(0, remanga, "HttpSource"))
+        assertEquals(2, TakimiUpdateAccelerator.sourceWorkers(0, "Other", kei))
+        for (fixed in 1..4) assertEquals(fixed, TakimiUpdateAccelerator.sourceWorkers(fixed, remanga, kei))
+    }
+    // KMK <--
+
+    // KMK -->
+    @Test
     fun `ordinary automatic queues retain background spacing and manual tail still yields`() {
         val normal = SourceRequestPriority.BACKGROUND
         assertEquals(normal, SourceRequestPriority.forLibraryUpdate(automatic = true, remainingSources = 1, throttled = false))

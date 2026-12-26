@@ -54,10 +54,21 @@ object TakimiUpdateAccelerator {
         healthyStreak >= 8 && !backoffActive
     // KMK <--
 
-    fun getMangaTimeoutMillis(preferenceStore: PreferenceStore = Injekt.get()): Long {
-        val sec = preferenceStore.getInt(MANGA_TIMEOUT_SEC_KEY, 20).get()
-        return if (sec <= 0) 0L else sec.coerceIn(8, 120) * 1000L
-    }
+    // KMK -->
+    internal fun fetchBudget(store: PreferenceStore) = LibraryFetchBudget.fromSeconds(
+        store.getInt(MANGA_TIMEOUT_SEC_KEY, LibraryFetchBudget.AUTO).get(),
+    )
+
+    internal const val REMANGA_CLASS = "eu.kanade.tachiyomi.extension.ru.remanga.Remanga"
+
+    /** KeiSource ReManga shares mutable branch and title maps and paginates within getMangaUpdate. */
+    internal fun sourceWorkers(setting: Int, implementation: String?, parent: String?): Int =
+        if (setting == ADAPTIVE_SOURCE_CONCURRENCY && implementation == REMANGA_CLASS && parent == "keiyoushi.source.KeiSource") {
+            1
+        } else {
+            baseSourceConcurrency(setting)
+        }
+    // KMK <--
 
     fun isCircuitBreakerEnabled(preferenceStore: PreferenceStore = Injekt.get()): Boolean {
         return preferenceStore.getBoolean(CIRCUIT_BREAKER_ENABLED_KEY, true).get()

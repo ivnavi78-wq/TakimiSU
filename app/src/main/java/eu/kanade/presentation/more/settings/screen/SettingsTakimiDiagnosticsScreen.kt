@@ -251,6 +251,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             .put("cancellations", cancellations)
             .put("cancel_return_gt_250ms", slowCancellations)
             .put("max_cancel_return_awake_ms", maxCancellationMs)
+            .put("successful_after_20s", successfulAfter20s)
+            .put("completed_http_calls", completedHttpCalls)
         fun LibraryUpdateSummary.Latency.json() = JSONObject()
             .put("samples", samples)
             .put("p50_ms", p50)
@@ -311,6 +313,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
             .put("per_source_concurrency", it.perSourceConcurrency ?: JSONObject.NULL)
             .put("adaptive_source_concurrency", it.adaptiveSourceConcurrency ?: JSONObject.NULL)
             .put("title_timeout_ms", it.titleTimeoutMillis ?: JSONObject.NULL)
+            .put("title_idle_ms", it.titleIdleMillis ?: JSONObject.NULL)
             .put("circuit_breaker_enabled", it.circuitBreakerEnabled ?: JSONObject.NULL)
             .put("circuit_breaker_threshold", it.circuitBreakerThreshold ?: JSONObject.NULL)
             .put("deferred_reasons", JSONObject(it.deferredReasons))
@@ -770,6 +773,8 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 )
                                 val fetchLabels = mapOf(
                                     "fetch.title_deadline" to stringResource(KMR.strings.takimi_fetch_deadline),
+                                    "deadline.idle" to stringResource(KMR.strings.takimi_deadline_idle),
+                                    "deadline.rejected" to stringResource(KMR.strings.takimi_deadline_rejected),
                                     "deadline.unobserved" to stringResource(KMR.strings.takimi_deadline_unobserved),
                                     "deadline.started" to stringResource(KMR.strings.takimi_deadline_started),
                                     "deadline.dns" to stringResource(KMR.strings.takimi_deadline_dns),
@@ -778,6 +783,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     "deadline.response" to stringResource(KMR.strings.takimi_deadline_response),
                                     "deadline.complete" to stringResource(KMR.strings.takimi_deadline_complete),
                                     "deadline.failed" to stringResource(KMR.strings.takimi_deadline_failed),
+                                    "fetch.call_timeout" to stringResource(KMR.strings.takimi_fetch_call_timeout),
                                     "fetch.socket_timeout" to stringResource(KMR.strings.takimi_fetch_socket_timeout),
                                     "fetch.legacy_api" to stringResource(KMR.strings.takimi_fetch_legacy_api),
                                     "fetch.licensed_empty" to stringResource(KMR.strings.takimi_fetch_licensed),
@@ -863,6 +869,12 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                             // KMK <--
                                             // KMK -->
                                             source.fetchTiming?.let { times ->
+                                                if (times.successfulAfter20s > 0) {
+                                                    Text(
+                                                        stringResource(KMR.strings.takimi_fetch_slow_success, times.successfulAfter20s),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                    )
+                                                }
                                                 if (times.withSleep > 0 || times.lateWhileAwake > 0 || times.deadlines > 0 || times.slowCancellations > 0) {
                                                     Text(
                                                         stringResource(

@@ -17,6 +17,9 @@ internal object RadarHealthPolicy {
         val causes = generateSequence(error) { cause ->
             cause.cause?.takeUnless { it === cause }
         }.take(8).toList()
+        // KMK --> A local limit across multiple pages is not an outage of the catalogue.
+        if (causes.any { it is eu.kanade.tachiyomi.data.library.LibraryFetchDeadline }) return false
+        // KMK <--
         if (causes.any { it is CancellationException && it !is TimeoutCancellationException }) return false
         if (causes.any {
                 val message = it.message.orEmpty()

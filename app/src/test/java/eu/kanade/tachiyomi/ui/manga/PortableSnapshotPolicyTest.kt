@@ -102,6 +102,7 @@ class PortableSnapshotPolicyTest {
 
     @Test
     fun `runtime setting ranges reject invalid values without changing valid boundaries`() {
+        assertTrue(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_manga_timeout_sec_v1", eu.kanade.tachiyomi.data.library.LibraryFetchBudget.AUTO))
         assertTrue(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_manga_timeout_sec_v1", 0))
         assertTrue(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_manga_timeout_sec_v1", 120))
         assertFalse(PortableSnapshotPolicy.acceptSettingValue("takimisu_update_manga_timeout_sec_v1", -1))

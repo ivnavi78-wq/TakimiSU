@@ -633,9 +633,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val maxConcurrentSources = TakimiUpdateAccelerator.getConcurrentSources(prefStore)
         val concurrencySetting = TakimiUpdateAccelerator.getSourceConcurrencySetting(prefStore)
         val perSourceConcurrency = TakimiUpdateAccelerator.baseSourceConcurrency(concurrencySetting)
-        val sourceSlots = LibrarySourceSlots { if (it in mangaDexSourceIds) 1 else perSourceConcurrency }
+        // KMK --> Merged references must use the same capacity as ordinary titles.
+        fun workerCount(id: Long): Int {
+            if (id in mangaDexSourceIds || id == MERGED_SOURCE_ID) return 1
+            val implementation = sourceManager.get(id)?.javaClass
+            return TakimiUpdateAccelerator.sourceWorkers(concurrencySetting, implementation?.name, implementation?.superclass?.name)
+        }
+        val sourceSlots = LibrarySourceSlots(::workerCount)
+        // KMK <--
         val adaptiveConcurrency = concurrencySetting == TakimiUpdateAccelerator.ADAPTIVE_SOURCE_CONCURRENCY
-        val mangaTimeoutMillis = TakimiUpdateAccelerator.getMangaTimeoutMillis(prefStore)
+        val fetchBudget = TakimiUpdateAccelerator.fetchBudget(prefStore)
         val cbEnabled = TakimiUpdateAccelerator.isCircuitBreakerEnabled(prefStore)
         val cbThreshold = TakimiUpdateAccelerator.getCircuitBreakerThreshold(prefStore)
 
@@ -786,14 +793,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     }
                                 }
 
-                                val effectiveConcurrency = if (
-                                    sourceId in mangaDexSourceIds ||
-                                    sourceId == MERGED_SOURCE_ID
-                                ) {
-                                    1
-                                } else {
-                                    perSourceConcurrency
-                                }
+                                // KMK -->
+                                val effectiveConcurrency = workerCount(sourceId)
+                                // KMK <--
                                 val nextMangaIndex = AtomicInteger(0)
                                 val throttleMutex = Mutex()
                                 val consecutiveFailures = AtomicInteger(0)
@@ -899,7 +901,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             updateManga(
                                                                 liveManga,
                                                                 fetchWindow,
-                                                                mangaTimeoutMillis,
+                                                                fetchBudget,
                                                                 phaseTimings,
                                                                 fetchDetails,
                                                                 sourceSlots,
@@ -1226,7 +1228,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                             concurrentSources = maxConcurrentSources,
                             perSourceConcurrency = perSourceConcurrency,
                             adaptiveSourceConcurrency = adaptiveConcurrency,
-                            titleTimeoutMillis = mangaTimeoutMillis.toLong(),
+                            titleTimeoutMillis = fetchBudget.totalMillis,
+                            titleIdleMillis = fetchBudget.idleMillis,
                             deferredReasons = deferredReasons.mapValues { it.value.get() },
                             failureReasons = failureReasons.mapValues { it.value.get() },
                             authenticationReasons = authenticationReasons.mapValues { it.value.get() },
@@ -1283,7 +1286,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private suspend fun updateManga(
         manga: Manga,
         fetchWindow: Pair<Long, Long>,
-        mangaTimeoutMillis: Long,
+        fetchBudget: LibraryFetchBudget,
         phaseTimings: LibrarySourcePhaseTimings?,
         fetchDetails: Boolean,
         sourceSlots: LibrarySourceSlots,
@@ -1310,13 +1313,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     throw LocalChapterUpdateException(e)
                 }
                 sourceSlots.withSlot(owner.source) {
-                    refreshLibraryOwner(owner, !owner.initialized && fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings).newChapters
+                    refreshLibraryOwner(owner, !owner.initialized && fetchDetails, fetchWindow, fetchBudget, phaseTimings).newChapters
                 }
             }
             return if (getManga.awaitStrict(manga.id)?.favorite == true) result else result.copy(chapters = emptyList())
         }
         val update = sourceSlots.withSlot(manga.source, adaptiveTail) {
-            refreshLibraryOwner(manga, fetchDetails, fetchWindow, mangaTimeoutMillis, phaseTimings, priority)
+            refreshLibraryOwner(manga, fetchDetails, fetchWindow, fetchBudget, phaseTimings, priority)
         }
         return MergedSource.ReferenceUpdates(if (update.manga.favorite) update.newChapters else emptyList())
     }
@@ -1325,7 +1328,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         manga: Manga,
         fetchDetails: Boolean,
         fetchWindow: Pair<Long, Long>,
-        mangaTimeoutMillis: Long,
+        fetchBudget: LibraryFetchBudget,
         phaseTimings: LibrarySourcePhaseTimings?,
         priority: SourceRequestPriority = SourceRequestPriority.BACKGROUND,
     ): RemoteMangaUpdate {
@@ -1339,7 +1342,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 manga = manga,
                 fetchDetails = fetchDetails,
                 fetchWindow = fetchWindow,
-                timeoutMillis = mangaTimeoutMillis,
+                budget = fetchBudget,
                 onSourceFailure = { error ->
                     remoteFailure = error
                     SourceRateLimiter.onRequestFailure(manga.source, SourceFailureSignal.from(error))

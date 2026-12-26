@@ -42,7 +42,10 @@ internal object PortableSnapshotPolicy {
         // KMK --> Zero is the supported adaptive mode, not an invalid fixed worker count.
         TakimiUpdateAccelerator.PER_SOURCE_CONCURRENCY_KEY -> value is Int && value in 0..4
         // KMK <--
-        "takimisu_update_manga_timeout_sec_v1" -> value is Int && (value == 0 || value in 8..120)
+        // KMK -->
+        TakimiUpdateAccelerator.MANGA_TIMEOUT_SEC_KEY ->
+            value is Int && (value == eu.kanade.tachiyomi.data.library.LibraryFetchBudget.AUTO || value == 0 || value in 8..120)
+        // KMK <--
         "takimisu_update_cb_threshold_v1" -> value is Int && value in 2..10
         "takimisu_autoscroll_text_cruise_strength_v1" -> value is Int && value in 0..2
         "takimisu_audit_stale_days_v1" -> value is Int && value in 14..730

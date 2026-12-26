@@ -150,7 +150,7 @@ class UpdateMangaFromRemoteTest {
                 )
             }
         }
-        updateMangaFromRemote.refreshLibraryChapters(source, manga, false, 0L to 0L, 0L, {}).getOrThrow()
+        updateMangaFromRemote.refreshLibraryChapters(source, manga, false, 0L to 0L, eu.kanade.tachiyomi.data.library.LibraryFetchBudget(0L), {}).getOrThrow()
         coVerify(exactly = 0) { mangaRepository.update(any()) }
         verify(exactly = 0) { coverCache.deleteFromCache(any(), any()) }
         coVerify(exactly = 1) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }

@@ -6,6 +6,26 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class LibraryFetchTimingsTest {
+    // KMK -->
+    @Test
+    fun `count successful calls and slow results separately from errors`() {
+        var time = 0L
+        val timings = LibraryFetchTimings({ time }, { time })
+        val sample = timings.Sample(120_000L)
+        sample.httpEvent(eu.kanade.tachiyomi.network.LibraryCallCancellation.Event.COMPLETE)
+        sample.httpEvent(eu.kanade.tachiyomi.network.LibraryCallCancellation.Event.REJECTED)
+        time = 26_000
+        sample.finish(false, successful = true)
+        val next = timings.Sample(120_000L)
+        time += 35_000
+        next.finish(true)
+        val report = checkNotNull(timings.report())
+        assertEquals(1, report.successfulAfter20s)
+        assertEquals(1, report.completedHttpCalls)
+        assertEquals(1, report.deadlines)
+    }
+    // KMK <--
+
     @Test
     fun `sleep alone never consumes an awake budget and cancellation cleanup excludes sleep`() {
         var elapsed = 0L

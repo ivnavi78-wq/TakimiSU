@@ -27,6 +27,9 @@ internal data class LibraryUpdateSummary(
     val concurrentSources: Int? = null,
     val perSourceConcurrency: Int? = null,
     val titleTimeoutMillis: Long? = null,
+    // KMK -->
+    val titleIdleMillis: Long? = null,
+    // KMK <--
     val deferredReasons: Map<String, Int> = emptyMap(),
     val circuitBreakerEnabled: Boolean? = null,
     val circuitBreakerThreshold: Int? = null,

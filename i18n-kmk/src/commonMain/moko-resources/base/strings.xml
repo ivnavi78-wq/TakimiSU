@@ -483,8 +483,8 @@
     <!-- KMK end -->
 
     <!-- KMK: library update progress, recovery and diagnostics -->
-    <string name="takimi_source_adaptive">Адаптивно · 2–3 потока</string>
-    <string name="takimi_source_limit_explained">В адаптивном режиме третий поток подключается после успешных ответов у крупного источника или в конце очереди. Выбранное вручную число потоков задаёт жёсткий предел.</string>
+    <string name="takimi_source_adaptive">Адаптивно · 1–3 потока</string>
+    <string name="takimi_source_limit_explained">Для ReManga на KeiSource используется один поток. Третий поток подключается после успешных ответов у крупного источника или в конце очереди. Выбранное вручную число потоков задаёт жёсткий предел.</string>
     <string name="takimi_update_settings">Настроить скорость обновления</string>
     <string name="takimi_update_single_source">Остался один источник · %1$s</string>
     <string name="takimi_update_remaining">Осталось %1$d из %2$d · в работе %3$d</string>
@@ -497,6 +497,12 @@
     <string name="takimi_update_stop">Остановить обновление</string>
     <string name="takimi_login_signals">Ответы с подсказкой или требованием входа</string>
     <string name="takimi_fetch_breakdown">Подробности неудачных запросов</string>
+    <string name="takimi_timeout_auto">Авто · по ответам источника</string>
+    <string name="takimi_timeout_auto_hint">Авто · 35 с на ответ. После каждой успешно загруженной страницы отсчёт начинается заново. Всего до 2 минут на тайтл.</string>
+    <string name="takimi_timeout_fixed">%1$d с на тайтл</string>
+    <string name="takimi_deadline_idle">Из них без успешного ответа за 35 с</string>
+    <string name="takimi_deadline_rejected">Перед таймаутом · ответ HTTP с ошибкой</string>
+    <string name="takimi_fetch_slow_success">Успешно получены за 20 с и дольше · %1$d</string>
     <string name="takimi_deadline_unobserved">Перед таймаутом · HTTP-события не видны приложению</string>
     <string name="takimi_deadline_started">Перед таймаутом · старт запроса</string>
     <string name="takimi_deadline_dns">Перед таймаутом · поиск адреса сервера</string>
@@ -506,6 +512,7 @@
     <string name="takimi_deadline_complete">Перед таймаутом · завершён HTTP-запрос</string>
     <string name="takimi_deadline_failed">Перед таймаутом · ошибка HTTP-запроса</string>
     <string name="takimi_fetch_deadline">Истёк лимит времени на тайтл</string>
+    <string name="takimi_fetch_call_timeout">Истекло время HTTP-вызова</string>
     <string name="takimi_fetch_socket_timeout">Сетевой таймаут</string>
     <string name="takimi_fetch_legacy_api">Старый адрес тайтла. Проверь замену в Радаре</string>
     <string name="takimi_fetch_licensed">Источник сообщил о лицензии и не вернул главы</string>
