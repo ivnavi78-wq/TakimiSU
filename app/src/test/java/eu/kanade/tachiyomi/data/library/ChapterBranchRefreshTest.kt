@@ -33,6 +33,77 @@ class ChapterBranchRefreshTest {
     }
 
     @Test
+    fun legacyRetryRequiresBothAnExactPlainExceptionAndTheChapterEndpoint() = runTest {
+        val plain = Exception("HTTP error 404")
+        val failures = listOf(
+            plain,
+            Exception("HTTP error 404. Для просмотра контента необходима авторизация через WebView🌎"),
+            Exception("HTTP error 404", HttpException(401)),
+            IllegalStateException("HTTP error 404"),
+            Exception("HTTP error 429"),
+            Exception("HTTP 404"),
+            HttpException(404),
+            kotlinx.coroutines.CancellationException("HTTP error 404"),
+        )
+        for (stage in NotFoundStage.entries + listOf(null)) {
+            for (failure in failures) {
+                val branch = ChapterBranchRefresh(legacy = true)
+                var reloads = 0
+                val result = runCatching {
+                    branch.fetch(
+                        loadChapters = {
+                            if (stage != null) branch.observe(stage)
+                            throw failure
+                        },
+                        reloadDetailsAndChapters = { ++reloads },
+                    )
+                }
+                if (failure === plain && stage == NotFoundStage.CHAPTERS) {
+                    check(reloads == 1 && result.getOrThrow() == 1)
+                } else {
+                    check(reloads == 0 && result.exceptionOrNull() === failure)
+                }
+            }
+        }
+        val modern = ChapterBranchRefresh()
+        modern.observe(NotFoundStage.CHAPTERS)
+        val result = runCatching { modern.fetch<Unit>({ throw plain }) { error("Unexpected retry") } }
+        check(result.exceptionOrNull() === plain)
+    }
+
+    @Test
+    fun legacyRetryNeedsFreshEvidenceAndPreservesLoginErrors() = runTest {
+        val missing = Exception("HTTP error 404")
+        val login = Exception("HTTP error 404. Please sign in")
+        for (second in listOf(missing, login)) {
+            for (stage in listOf(NotFoundStage.CHAPTERS, NotFoundStage.TITLE, null)) {
+                val branch = ChapterBranchRefresh(legacy = true)
+                var attempts = 0
+                val error = runCatching {
+                    branch.fetch<Unit>(
+                        loadChapters = {
+                            attempts++
+                            branch.observe(NotFoundStage.CHAPTERS)
+                            throw Exception("HTTP error 404")
+                        },
+                        reloadDetailsAndChapters = {
+                            attempts++
+                            if (stage != null) branch.observe(stage)
+                            throw second
+                        },
+                    )
+                }.exceptionOrNull()
+                check(attempts == 2)
+                if (stage == NotFoundStage.CHAPTERS && second === missing) {
+                    check(error is ChapterListMissing && error.cause === missing)
+                } else {
+                    check(error === second)
+                }
+            }
+        }
+    }
+
+    @Test
     fun aMissingBranchCannotRemoveTheTitleOrTriggerAnUnboundedRetry() = runTest {
         for (next in listOf(NotFoundStage.CHAPTERS, NotFoundStage.TITLE, null)) {
             val branch = ChapterBranchRefresh()

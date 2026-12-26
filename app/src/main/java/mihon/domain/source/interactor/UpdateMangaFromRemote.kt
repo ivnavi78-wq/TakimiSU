@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import kotlinx.coroutines.currentCoroutineContext
@@ -195,26 +196,28 @@ class UpdateMangaFromRemote(
         return try {
             val chapters = phaseTimings.measurePhase(Phase.CHAPTER_SNAPSHOT) { readChapterSnapshot(manga.id) }
             val update = try {
-                // ReManga's details parser fills the translation-branch cache used by its chapter list.
-                val detailsFirst = fetchDetails && fetchChapters &&
-                    source.javaClass.name == TakimiUpdateAccelerator.REMANGA_CLASS
-                suspend fun fetch() = fetchRemoteUnlocked(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
-                suspend fun plannedFetch() = if (detailsFirst || phaseTimings != null) {
+                // KMK --> On legacy ReManga the details parser refreshes the translation branches.
+                val remanga = source.javaClass.name == TakimiUpdateAccelerator.REMANGA_CLASS
+                suspend fun plannedFetch(requestDetails: Boolean = fetchDetails): SMangaUpdate {
+                    suspend fun fetch() = fetchRemoteUnlocked(source, manga, chapters, requestDetails, fetchChapters, throttleFunc)
+                    val detailsFirst = requestDetails && fetchChapters && remanga
+                    if (!detailsFirst && phaseTimings == null) return fetch()
                     val plan = CatalogueUpdatePlan(detailsFirst, phaseTimings?.let { it::recordRemotePart })
-                    withContext(plan) { fetch() }
-                } else {
-                    fetch()
+                    return withContext(plan) { fetch() }
                 }
+                // KMK <--
                 // KMK --> Waiting for a foreground lookup is not time spent fetching the library title.
                 MangaUpdateAccess.run(source, manga.url) {
                     phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
                         // KMK --> The timer belongs only to the network phase, never to database writes.
                         if (budget == null) return@measurePhase plannedFetch()
                         val sample = phaseTimings?.fetchTimings?.Sample(budget.totalMillis)
-                        val branch = if (!fetchDetails && fetchChapters && source.javaClass.name == MangaUpdateAccess.REMANGA &&
-                            source.javaClass.superclass?.name == MangaUpdateAccess.KEI_SOURCE
-                        ) {
-                            ChapterBranchRefresh()
+                        val branch = if (!fetchDetails && fetchChapters && remanga) {
+                            when (source.javaClass.superclass?.name) {
+                                MangaUpdateAccess.KEI_SOURCE -> ChapterBranchRefresh()
+                                HttpSource::class.java.name -> ChapterBranchRefresh(legacy = true)
+                                else -> null
+                            }
                         } else {
                             null
                         }
@@ -232,9 +235,9 @@ class UpdateMangaFromRemote(
                                 if (branch == null) {
                                     plannedFetch()
                                 } else {
-                                    branch.fetch(::plannedFetch) {
+                                    branch.fetch(loadChapters = { plannedFetch() }) {
                                         SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.BACKGROUND) {
-                                            fetchRemoteUnlocked(source, manga, chapters, true, true, throttleFunc)
+                                            plannedFetch(requestDetails = true)
                                         }
                                     }
                                 }

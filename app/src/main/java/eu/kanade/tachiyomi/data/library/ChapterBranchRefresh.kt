@@ -12,11 +12,22 @@ import java.util.concurrent.atomic.AtomicReference
  * endpoint justifies reloading the branch map. A title 404, a login message, 429 or a timeout
  * must propagate immediately. Both attempts share the original title deadline.
  */
-internal class ChapterBranchRefresh {
+internal class ChapterBranchRefresh(private val legacy: Boolean = false) {
     private val missing = AtomicReference<NotFoundStage>()
 
     fun observe(stage: NotFoundStage) {
         missing.set(stage)
+    }
+
+    // 1.4.116 uses a plain Exception for this endpoint. Never infer a retry from
+    // a wrapped error or a message that also mentions a login or another status.
+    private fun isChapterList404(error: Exception): Boolean {
+        if (missing.getAndSet(null) != NotFoundStage.CHAPTERS) return false
+        return if (legacy) {
+            error.javaClass == Exception::class.java && error.cause == null && error.message == "HTTP error 404"
+        } else {
+            error is HttpException && error.code == 404
+        }
     }
 
     suspend fun <T> fetch(
@@ -25,20 +36,20 @@ internal class ChapterBranchRefresh {
     ): T {
         try {
             return loadChapters()
-        } catch (error: HttpException) {
-            if (error.code != 404 || missing.getAndSet(null) != NotFoundStage.CHAPTERS) throw error
+        } catch (error: Exception) {
+            if (!isChapterList404(error)) throw error
         }
         currentCoroutineContext().ensureActive()
         return try {
             reloadDetailsAndChapters()
-        } catch (error: HttpException) {
-            if (error.code != 404 || missing.get() != NotFoundStage.CHAPTERS) throw error
+        } catch (error: Exception) {
+            if (!isChapterList404(error)) throw error
             throw ChapterListMissing(error)
         }
     }
 }
 
-internal class ChapterListMissing(cause: HttpException) : IllegalStateException(
+internal class ChapterListMissing(cause: Exception) : IllegalStateException(
     "HTTP 404 · Не найден список глав ветки перевода",
     cause,
 )
