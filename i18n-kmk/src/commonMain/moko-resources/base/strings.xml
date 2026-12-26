@@ -527,6 +527,12 @@
     <string name="takimi_fetch_socket_timeout">Сетевой таймаут</string>
     <string name="takimi_fetch_legacy_api">Старый адрес тайтла. Проверь замену в Радаре</string>
     <string name="takimi_fetch_licensed">Источник сообщил о лицензии и не вернул главы</string>
+    <string name="takimi_repair_not_found_hint">HTTP 404 с подсказкой о входе — %1$d. Открой тайтл и запусти Радар вручную, чтобы найти новую карточку. Вход может не понадобиться.</string>
+    <string name="error_log_not_found_hint">HTTP 404 · Запусти Радар в карточке тайтла. Требование входа не подтверждено.</string>
+    <string name="takimi_404_title">Ответы 404 при загрузке карточки</string>
+    <string name="takimi_404_chapters">Ответы 404 при запросе глав</string>
+    <string name="takimi_404_search">Ответы 404 при поиске</string>
+    <string name="takimi_404_other">Ответы 404 на другие запросы</string>
     <string name="takimi_login_hint_404">HTTP 404 с подсказкой о входе</string>
     <string name="takimi_update_retry_login">Повторить после входа (%1$d)</string>
     <string name="takimi_update_retry_changed">Ошибки изменились. Проверь список и повтори.</string>

@@ -1,10 +1,13 @@
 package eu.kanade.tachiyomi.network
 
+import eu.kanade.tachiyomi.network.LibraryCallCancellation.NotFoundStage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,7 +30,66 @@ class LibraryCallCancellationTest {
         .build()
 
     private fun server() = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5_000 }
-    private fun ServerSocket.request() = Request.Builder().url("http://127.0.0.1:$localPort/fixture").build()
+    private fun ServerSocket.request(path: String = "/fixture") = Request.Builder().url("http://127.0.0.1:$localPort$path").build()
+
+    private fun java.net.Socket.respond(status: Int, size: Int = 0) {
+        soTimeout = 4000
+        val input = getInputStream().bufferedReader()
+        while (!input.readLine().isNullOrEmpty()) {
+            // Consume the request headers.
+        }
+        val headers = "HTTP/1.1 $status Test\r\nConnection: close\r\nContent-Length: $size\r\n\r\n"
+        getOutputStream().write(headers.toByteArray())
+    }
+
+    @Test
+    fun `only a rejected HTTP 404 reports its route once`() = runBlocking {
+        server().use { server ->
+            val routes = mapOf(
+                "/api/v2/titles/chapters/?branch_id=123" to NotFoundStage.CHAPTERS,
+                "/api/v2/titles/chapters/123/" to NotFoundStage.CHAPTERS,
+                "/api/v2/titles/chapters-extra/" to NotFoundStage.TITLE,
+                "/api/v2/titles/example/?q=/api/v2/search/" to NotFoundStage.TITLE,
+                "/api/v2/search/?q=example" to NotFoundStage.SEARCH,
+                "/api/v2/search/catalog/" to NotFoundStage.SEARCH,
+                "/unknown?next=/api/v2/titles/chapters/" to NotFoundStage.OTHER,
+            )
+            for ((path, stage) in routes) {
+                for (status in listOf(200, 404, 429, 500)) {
+                    val responder = async(Dispatchers.IO) { server.accept().use { it.respond(status) } }
+                    val missing = mutableListOf<NotFoundStage>()
+                    LibraryCallCancellation.duringFetch(onNotFound = { missing.add(it) }) {
+                        client.newCall(server.request(path)).execute().use { assertEquals(status, it.code) }
+                    }
+                    responder.await()
+                    assertEquals(if (status == 404) listOf(stage) else emptyList(), missing)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `cancellation between 404 headers and response body does not report a missing route`() = runBlocking {
+        server().use { server ->
+            val headers = CompletableDeferred<Unit>()
+            val missing = java.util.concurrent.CopyOnWriteArrayList<NotFoundStage>()
+            val worker = async(Dispatchers.IO) {
+                LibraryCallCancellation.duringFetch(onNotFound = { missing.add(it) }) {
+                    client.newCall(server.request("/api/v2/titles/example/")).execute().use {
+                        assertEquals(404, it.code)
+                        headers.complete(Unit)
+                        it.body.string()
+                    }
+                }
+            }
+            server.accept().use { socket ->
+                socket.respond(404, size = 100)
+                withTimeout(4000L) { headers.await() }
+                worker.cancelAndJoin()
+                assertTrue(missing.isEmpty())
+            }
+        }
+    }
 
     @Test
     fun `deadline closes a synchronous socket even when the extension has no Rx subscriber yet`() = runBlocking {

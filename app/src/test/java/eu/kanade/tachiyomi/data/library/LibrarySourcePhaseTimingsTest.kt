@@ -9,6 +9,15 @@ import org.junit.jupiter.api.Test
 class LibrarySourcePhaseTimingsTest {
     // KMK -->
     @Test
+    fun `actual responses do not inflate failed title or extension counts`() {
+        val timings = LibrarySourcePhaseTimings()
+        val stages = eu.kanade.tachiyomi.network.LibraryCallCancellation.NotFoundStage.entries
+        for (stage in stages) timings.recordNotFound(stage)
+        assertEquals(stages.associate { "response_404." + it.name.lowercase() to 1 }, timings.failureDetails())
+        assertTrue(timings.snapshot().isEmpty())
+    }
+
+    @Test
     fun `deadlines transport and wrapped login appear at their own stage without counting cancelled siblings`() = runBlocking {
         val timings = LibrarySourcePhaseTimings()
         val part = eu.kanade.tachiyomi.source.CatalogueUpdatePlan.Part.DETAILS

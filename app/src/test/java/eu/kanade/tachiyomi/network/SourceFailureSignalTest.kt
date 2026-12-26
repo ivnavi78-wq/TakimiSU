@@ -28,16 +28,28 @@ class SourceFailureSignalTest {
         assertFalse(signal.sourceWideAccessDenied)
     }
 
+    // KMK -->
     @Test
     fun `authentication failures stop retry but do not require source wide denial`() {
-        for (message in listOf("HTTP error 401", "HTTP error 403: login required", "HTTP error 404. Необходима авторизация через WebView")) {
+        for (message in listOf("HTTP error 401", "HTTP error 403: login required", "Please sign in")) {
             val signal = SourceFailureSignal.from(IllegalStateException(message))
             assertTrue(signal.authentication)
+            assertFalse(signal.notFoundWithLoginHint)
             assertTrue(signal.stopImmediateRetry)
             assertFalse(signal.sourceWideAccessDenied)
             assertNull(signal.protectionCode)
         }
     }
+
+    @Test
+    fun `404 login hint blocks retry without confirming a login requirement`() {
+        val signal = SourceFailureSignal.from(IllegalStateException("HTTP error 404. Необходима авторизация через WebView"))
+        assertTrue(signal.notFoundWithLoginHint)
+        assertTrue(signal.stopImmediateRetry)
+        assertFalse(signal.sourceWideAccessDenied)
+        assertNull(signal.protectionCode)
+    }
+    // KMK <--
 
     @Test
     fun `auth diagnostics distinguish actual status from extension messages and parser failures`() {
@@ -106,22 +118,41 @@ class SourceFailureSignalTest {
     // KMK -->
     @Test
     fun `the persisted journal keeps wrapped login failures out of URL repairs without exposing the cause`() {
-        for (cause in listOf("Please sign in at https://private.invalid/session", "HTTP 401")) {
+        val causes = mapOf(
+            "Please sign in at https://private.invalid/session" to eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT,
+            "HTTP 401" to eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.Kind.AUTH_REQUIRED,
+        )
+        for ((cause, expected) in causes) {
             val error = IllegalStateException("HTTP 404", java.io.IOException(cause))
             val signal = SourceFailureSignal.from(error)
-            assertTrue(signal.authentication)
+            assertEquals(expected == eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT, signal.notFoundWithLoginHint)
+            if (!signal.notFoundWithLoginHint) assertTrue(signal.authentication)
             val message = checkNotNull(signal.journalMessage(error.message) { "Требуется вход на сайт источника" })
             assertFalse(message.contains("private.invalid"))
-            assertEquals(
-                eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.Kind.AUTH_REQUIRED,
-                eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.classify(message),
-            )
+            assertEquals(expected, eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.classify(message))
         }
         val limited = SourceFailureSignal.from(IllegalStateException("HTTP 404", java.io.IOException("HTTP 429")))
         assertTrue(limited.rateLimited)
         assertFalse(limited.authentication)
+        assertFalse(limited.notFoundWithLoginHint)
         val plain = SourceFailureSignal.from(IllegalStateException("HTTP 404"))
+        assertFalse(plain.notFoundWithLoginHint)
         assertEquals("HTTP 404", plain.journalMessage("HTTP 404") { error("not a login") })
+    }
+
+    @Test
+    fun `an outer missing page hint cannot hide a confirmed 401 from the journal`() {
+        val error = IllegalStateException("HTTP 404. Please sign in", java.io.IOException("HTTP 401 at https://private.invalid/session"))
+        val signal = SourceFailureSignal.from(error)
+        assertTrue(signal.authentication)
+        assertFalse(signal.notFoundWithLoginHint)
+        val message = checkNotNull(signal.journalMessage(error.message) { "Требуется вход на сайт источника" })
+        assertFalse(message.contains("private.invalid"))
+        assertEquals("http_401", SourceFailureSignal.journalReason(message))
+        assertEquals(
+            eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.Kind.AUTH_REQUIRED,
+            eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.classify(message),
+        )
     }
 
     @Test

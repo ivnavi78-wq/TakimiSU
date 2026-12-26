@@ -10,17 +10,20 @@ class RadarErrorPolicyTest {
         assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("HTTP error 451"))
     }
 
+    // KMK -->
     @Test
-    fun `authentication takes precedence over missing URL`() {
-        assertEquals(RadarErrorPolicy.Kind.AUTH_REQUIRED, RadarErrorPolicy.classify("HTTP error 404. Необходима авторизация через WebView"))
+    fun `confirmed authentication takes precedence over missing URL hints`() {
+        assertEquals(RadarErrorPolicy.Kind.AUTH_REQUIRED, RadarErrorPolicy.classify("HTTP 404. Please sign in. HTTP 401"))
+        assertEquals(RadarErrorPolicy.Kind.AUTH_REQUIRED, RadarErrorPolicy.classify("HTTP 403: login required"))
+        assertEquals(RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT, RadarErrorPolicy.classify("HTTP error 404. Необходима авторизация через WebView"))
         assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("HTTP 404: login required"))
     }
 
-    // KMK -->
     @Test
     fun `login prompts on missing pages stay out of automatic repair`() {
         for (prompt in listOf("Требуется вход", "Войдите в аккаунт", "Please sign in", "You are not logged in", "Authorization required")) {
-            assertEquals(RadarErrorPolicy.Kind.AUTH_REQUIRED, RadarErrorPolicy.classify("HTTP 404. $prompt"))
+            assertEquals(RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT, RadarErrorPolicy.classify("HTTP 404. $prompt"))
+            assertEquals(RadarErrorPolicy.Kind.AUTH_REQUIRED, RadarErrorPolicy.classify(prompt))
             assertEquals(RadarErrorCategory.TEMPORARY_OR_AUTH, RadarErrorPolicy.repairCategory("HTTP 404. $prompt"))
         }
         assertEquals(RadarErrorCategory.URL_OR_404, RadarErrorPolicy.repairCategory("HTTP 404. Series not found"))

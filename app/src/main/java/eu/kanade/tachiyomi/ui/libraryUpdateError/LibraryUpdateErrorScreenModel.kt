@@ -155,7 +155,7 @@ data class LibraryUpdateErrorScreenState(
     // KMK <--
 
     // KMK -->
-    fun getUiModel(collapsed: Set<Long>, unknownError: String): List<LibraryUpdateErrorUiModel> = buildList {
+    fun getUiModel(collapsed: Set<Long>, unknownError: String, notFoundHint: String): List<LibraryUpdateErrorUiModel> = buildList {
         // KMK <--
         val labels = messages.associate { it.id to it.message }
         // KMK --> Classify once per distinct message, including mixed groups in the default source view.
@@ -163,11 +163,16 @@ data class LibraryUpdateErrorScreenState(
         fun kind(item: LibraryUpdateErrorItem) = kinds.getOrPut(item.error.messageId) {
             RadarErrorPolicy.classify(labels[item.error.messageId].orEmpty())
         }
+        fun message(item: LibraryUpdateErrorItem) = if (kind(item) == RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT) {
+            notFoundHint
+        } else {
+            labels[item.error.messageId] ?: unknownError
+        }
         // KMK <--
         val groups = items.groupBy { if (bySource) it.error.mangaSource else it.error.messageId }
         groups.forEach { (id, entries) ->
             // KMK -->
-            val title = if (bySource) entries.first().sourceName else labels[id] ?: unknownError
+            val title = if (bySource) entries.first().sourceName else message(entries.first())
             // KMK <--
             val expanded = selectionMode || id !in collapsed
             // KMK -->
@@ -181,7 +186,7 @@ data class LibraryUpdateErrorScreenState(
             if (expanded) {
                 entries.forEach { item ->
                     // KMK -->
-                    val detail = if (bySource) labels[item.error.messageId] ?: unknownError else item.sourceName
+                    val detail = if (bySource) message(item) else item.sourceName
                     // KMK <--
                     add(LibraryUpdateErrorUiModel.Item(item, detail))
                 }

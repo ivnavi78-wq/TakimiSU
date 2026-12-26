@@ -21,6 +21,12 @@ class RadarHealthPolicyTest {
         assertFalse(RadarHealthPolicy.shouldRecord(IOException("wrapped", limit)))
         assertTrue(RadarHealthPolicy.shouldRecord(SocketTimeoutException()))
     }
+
+    @Test
+    fun `a missing page with a login hint never penalizes the source`() {
+        assertFalse(RadarHealthPolicy.shouldRecord(IOException("HTTP 404. Необходима авторизация через WebView")))
+        assertFalse(RadarHealthPolicy.shouldRecord(IOException("HTTP 404", IOException("Please sign in"))))
+    }
     // KMK <--
 
     @Test

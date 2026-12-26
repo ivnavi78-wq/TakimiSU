@@ -22,6 +22,11 @@ internal data class SourceFailureSignal(
             else -> null
         }
 
+    // A generic login instruction is attached to *any* failed request by some extensions.
+    // It still disallows unattended repair but cannot establish why this resource returned 404.
+    val notFoundWithLoginHint: Boolean
+        get() = httpCode == 404 && authentication && !challenge && !rateLimited && !deferred
+
     val authenticationReason: String?
         get() = if (!authentication) {
             null
@@ -36,7 +41,9 @@ internal data class SourceFailureSignal(
 
     // KMK --> The journal stores a single message. Never copy private text from nested causes.
     fun journalMessage(outer: String?, loginLabel: () -> String): String? {
-        if (!authentication || requestsLogin(outer.orEmpty())) return outer
+        if (!authentication) return outer
+        if (httpCode != 401 && requestsLogin(outer.orEmpty())) return outer
+        if (httpCode == 401 && "401" in outer.orEmpty()) return outer
         val label = loginLabel()
         return if (httpCode == null) label else "HTTP $httpCode · $label"
     }

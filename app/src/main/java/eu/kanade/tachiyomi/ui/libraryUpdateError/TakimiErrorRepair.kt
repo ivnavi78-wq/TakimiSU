@@ -142,6 +142,7 @@ fun TakimiErrorRepairDialog(
     val tempCount = remember(classified) { classified.count { it.third == RadarErrorCategory.TEMPORARY_OR_AUTH } }
     val restrictedCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.ACCESS_RESTRICTED } }
     val emptyCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.EMPTY_CHAPTERS } }
+    val notFoundHintCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT } }
     val loginCount = remember(classified) { classified.count { it.second == RadarErrorPolicy.Kind.AUTH_REQUIRED } }
     var repairScope by remember { mutableStateOf(RepairScope.DEFAULT) }
     val sameSourceOnly = repairScope == RepairScope.SAME_SOURCE_ONLY
@@ -189,7 +190,9 @@ fun TakimiErrorRepairDialog(
             val getChapters = Injekt.get<GetChaptersByMangaId>()
             val radar = SourceRadar(prefStore, sourcePrefs, sourceManager)
 
-            for ((errItem, _, cat) in targetsToScan) {
+            // KMK -->
+            for ((errItem, kind, cat) in targetsToScan) {
+                // KMK <--
                 if (!isActive) break
                 // KMK --> The error may have disappeared or changed during the previous scan.
                 val manga = withIOContext {
@@ -231,7 +234,9 @@ fun TakimiErrorRepairDialog(
                         radar.findRepairCandidate(
                             manga = manga,
                             localChapters = localChapters,
-                            trySameSourceFirst = cat == RadarErrorCategory.URL_OR_404,
+                            // KMK --> Optional manual review only. Keep this row unchecked.
+                            trySameSourceFirst = cat == RadarErrorCategory.URL_OR_404 || kind == RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT,
+                            // KMK <--
                             automatic = false,
                             sameSourceOnly = sameSourceOnly,
                         )
@@ -452,10 +457,11 @@ fun TakimiErrorRepairDialog(
                         )
                         if (urlBrokenCount > 0) Text(stringResource(KMR.strings.takimi_repair_missing_url, urlBrokenCount))
                         if (deadSourceCount > 0) Text(stringResource(KMR.strings.takimi_repair_missing_source, deadSourceCount))
+                        if (notFoundHintCount > 0) Text(stringResource(KMR.strings.takimi_repair_not_found_hint, notFoundHintCount))
                         if (loginCount > 0) Text(stringResource(KMR.strings.takimi_repair_login, loginCount))
                         if (restrictedCount > 0) Text(stringResource(KMR.strings.takimi_repair_restricted, restrictedCount))
                         if (emptyCount > 0) Text(stringResource(KMR.strings.takimi_repair_empty, emptyCount))
-                        val otherCount = tempCount - loginCount - restrictedCount - emptyCount
+                        val otherCount = tempCount - loginCount - notFoundHintCount - restrictedCount - emptyCount
                         if (otherCount > 0) Text(stringResource(KMR.strings.takimi_repair_other, otherCount))
                         if (urlBrokenCount > 0) {
                             RepairOption(stringResource(KMR.strings.takimi_repair_same_source_only), sameSourceOnly) {

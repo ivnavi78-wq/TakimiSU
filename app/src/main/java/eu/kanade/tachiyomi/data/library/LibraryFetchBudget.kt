@@ -33,6 +33,7 @@ internal data class LibraryFetchBudget(val totalMillis: Long, val idleMillis: Lo
     suspend fun <T : Any> run(
         onCancelling: (() -> Unit)? = null,
         onEvent: ((LibraryCallCancellation.Event) -> Unit)? = null,
+        onNotFound: ((LibraryCallCancellation.NotFoundStage) -> Unit)? = null,
         clock: () -> Long = { System.nanoTime() / 1_000_000L },
         watchdog: CoroutineDispatcher = Dispatchers.Default,
         fetch: suspend ((LibraryCallCancellation.Event) -> Unit) -> T,
@@ -47,7 +48,7 @@ internal data class LibraryFetchBudget(val totalMillis: Long, val idleMillis: Lo
             onEvent?.invoke(event)
         }
 
-        suspend fun request() = LibraryCallCancellation.duringFetch(onCancelling, observe) { fetch(observe) }
+        suspend fun request() = LibraryCallCancellation.duringFetch(onCancelling, observe, onNotFound) { fetch(observe) }
         if (totalMillis == 0L) return request()
         return withTimeoutOrNull(totalMillis) {
             if (idleMillis == 0L) return@withTimeoutOrNull request()

@@ -45,7 +45,11 @@ class LibraryCacheProgressTest {
                     }
                     repeat(2) { pass ->
                         val events = mutableListOf<LibraryCallCancellation.Event>()
-                        LibraryCallCancellation.duringFetch(onEvent = { events.add(it) }) {
+                        val missing = mutableListOf<LibraryCallCancellation.NotFoundStage>()
+                        LibraryCallCancellation.duringFetch(
+                            onEvent = { events.add(it) },
+                            onNotFound = { missing.add(it) },
+                        ) {
                             client.newCall(request).execute().use {
                                 assertEquals(pass == 1, it.cacheResponse != null)
                                 assertEquals(status, it.code)
@@ -54,6 +58,8 @@ class LibraryCacheProgressTest {
                         }
                         val expected = if (status == 200) LibraryCallCancellation.Event.COMPLETE else LibraryCallCancellation.Event.REJECTED
                         assertEquals(expected, events.last())
+                        val stages = if (status == 404) listOf(LibraryCallCancellation.NotFoundStage.OTHER) else emptyList()
+                        assertEquals(stages, missing)
                     }
                     responder.await()
                 }

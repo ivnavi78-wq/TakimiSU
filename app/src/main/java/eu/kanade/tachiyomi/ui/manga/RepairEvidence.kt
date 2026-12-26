@@ -144,7 +144,10 @@ internal object AutomaticRepairPolicy {
         }
         val kinds = causes.map { RadarErrorPolicy.classify(it.message.orEmpty()) }
         if (kinds.any {
-                it == RadarErrorPolicy.Kind.ACCESS_RESTRICTED || it == RadarErrorPolicy.Kind.AUTH_REQUIRED ||
+                // KMK --> A generic login hint on a missing page never establishes a broken URL.
+                it == RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT ||
+                    // KMK <--
+                    it == RadarErrorPolicy.Kind.ACCESS_RESTRICTED || it == RadarErrorPolicy.Kind.AUTH_REQUIRED ||
                     it == RadarErrorPolicy.Kind.EMPTY_CHAPTERS || it == RadarErrorPolicy.Kind.TEMPORARY_NETWORK
             }
         ) {

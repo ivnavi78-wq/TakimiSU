@@ -43,6 +43,9 @@ internal object RadarHealthPolicy {
                     RadarErrorPolicy.Kind.EMPTY_CHAPTERS,
                     RadarErrorPolicy.Kind.MISSING_SOURCE,
                     RadarErrorPolicy.Kind.AUTH_REQUIRED,
+                    // KMK -->
+                    RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT,
+                    // KMK <--
                     -> true
                     else -> false
                 }

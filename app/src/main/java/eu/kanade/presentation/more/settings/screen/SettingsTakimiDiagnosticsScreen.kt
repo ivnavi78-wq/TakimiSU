@@ -761,6 +761,7 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                 }
                                 // KMK -->
                                 val failureLabels = mapOf(
+                                    "http_404_login_hint" to stringResource(KMR.strings.takimi_login_hint_404),
                                     "authentication" to stringResource(KMR.strings.takimi_login_signals),
                                     "url_changed" to stringResource(KMR.strings.takimi_failure_url_changed),
                                     "dns" to stringResource(KMR.strings.takimi_failure_dns),
@@ -772,6 +773,10 @@ internal object SettingsTakimiDiagnosticsScreen : Screen() {
                                     "invalid_state" to stringResource(KMR.strings.takimi_failure_invalid_state),
                                 )
                                 val fetchLabels = mapOf(
+                                    "response_404.title" to stringResource(KMR.strings.takimi_404_title),
+                                    "response_404.chapters" to stringResource(KMR.strings.takimi_404_chapters),
+                                    "response_404.search" to stringResource(KMR.strings.takimi_404_search),
+                                    "response_404.other" to stringResource(KMR.strings.takimi_404_other),
                                     "fetch.title_deadline" to stringResource(KMR.strings.takimi_fetch_deadline),
                                     "deadline.idle" to stringResource(KMR.strings.takimi_deadline_idle),
                                     "deadline.rejected" to stringResource(KMR.strings.takimi_deadline_rejected),

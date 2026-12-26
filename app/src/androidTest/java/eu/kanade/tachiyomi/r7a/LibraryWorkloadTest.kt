@@ -497,7 +497,7 @@ class LibraryWorkloadTest {
         // KMK <--
         assertEquals(ids.size, run(Scenario.HEALTHY).successful)
         val auth = run(Scenario.AUTH)
-        assertEquals(3, auth.failureReasons["authentication"])
+        assertEquals(3, auth.failureReasons["http_404_login_hint"])
         // KMK -->
         assertEquals(auth.failureReasons, auth.sourceTimings.single().failureReasons)
         assertEquals(3, auth.sourceTimings.single().remoteFailureDetails["fetch.http_404_login_hint"])
@@ -507,7 +507,7 @@ class LibraryWorkloadTest {
         assertEquals(3, evidence.getJSONObject("favorite_error_journal").getInt("http_404_login_hint"))
         assertTrue(!evidence.toString().contains("Please sign in"))
         // KMK <--
-        assertEquals(3, auth.authenticationReasons["http_404"])
+        assertTrue(auth.authenticationReasons.isEmpty())
         assertEquals(3, auth.successful)
         assertEquals(0, auth.deferred)
         val errors = Injekt.get<GetLibraryUpdateErrorWithRelations>()
@@ -658,7 +658,7 @@ class LibraryWorkloadTest {
             assertEquals(3, errors.await().size)
             tap(context.stringResource(MR.strings.action_menu_overflow_description))
             tap("Группировать по ошибке")
-            visible("HTTP 404. Войдите в аккаунт")
+            visible(context.stringResource(KMR.strings.error_log_not_found_hint))
             visible("Открыть сайт")
             tap("Открыть Радар")
             visible("К проверке: 0")

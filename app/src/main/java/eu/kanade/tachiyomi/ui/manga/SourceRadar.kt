@@ -956,6 +956,7 @@ class SourceRadar(
             signal.deferred -> "Отложено: cooldown"
             signal.rateLimited -> "HTTP 429 лимит"
             signal.challenge -> "Cloudflare"
+            signal.notFoundWithLoginHint -> Injekt.get<Application>().stringResource(KMR.strings.takimi_login_hint_404)
             signal.authentication -> "Требуется авторизация"
             signal.httpCode != null -> "HTTP ${signal.httpCode}"
             msg.contains("timeout", ignoreCase = true) || msg.contains("timed out", ignoreCase = true) -> "Таймаут"

@@ -1031,6 +1031,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                         val failureKind = when {
                                                             e is NoChaptersException -> "empty_chapters"
                                                             e is SourceNotInstalledException -> "missing_source"
+                                                            signal.notFoundWithLoginHint -> "http_404_login_hint"
                                                             signal.authentication -> "authentication"
                                                             signal.httpCode != null -> "http_${signal.httpCode}"
                                                             else -> SourceFailureSignal.failureKind(e)
@@ -1063,7 +1064,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                                             )
                                                             logcat { "Library update deferred by source restriction" }
                                                         } else {
-                                                            signal.authenticationReason?.let { reason ->
+                                                            signal.authenticationReason?.takeUnless { signal.notFoundWithLoginHint }?.let { reason ->
                                                                 authenticationReasons.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
                                                             }
                                                             // KMK -->

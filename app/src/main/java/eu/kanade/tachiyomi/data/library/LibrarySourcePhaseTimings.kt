@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.library
 
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import kotlinx.coroutines.CancellationException
@@ -36,6 +37,12 @@ internal class LibrarySourcePhaseTimings(
 
     // KMK --> Cap per-source memory and sort only once after the workers have stopped.
     private val remoteFailures = mutableMapOf<String, Int>()
+
+    // Count observed HTTP responses separately from extension failures and title outcomes.
+    fun recordNotFound(stage: LibraryCallCancellation.NotFoundStage) {
+        val key = "response_404." + stage.name.lowercase()
+        synchronized(remoteFailures) { remoteFailures[key] = (remoteFailures[key] ?: 0) + 1 }
+    }
 
     fun recordFailure(stage: String, error: Exception) {
         val reason = if (error is LibraryFetchDeadline) "title_deadline" else SourceFailureSignal.remoteReason(error)

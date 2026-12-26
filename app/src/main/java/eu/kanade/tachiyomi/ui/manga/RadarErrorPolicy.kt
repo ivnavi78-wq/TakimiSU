@@ -5,6 +5,9 @@ internal object RadarErrorPolicy {
     enum class Kind {
         ACCESS_RESTRICTED,
         AUTH_REQUIRED,
+        // KMK -->
+        NOT_FOUND_WITH_LOGIN_HINT,
+        // KMK <--
         EMPTY_CHAPTERS,
         MISSING_SOURCE,
         URL_CHANGED,
@@ -22,17 +25,17 @@ internal object RadarErrorPolicy {
             bareStatus.matchEntire(msg)?.value?.toIntOrNull()?.let(::add)
             httpStatus.findAll(msg).mapNotNullTo(this) { it.groupValues[1].toIntOrNull() }
         }
+        val loginHint = eu.kanade.tachiyomi.network.SourceFailureSignal.requestsLogin(msg) ||
+            "авториз" in msg || "login" in msg || "webview" in msg ||
+            "authentication" in msg || "unauthorized" in msg
         return when {
             451 in codes -> Kind.ACCESS_RESTRICTED
+            401 in codes || 403 in codes -> Kind.AUTH_REQUIRED
+            codes.any { it == 429 || it in 500..599 } -> Kind.TEMPORARY_NETWORK
+            404 in codes && loginHint -> Kind.NOT_FOUND_WITH_LOGIN_HINT
+            loginHint -> Kind.AUTH_REQUIRED
             // KMK <--
-            // KMK -->
-            eu.kanade.tachiyomi.network.SourceFailureSignal.requestsLogin(msg) -> Kind.AUTH_REQUIRED
-            // KMK <--
-            "авториз" in msg || "login" in msg || "webview" in msg ||
-                "authentication" in msg || "unauthorized" in msg ||
-                401 in codes || 403 in codes -> Kind.AUTH_REQUIRED
-            codes.any { it == 429 || it in 500..599 } ||
-                "cloudflare" in msg || "captcha" in msg ||
+            "cloudflare" in msg || "captcha" in msg ||
                 "cooldown" in msg || "cooling down" in msg ||
                 "too many requests" in msg || "rate limit" in msg ||
                 "timeout" in msg || "timed out" in msg || "таймаут" in msg ||

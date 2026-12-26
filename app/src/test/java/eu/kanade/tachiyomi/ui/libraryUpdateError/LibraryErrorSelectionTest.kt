@@ -32,11 +32,19 @@ class LibraryErrorSelectionTest {
             LibraryUpdateErrorItem(error, "Fixture", false, mangaCover = mockk())
         }
         val state = LibraryUpdateErrorScreenState(items = items, messages = messages)
-        val models = state.getUiModel(emptySet(), "Unknown")
+        val hint = "HTTP 404 · Open Radar"
+        val models = state.getUiModel(emptySet(), "Unknown", hint)
         val header = models.first() as LibraryUpdateErrorUiModel.Header
         assertSame(header, (models[1] as LibraryUpdateErrorUiModel.Actions).header)
-        assertEquals(1, state.getUiModel(setOf(8L), "Unknown").size)
-        assertEquals(items.take(2), header.login)
+        assertEquals(1, state.getUiModel(setOf(8L), "Unknown", hint).size)
+        assertEquals(listOf(items[1]), header.login)
+        assertEquals(hint, models.filterIsInstance<LibraryUpdateErrorUiModel.Item>().first().detail)
+        val grouped = state.copy(bySource = false).getUiModel(emptySet(), "Unknown", hint)
+        val notFound = grouped.first() as LibraryUpdateErrorUiModel.Header
+        assertEquals(hint, notFound.errorMessage)
+        assertEquals(emptyList<LibraryUpdateErrorItem>(), notFound.login)
+        assertEquals(emptyList<LibraryUpdateErrorItem>(), notFound.repair)
+        assertEquals("Fixture", grouped.filterIsInstance<LibraryUpdateErrorUiModel.Item>().first().detail)
         assertEquals(items.slice(2..3), header.repair)
         assertEquals(items, header.entries)
     }

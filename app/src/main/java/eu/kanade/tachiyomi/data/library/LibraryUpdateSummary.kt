@@ -120,6 +120,7 @@ internal data class LibraryUpdateSummary(
     ): String = reasons.entries.sortedByDescending { it.value }.joinToString("\n") { (reason, count) ->
         // KMK <--
         val label = labels[reason] ?: when (reason) {
+            "http_404_login_hint" -> "HTTP 404 с подсказкой о входе"
             "authentication" -> "Требуется вход"
             "empty_chapters" -> "Источник не вернул главы"
             "missing_source" -> "Расширение недоступно"

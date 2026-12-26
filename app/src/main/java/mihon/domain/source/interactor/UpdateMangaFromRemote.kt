@@ -208,7 +208,11 @@ class UpdateMangaFromRemote(
                     var deadline = false
                     var successful = false
                     try {
-                        budget.run(sample?.let { it::cancelling }, sample?.let { it::httpEvent }) { plannedFetch() }
+                        budget.run(
+                            onCancelling = sample?.let { it::cancelling },
+                            onEvent = sample?.let { it::httpEvent },
+                            onNotFound = phaseTimings?.let { it::recordNotFound },
+                        ) { plannedFetch() }
                             .also { successful = true }
                     } catch (e: LibraryFetchDeadline) {
                         deadline = true

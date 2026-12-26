@@ -54,6 +54,25 @@ class RepairEvidenceTest {
         check(AutomaticRepairPolicy.category(IOException("HTTP 404"), false, true) == null)
     }
 
+    // KMK -->
+    @Test
+    fun `ambiguous not found responses break the evidence chain even after repeated checks`() {
+        val evidence = RepairEvidence()
+        check(!evidence.observe(1, 2, "/a", changed, 0))
+        val errors = listOf(
+            IOException("HTTP 404. Необходима авторизация через WebView"),
+            IOException("HTTP 404", IOException("Please sign in")),
+            IOException("HTTP 404", IOException("HTTP 401")),
+        )
+        errors.forEachIndexed { index, error ->
+            val category = AutomaticRepairPolicy.category(error, false, false)
+            check(category == null)
+            check(!evidence.observe(1, 2, "/a", category, (index + 1) * 61_000L))
+        }
+        check(!evidence.observe(1, 2, "/a", changed, 300_000))
+    }
+    // KMK <--
+
     @Test
     fun `only explicit url failure or local missing source qualifies`() {
         check(AutomaticRepairPolicy.category(IOException("wrapper", IOException("HTTP 410")), false, false) == changed)

@@ -87,7 +87,10 @@ fun LibraryUpdateErrorScreen(
     var collapsed by remember(state.bySource) { mutableStateOf(emptySet<Long>()) }
     // KMK -->
     val unknownError = stringResource(MR.strings.unknown_error)
-    val uiModels = remember(state, collapsed, unknownError) { state.getUiModel(collapsed, unknownError) }
+    val notFoundHint = stringResource(KMR.strings.error_log_not_found_hint)
+    val uiModels = remember(state, collapsed, unknownError, notFoundHint) {
+        state.getUiModel(collapsed, unknownError, notFoundHint)
+    }
     // KMK <--
     val headerIndexes = remember(uiModels) {
         uiModels.withIndex()

@@ -19,13 +19,20 @@ object LibraryCallCancellation : EventListener.Factory {
     // A title may make concurrent calls. This is its last observed event, not a URL or a failure cause.
     enum class Event { STARTED, DNS, CONNECT, REQUEST, RESPONSE, COMPLETE, REJECTED, FAILED }
 
-    private class Owner(val job: Job, val onEvent: ((Event) -> Unit)?)
+    enum class NotFoundStage { TITLE, CHAPTERS, SEARCH, OTHER }
+
+    private class Owner(
+        val job: Job,
+        val onEvent: ((Event) -> Unit)?,
+        val onNotFound: ((NotFoundStage) -> Unit)?,
+    )
     private val owner = ThreadLocal<Owner?>()
 
     @OptIn(InternalCoroutinesApi::class)
     suspend fun <T> duringFetch(
         onCancelling: (() -> Unit)? = null,
         onEvent: ((Event) -> Unit)? = null,
+        onNotFound: ((NotFoundStage) -> Unit)? = null,
         block: suspend () -> T,
     ): T {
         val context = currentCoroutineContext()
@@ -35,7 +42,7 @@ object LibraryCallCancellation : EventListener.Factory {
             }
         }
         return try {
-            withContext(owner.asContextElement(Owner(context.job, onEvent))) { block() }
+            withContext(owner.asContextElement(Owner(context.job, onEvent, onNotFound))) { block() }
         } catch (e: Exception) {
             // Call.cancel() can surface as IOException. Preserve the caller's timeout or external cancellation.
             context.ensureActive()
@@ -49,6 +56,8 @@ object LibraryCallCancellation : EventListener.Factory {
 
     private class Listener : EventListener() {
         private var report: ((Event) -> Unit)? = null
+        private var onNotFound: ((NotFoundStage) -> Unit)? = null
+        private var notFound: NotFoundStage? = null
         private var handle: DisposableHandle? = null
         private var successful = false
 
@@ -57,6 +66,7 @@ object LibraryCallCancellation : EventListener.Factory {
         override fun callStart(call: Call) {
             val fetch = owner.get() ?: return
             report = fetch.onEvent
+            onNotFound = fetch.onNotFound
             report?.invoke(Event.STARTED)
             handle = fetch.job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
                 if (cause != null) call.cancel()
@@ -76,12 +86,26 @@ object LibraryCallCancellation : EventListener.Factory {
         }
 
         override fun responseHeadersEnd(call: Call, response: Response) {
-            successful = response.isSuccessful
+            observe(response)
             report?.invoke(Event.RESPONSE)
         }
 
-        override fun cacheHit(call: Call, response: Response) {
+        override fun cacheHit(call: Call, response: Response) = observe(response)
+
+        private fun observe(response: Response) {
             successful = response.isSuccessful
+            // A retry or redirect may replace the response. Retain only the final coarse stage.
+            notFound = if (onNotFound != null && response.code == 404) {
+                val path = response.request.url.encodedPath
+                when {
+                    path == "/api/v2/titles/chapters" || path.startsWith("/api/v2/titles/chapters/") -> NotFoundStage.CHAPTERS
+                    path.startsWith("/api/v2/titles/") -> NotFoundStage.TITLE
+                    path.startsWith("/api/v2/search/") -> NotFoundStage.SEARCH
+                    else -> NotFoundStage.OTHER
+                }
+            } else {
+                null
+            }
         }
 
         override fun callEnd(call: Call) = release(call, if (successful) Event.COMPLETE else Event.REJECTED)
@@ -89,8 +113,12 @@ object LibraryCallCancellation : EventListener.Factory {
         override fun callFailed(call: Call, ioe: IOException) = release(call, Event.FAILED)
 
         private fun release(call: Call, event: Event) {
-            if (!call.isCanceled()) report?.invoke(event)
+            if (!call.isCanceled()) {
+                if (event == Event.REJECTED) notFound?.let { onNotFound?.invoke(it) }
+                report?.invoke(event)
+            }
             report = null
+            onNotFound = null
             handle?.dispose()
             handle = null
         }
