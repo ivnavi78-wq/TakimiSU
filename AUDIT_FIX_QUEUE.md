@@ -1,5 +1,11 @@
 # TakimiSU targeted fix queue
 
+## Радар, Мост и восстановление · кандидат №219 · 27 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)
+
+[Радар и Мост](audit/radar-paths.md) учитывают альтернативные адреса и стартовую страницу. [Резервные копии](audit/backup-memory.md) проверены для двух файлов одинакового размера с разным числом глав.
+
 ## Радар и восстановление · кандидат №216 · 27 декабря 2026 года
 
 [Результаты и ограничения](audit/acceptance-216.md) · [Build №134](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209611) · [Android №67](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209508) · [Открытые пакеты](audit/remaining.md)

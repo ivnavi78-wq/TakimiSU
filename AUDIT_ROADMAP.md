@@ -1,5 +1,11 @@
 # TakimiSU — дорожная карта разработки и полного аудита
 
+## Радар, Мост и восстановление · кандидат №219 · 27 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)
+
+R3 и R4. Радар сравнивает выдачу и «Предложения» по мере получения. R1. Восстановление оценивает число записей до создания объектов и прерывает зависшие обращения к поставщику документов.
+
 ## Радар и восстановление · кандидат №216 · 27 декабря 2026 года
 
 [Результаты и ограничения](audit/acceptance-216.md) · [Build №134](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209611) · [Android №67](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209508) · [Открытые пакеты](audit/remaining.md)
