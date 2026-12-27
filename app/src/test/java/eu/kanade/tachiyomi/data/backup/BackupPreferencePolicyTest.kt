@@ -160,7 +160,51 @@ class BackupPreferencePolicyTest {
     }
 
     @Test
+    fun encryptionStateAndOldSyncConsentCannotLeakThroughLegacyNames() {
+        for (name in listOf("sql_password", "cbz_password", "encrypt_database", Preference.appStateKey("fixture"))) {
+            for (key in listOf(name, Preference.privateKey(name))) {
+                for (consent in listOf(false, true)) {
+                    assertFalse(BackupPreferencePolicy.allowApp(key, consent), key)
+                    assertFalse(BackupPreferencePolicy.allowApp(key, consent, forSync = true), key)
+                }
+            }
+        }
+        for (key in listOf("privateSettings", Preference.privateKey("sync_privateSettings"))) {
+            assertFalse(BackupPreferencePolicy.allowApp(key, true, forSync = true), key)
+        }
+        for (key in listOf("eh_ipb_member_id", "eh_ipb_pass_hash", "eh_igneous", "eh_sessionCookie", "eh_settingsKey", "eh_hathPerksCookie")) {
+            for (sync in listOf(false, true)) {
+                assertFalse(BackupPreferencePolicy.allowApp(key, false, sync), key)
+                assertTrue(BackupPreferencePolicy.allowApp(key, true, sync), key)
+            }
+        }
+    }
+
+    @Test
+    fun serverAddressesDeviceIdsAndAccountVariantsRespectConsent() {
+        for (key in listOf(
+            "exmanga_email", "exmanga_name", "exmanga_password", "exmanga_token",
+            "device_id", "pref_custom_base_url_91234567", "USER_ID_2", "EMAIL.3", "TokenStore_1",
+            "server.username.4", "remanga_user_id", "account-email", "auth.deviceId", "pref_expires_in_5",
+        )) {
+            assertFalse(BackupPreferencePolicy.allowSource(key, false), key)
+            assertTrue(BackupPreferencePolicy.allowSource(key, true), key)
+        }
+        for (key in listOf(
+            "ScanlatorUsername", "show_username", "show_user_id", "device_id_visible", "token_color",
+            "imageResolution_ru", "address_label", "pref_custom_base_url_enabled", "customLabel", "DOMAIN_PREF_EX",
+        )) {
+            assertTrue(BackupPreferencePolicy.allowSource(key, false), key)
+        }
+        assertFalse(BackupPreferencePolicy.allowSource(Preference.privateKey(Preference.appStateKey("fixture")), true))
+    }
+
+    @Test
     fun retiredConsentAndUnprefixedOauthNeverTravel() {
+        for (key in listOf("auto_upload_logs", Preference.privateKey("auto_upload_logs"))) {
+            assertFalse(BackupPreferencePolicy.allowSource(key, false))
+            assertFalse(BackupPreferencePolicy.allowSource(key, true))
+        }
         for (key in listOf("analytics", "crashlytics", "connection_google_drive_access_token", "connection_google_drive_refresh_token")) {
             for (includePrivate in listOf(false, true)) {
                 assertFalse(BackupPreferencePolicy.allowApp(key, includePrivate))

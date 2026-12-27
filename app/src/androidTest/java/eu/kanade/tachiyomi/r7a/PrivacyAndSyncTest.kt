@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import androidx.preference.PreferenceManager
+import androidx.preference.PreferenceScreen
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -18,6 +19,10 @@ import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.create.creators.PreferenceBackupCreator
+import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.PendingJobDiagnostics
@@ -27,6 +32,12 @@ import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.SyncWorkPolicy
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
+import eu.kanade.tachiyomi.data.sync.service.SyncData
+import eu.kanade.tachiyomi.data.sync.service.SyncService
+import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.preferenceKey
+import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
 import eu.kanade.tachiyomi.ui.setting.track.GoogleDriveLoginActivity
 import eu.kanade.tachiyomi.util.system.workManager
@@ -34,10 +45,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
 import org.json.JSONObject
 import org.junit.Test
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -83,6 +98,81 @@ class PrivacyAndSyncTest {
                 check(runCatching { failed.write(key, next) }.isFailure)
                 check(SyncSecretStore(context).read(key) == current && !preferences.contains(key))
             }
+        }
+    }
+
+    /** Use the same preference files, creator, decoder, merge and wire format as a configurable extension. */
+    private suspend fun verifySourceConsent() {
+        val source = object : ConfigurableSource, Source by StubSource(9652233820L, "ru", "Fixture") {
+            override fun setupPreferenceScreen(screen: PreferenceScreen) = Unit
+        }
+        val manager = object : SourceManager by Injekt.get<SourceManager>() {
+            override fun getAll(): List<Source> = listOf(source)
+        }
+        val creator = BackupCreator(context, false, preferenceBackupCreator = PreferenceBackupCreator(manager))
+        val prefs = source.sourcePreferences()
+        check(prefs.all.isEmpty())
+        val publicKeys = setOf("ScanlatorUsername", "token_color", "DOMAIN_PREF_EX")
+        val secrets = setOf(
+            "exmanga_email", "exmanga_name", "exmanga_password", "exmanga_token",
+            "USER_ID", "email", "password", "TokenStore", "access_token", "device_id", "APIKEY", "APIURL",
+            "pref_custom_base_url_${source.id}", "server.username.4", Preference.privateKey("fixture"),
+        )
+        val toggle = "sync_privateSettings"
+        val previous = preferences.all[toggle] as? Boolean
+        val proto = Injekt.get<ProtoBuf>()
+        try {
+            val edit = prefs.edit()
+            publicKeys.forEach { edit.putString(it, "public") }
+            secrets.forEach { edit.putString(it, "legacy-marker") }
+            edit.putBoolean("auto_upload_logs", true)
+            check(edit.putString(Preference.appStateKey("never"), "legacy-marker").commit())
+            for (includePrivate in listOf(false, true)) {
+                check(preferences.edit().putBoolean(toggle, includePrivate).commit())
+                val options = BackupOptions(libraryEntries = false, appSettings = false, sourceSettings = true, privateSettings = includePrivate)
+                val expected = if (includePrivate) publicKeys + secrets else publicKeys
+                fun verify(groups: List<BackupSourcePreferences>, keys: Set<String>) {
+                    val group = groups.single()
+                    check(group.sourceKey == source.preferenceKey())
+                    check(group.prefs.map { it.key }.toSet() == keys && group.prefs.size == keys.size)
+                    check(group.prefs.none { !includePrivate && it.value == StringPreferenceValue("legacy-marker") })
+                }
+                val file = File.createTempFile("source", ".tachibk", context.cacheDir)
+                try {
+                    val uri = Uri.fromFile(file)
+                    creator.backup(uri, options)
+                    verify(BackupDecoder(context).decode(uri).backupSourcePreferences, expected)
+                } finally {
+                    file.delete()
+                }
+                val outgoing = creator.backupSourcePreferences(options)
+                verify(outgoing, expected)
+                check(creator.backupSourcePreferences(options.copy(sourceSettings = false)).isEmpty())
+                // A remote snapshot may have been written with a different consent setting.
+                val remote = BackupSourcePreferences(
+                    source.preferenceKey(),
+                    listOf(
+                        BackupPreference("imageResolution_ru", StringPreferenceValue("public")),
+                        BackupPreference("account.email", StringPreferenceValue("legacy-marker")),
+                    ),
+                )
+                val service = object : SyncService(context, Json, sync) {
+                    override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup {
+                        val other = SyncData(Backup(emptyList(), backupSourcePreferences = listOf(remote)))
+                        val merged = checkNotNull(mergeSyncData(syncData, other).backup)
+                        validateOutgoingBackup(merged)
+                        beforeUpload()
+                        return proto.decodeFromByteArray(Backup.serializer(), proto.encodeToByteArray(Backup.serializer(), merged))
+                    }
+                }
+                val merged = service.doSync(SyncData(Backup(emptyList(), backupSourcePreferences = outgoing)))
+                val incoming = if (includePrivate) setOf("imageResolution_ru", "account.email") else setOf("imageResolution_ru")
+                verify(merged.backupSourcePreferences, expected + incoming)
+            }
+        } finally {
+            val restore = preferences.edit()
+            if (previous == null) restore.remove(toggle) else restore.putBoolean(toggle, previous)
+            check(restore.commit() && prefs.edit().clear().commit())
         }
     }
 
@@ -189,6 +279,7 @@ class PrivacyAndSyncTest {
                 file.delete()
             }
         }
+        verifySourceConsent()
         check(LibraryUpdateSummary.setEnabled(store, false))
         LibraryUpdateSummary.save(store, fresh, summary, localIds)
         check(LibraryUpdateSummary.preference(store).get().isEmpty())

@@ -22,6 +22,13 @@ internal object BackupPreferencePolicy {
     )
 
     // KMK -->
+    // Migrations 59 and 66. Old exports can still contain the original names or their intermediate private spelling.
+    private val legacyEncryptionState = setOf("sql_password", "cbz_password", "encrypt_database")
+    private val legacyPrivateSettings = setOf(
+        "password_protect_downloads", "enable_exhentai", "eh_ipb_member_id", "eh_ipb_pass_hash", "eh_igneous",
+        "eh_ehSettingsProfile", "eh_exhSettingsProfile", "eh_settingsKey", "eh_sessionCookie", "eh_hathPerksCookie",
+    )
+
     // Each serialized Discord account also contains its token. Require an explicit private manual export.
     private fun isConnectionCredential(key: String): Boolean =
         key == "discord_accounts" || key.startsWith("pref_connections_") ||
@@ -59,17 +66,19 @@ internal object BackupPreferencePolicy {
         // KMK -->
         // Retired telemetry toggles and OAuth grants must never be revived by old backups.
         val rawKey = key.removePrefix(Preference.privateKey(""))
+        if (Preference.isAppState(rawKey) || rawKey in legacyEncryptionState) return false
         if (rawKey == "analytics" || rawKey == "crashlytics" || rawKey.startsWith("connection_google_drive_")) return false
         if (rawKey.startsWith("google_drive_") || rawKey.startsWith("track_pkce_code_verifier_")) return false
         if (isConnectionCredential(rawKey) || rawKey in legacyPrivateAppKeys) return includePrivate && !forSync
-        if (key.startsWith("pref_mangasync_") || key.startsWith("track_token_")) return includePrivate
+        // Before SyncPrefKeyMigration the private sync toggle was called privateSettings.
+        if (forSync && (rawKey == "privateSettings" || isSyncConfiguration(rawKey))) return false
+        if (rawKey in legacyPrivateSettings || rawKey.startsWith("pref_mangasync_") || rawKey.startsWith("track_token_")) return includePrivate
         // KMK <--
-        if (Preference.isAppState(key) || key == "sync_etag" || key == "takimisu_portable_tachibk_v2" ||
-            isLocalIdentityKey(key) || key in localCacheKeys
+        if (rawKey == "sync_etag" || rawKey == "takimisu_portable_tachibk_v2" ||
+            isLocalIdentityKey(rawKey) || rawKey in localCacheKeys
         ) {
             return false
         }
-        if (forSync && isSyncConfiguration(key)) return false
         // KMK -->
         return includePrivate || !Preference.isPrivate(key)
         // KMK <--
@@ -86,6 +95,8 @@ internal object BackupPreferencePolicy {
         "tokenstore", "userid", "expiresin",
         // Private server locations in Komga and LANraragi can contain credentials.
         "address", "hostname",
+        // Jellyfin stores a persistent device ID. Mango migrates Address to pref_custom_base_url_<source ID>.
+        "deviceid", "prefcustombaseurl", "exmanganame",
     )
 
     // Older extensions may prefix secrets with a namespace or suffix them with an account number.
@@ -96,11 +107,21 @@ internal object BackupPreferencePolicy {
         RegexOption.IGNORE_CASE,
     )
 
+    // Restrict account fields to credential namespaces so public filters such as show_username survive.
+    // The mihon-remanga fork stores ExManga account details under exmanga_email/password/token.
+    private val sourceAccountField = Regex(
+        "(?:^|[^a-z0-9])(?:account|auth|login|pref|server|remanga|exmanga)[_. -]+(?:user[_. -]?(?:name|id)|email|expires[_. -]?in|device[_. -]?id)(?:[_. -]?[0-9]+)?$",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun allowSource(key: String, includePrivate: Boolean): Boolean {
-        if (Preference.isAppState(key)) return false
+        val rawKey = key.removePrefix(Preference.privateKey(""))
+        // Automatic log sharing requires the new device's own consent, even on private restore.
+        if (Preference.isAppState(rawKey) || rawKey == "auto_upload_logs") return false
         if (includePrivate) return true
-        val normalized = key.filter { it.isLetterOrDigit() }.lowercase()
-        return !Preference.isPrivate(key) && normalized !in privateSourceKeys && !sourceCredentialSuffix.containsMatchIn(key)
+        val normalized = key.filter { it.isLetterOrDigit() }.lowercase().trimEnd { it in '0'..'9' }
+        return !Preference.isPrivate(key) && normalized !in privateSourceKeys &&
+            !sourceCredentialSuffix.containsMatchIn(key) && !sourceAccountField.containsMatchIn(key)
     }
     // KMK <--
 }
