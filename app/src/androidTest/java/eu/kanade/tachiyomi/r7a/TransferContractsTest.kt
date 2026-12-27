@@ -220,19 +220,27 @@ class TransferContractsTest {
             for (id in listOf("previous", "interrupted")) {
                 check(runCatching { creator.backup(document(id), BackupOptions()) }.exceptionOrNull() is IOException)
             }
+            // A document-shaped path from an ordinary provider still needs the resolver's typed open.
+            val typed = android.provider.DocumentsContract.buildDocumentUri("$provider.r7a.typed", "x")
+            check(!android.provider.DocumentsContract.isDocumentUri(context, typed))
+            resolver.openBackupInput(typed, {}).use { check(it.read() == 42 && it.read() == -1) }
             // The grant is real and the provider lives in another process.
             cancelDuringOpen()
             val timeout = runCatching {
                 resolver.openBackupInput(document("stalled"), {}, idleMillis = 250).use { it.read() }
             }.exceptionOrNull()
             check(timeout is java.io.InterruptedIOException) { "A stalled provider was accepted" }
-            var checks = 0
+            var polls = 0
+            var reading = false
             val cancelled = runCatching {
                 resolver.openBackupInput(document("stalled"), {
-                    if (++checks == 3) throw CancellationException("Cancelled during poll")
-                }).use { it.read(ByteArray(16)) }
+                    if (reading && ++polls == 2) throw CancellationException("Cancelled during poll")
+                }).use {
+                    reading = true
+                    it.read(ByteArray(16))
+                }
             }.exceptionOrNull()
-            check(cancelled is CancellationException && checks == 3)
+            check(cancelled is CancellationException && polls == 2)
             check(runCatching { BackupDecoder(context).decode(document("failed-pipe")) }.exceptionOrNull() is IOException)
             // KMK <--
             writeNewDocument(resolver, document("verified"), bytes)

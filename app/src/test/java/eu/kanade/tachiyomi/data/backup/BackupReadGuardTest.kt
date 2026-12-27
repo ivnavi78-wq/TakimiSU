@@ -10,6 +10,7 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 // KMK -->
@@ -31,7 +32,11 @@ class BackupReadGuardTest {
     fun `cancellation survives a provider error while closing`() {
         val close = CountDownLatch(1)
         val cancellation = CancellationException("cancelled")
-        BackupReadGuard(30_000, { throw cancellation }).use { guard ->
+        val cancel = {
+            check(close.count == 1L) { "Observed a different failure after closing the provider" }
+            throw cancellation
+        }
+        BackupReadGuard(30_000, cancel).use { guard ->
             val failure = assertThrows(CancellationException::class.java) {
                 guard.during(close::countDown) {
                     assertTrue(close.await(5, TimeUnit.SECONDS))
@@ -43,11 +48,39 @@ class BackupReadGuardTest {
     }
 
     @Test
+    fun `late EOF is rejected even before the observer wakes up`() {
+        val clock = AtomicLong()
+        BackupReadGuard(30_000, {}, clock::get).use { guard ->
+            assertThrows(InterruptedIOException::class.java) {
+                guard.during({}) {
+                    clock.set(30_001)
+                    -1
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `cancellation at completion overrides a successful read`() {
+        val cancelled = AtomicBoolean()
+        val cancellation = CancellationException("cancelled")
+        BackupReadGuard(30_000, { if (cancelled.get()) throw cancellation }).use { guard ->
+            val failure = assertThrows(CancellationException::class.java) {
+                guard.during({}) {
+                    cancelled.set(true)
+                    42
+                }
+            }
+            assertSame(cancellation, failure)
+        }
+    }
+
+    @Test
     fun `local work between reads does not spend the next read budget`() {
         val clock = AtomicLong()
         val polled = CountDownLatch(1)
         val abort = CountDownLatch(1)
-        BackupReadGuard(100, polled::countDown, clock::get).use { guard ->
+        BackupReadGuard(100, { if (clock.get() == 100_000L) polled.countDown() }, clock::get).use { guard ->
             guard.during(abort::countDown) { clock.set(75) }
             clock.set(100_000)
             val result = guard.during(abort::countDown) {

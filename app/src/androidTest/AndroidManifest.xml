@@ -10,6 +10,13 @@
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
             </intent-filter>
         </provider>
+        <!-- KMK -->
+        <provider
+            android:name="dev.takimisu.fixture.Documents$Typed"
+            android:authorities="${applicationId}.r7a.typed"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <!-- KMK end -->
         <activity
             android:name="dev.takimisu.fixture.DocumentGrant"
             android:exported="true"

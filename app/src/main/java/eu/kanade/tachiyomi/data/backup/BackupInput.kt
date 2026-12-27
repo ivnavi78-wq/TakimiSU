@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup
 
+import android.app.Application
 import android.content.ContentProviderClient
 import android.content.ContentResolver
 import android.content.res.AssetFileDescriptor
@@ -7,10 +8,13 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.os.RemoteException
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.FileDescriptor
 import java.io.FilterInputStream
 import java.io.IOException
@@ -39,10 +43,8 @@ internal fun ContentResolver.openBackupInput(
         val opened = guard.during(signal::cancel) {
             // The resolver's typed "*/*" path can drop the cancellation signal in DocumentsProvider.
             // Keep a provider reference until the stream closes, including for a remote pipe.
-            val path = uri.pathSegments
-            val document = (path.size == 2 && path[0] == "document") ||
-                (path.size == 4 && path[0] == "tree" && path[2] == "document")
-            val result = if (document) {
+            // Ordinary providers also use /document/... and may only implement typed opens.
+            val result = if (DocumentsContract.isDocumentUri(Injekt.get<Application>(), uri)) {
                 val provider = acquireUnstableContentProviderClient(uri) ?: throw IOException("Backup provider unavailable")
                 client = provider
                 provider.openAssetFile(uri, "r", signal)

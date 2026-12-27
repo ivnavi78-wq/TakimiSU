@@ -1,6 +1,11 @@
 package dev.takimisu.fixture;
 
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.content.res.AssetFileDescriptor;
 import android.database.MatrixCursor;
+import android.net.Uri;
+import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract.Document;
@@ -18,6 +23,33 @@ import java.util.concurrent.TimeUnit;
 public final class Documents extends DocumentsProvider {
     static final String DOCUMENT = "document-0001";
     // KMK -->
+    // An ordinary provider can also serve /document/... but only via a typed request.
+    public static final class Typed extends ContentProvider {
+        @Override public boolean onCreate() { return true; }
+        @Override public String getType(Uri uri) { return "application/octet-stream"; }
+        @Override public MatrixCursor query(Uri uri, String[] columns, String where, String[] args, String order) { return null; }
+        @Override public Uri insert(Uri uri, ContentValues values) { throw new UnsupportedOperationException(); }
+        @Override public int update(Uri uri, ContentValues values, String where, String[] args) { throw new UnsupportedOperationException(); }
+        @Override public int delete(Uri uri, String where, String[] args) { throw new UnsupportedOperationException(); }
+
+        @Override
+        public AssetFileDescriptor openTypedAssetFile(Uri uri, String type, Bundle options) throws FileNotFoundException {
+            if (!"/document/x".equals(uri.getPath()) || !"*/*".equals(type)) throw new FileNotFoundException();
+            try {
+                ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+                try (FileOutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
+                    out.write(42);
+                } catch (IOException e) {
+                    pipe[0].close();
+                    throw e;
+                }
+                return new AssetFileDescriptor(pipe[0], 0, AssetFileDescriptor.UNKNOWN_LENGTH);
+            } catch (IOException e) {
+                throw new FileNotFoundException("Typed fixture unavailable");
+            }
+        }
+    }
+
     static final java.util.List<String> OUTPUTS = java.util.List.of(
         "verified", "short", "corrupt", "extra", "unavailable", "open-failed", "native", "native-short", "native-swapped-short", "stalled", "failed-pipe",
         "blocked-open", "cancel-open", "paced", "close", "native-close", "native-replaced", "native-denied", "native-cancel", "previous", "interrupted"

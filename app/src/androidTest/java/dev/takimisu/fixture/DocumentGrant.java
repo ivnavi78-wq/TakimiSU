@@ -15,6 +15,9 @@ public final class DocumentGrant extends Activity {
         // KMK -->
         boolean resume = "r7a.resume".equals(getIntent().getAction());
         if (resume || "r7a.export".equals(getIntent().getAction()) || "r7a.end".equals(getIntent().getAction())) {
+            Uri typed = DocumentsContract.buildDocumentUri(testPackage + ".r7a.typed", "x");
+            if (resume) grantUriPermission(target, typed, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            else revokeUriPermission(target, typed, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
             for (String id : Documents.OUTPUTS) {
                 Uri doc = DocumentsContract.buildDocumentUri(testPackage + ".r7a.documents", id);

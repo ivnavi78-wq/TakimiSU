@@ -44,14 +44,19 @@ internal class BackupReadGuard(
     @Synchronized
     private fun stalledOperation(): (() -> Unit)? {
         val active = abort ?: return null
+        return if (operationFailure() != null) active else null
+    }
+
+    // Caller holds the lock. The first failure wins even when interrupting the provider takes time.
+    private fun operationFailure(): Exception? {
+        failure?.let { return it }
         try {
             checkCancelled()
-            if (clock() - started < idleMillis) return null
-            failure = InterruptedIOException("Backup provider stalled")
+            if (clock() - started >= idleMillis) failure = InterruptedIOException("Backup provider stalled")
         } catch (error: Exception) {
             failure = error
         }
-        return active
+        return failure
     }
 
     fun <T> during(interrupt: () -> Unit, operation: () -> T): T {
@@ -66,8 +71,8 @@ internal class BackupReadGuard(
         } finally {
             synchronized(this) {
                 abort = null
-                // A provider may return EOF, late bytes, or a different exception after cancellation.
-                failure?.let { throw it }
+                // EOF, late bytes or a provider error can arrive before the next observer tick.
+                operationFailure()?.let { throw it }
             }
         }
     }
