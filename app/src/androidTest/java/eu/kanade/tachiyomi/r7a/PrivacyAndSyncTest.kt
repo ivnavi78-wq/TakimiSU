@@ -24,6 +24,7 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.PendingJobDiagnostics
 import eu.kanade.tachiyomi.data.library.TakimiManualDiagnostics
@@ -49,6 +50,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.json.JSONObject
 import org.junit.Test
+import tachiyomi.core.common.preference.AndroidPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.source.model.StubSource
@@ -178,6 +180,11 @@ class PrivacyAndSyncTest {
 
     @Test
     fun consentAndPrivateBackup() = runBlocking {
+        val failed = PreferenceRestorer(context, preferenceStore = AndroidPreferenceStore(context, FailFirstCommit(preferences)))
+        val settings = listOf("first", "second").map { BackupPreference("restore-fixture-$it", StringPreferenceValue("value")) }
+        check(failed.restoreApp(settings, null) == 2)
+        check(failed.restoreApp(settings, null) == 0)
+        check(settings.all { preferences.getString(it.key, null) == "value" })
         check(LibraryUpdateSummary.begin(store) == null)
         check(LibraryUpdateSummary.setEnabled(store, true))
         val consent = checkNotNull(LibraryUpdateSummary.begin(store))

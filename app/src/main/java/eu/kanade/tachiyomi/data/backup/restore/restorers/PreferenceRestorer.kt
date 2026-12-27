@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
 import android.content.Context
+import android.content.SharedPreferences
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncSecretStore
@@ -24,9 +25,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.guava.await
 import logcat.LogPriority
+import tachiyomi.core.common.preference.AndroidPreference
 import tachiyomi.core.common.preference.AndroidPreferenceStore
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
-import tachiyomi.core.common.preference.plusAssign
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
@@ -87,6 +89,17 @@ class PreferenceRestorer(
         }
         // KMK <--
         val prefs = preferenceStore.getAll()
+        // KMK --> Stage one editor per file. A successful in-memory apply can be lost at worker exit.
+        val writes = mutableListOf<SharedPreferences.Editor.() -> Unit>()
+        fun <T> Preference<T>.stage(value: T) {
+            if (this is AndroidPreference<T> && preferenceStore is AndroidPreferenceStore) {
+                writes.add(write(key(), value))
+            } else {
+                set(value)
+            }
+        }
+        val categoryKeys = LibraryPreferences.categoryPreferenceKeys + DownloadPreferences.categoryPreferenceKeys
+        // KMK <--
         var failures = 0
         toRestore.forEach { (key, value) ->
             currentCoroutineContext().ensureActive()
@@ -106,54 +119,48 @@ class PreferenceRestorer(
                                 value.value
                             }
 
-                            newValue?.let { preferenceStore.getInt(key).set(it) }
+                            newValue?.let { preferenceStore.getInt(key).stage(it) }
                         }
                     }
                     is LongPreferenceValue -> {
                         if (prefs[key] is Long?) {
-                            preferenceStore.getLong(key).set(value.value)
+                            preferenceStore.getLong(key).stage(value.value)
                         }
                     }
                     is FloatPreferenceValue -> {
                         if (prefs[key] is Float?) {
-                            preferenceStore.getFloat(key).set(value.value)
+                            preferenceStore.getFloat(key).stage(value.value)
                         }
                     }
                     is StringPreferenceValue -> {
                         if (prefs[key] is String?) {
-                            preferenceStore.getString(key).set(value.value)
+                            preferenceStore.getString(key).stage(value.value)
                         }
                     }
                     is BooleanPreferenceValue -> {
                         if (prefs[key] is Boolean?) {
-                            preferenceStore.getBoolean(key).set(value.value)
+                            preferenceStore.getBoolean(key).stage(value.value)
                         }
                     }
+                    // KMK -->
                     is StringSetPreferenceValue -> {
                         if (prefs[key] is Set<*>?) {
-                            val restored = restoreCategoriesPreference(
-                                key,
-                                value.value,
-                                preferenceStore,
-                                backupCategoriesById,
-                                categoriesByName,
-                            )
-                            if (!restored) {
-                                // KMK -->
-                                when (key) {
-                                    SourcePreferences.PINNED_SOURCES_PREF_KEY ->
-                                        restorePinnedSourcesPreference(
-                                            key,
-                                            value.value,
-                                            preferenceStore,
-                                        )
-                                    else ->
-                                        // KMK <--
-                                        preferenceStore.getStringSet(key).set(value.value)
+                            val pref = preferenceStore.getStringSet(key)
+                            when (key) {
+                                in categoryKeys -> {
+                                    val ids = value.value.mapNotNull {
+                                        backupCategoriesById[it]?.name?.let { name -> categoriesByName[name]?.id?.toString() }
+                                    }
+                                    if (ids.isNotEmpty()) pref.stage(pref.get() + ids)
                                 }
+                                SourcePreferences.PINNED_SOURCES_PREF_KEY -> {
+                                    if (value.value.isNotEmpty()) pref.stage(EXHMigrations.migrateSourceIds(value.value))
+                                }
+                                else -> pref.stage(value.value)
                             }
                         }
                     }
+                    // KMK <--
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -162,39 +169,19 @@ class PreferenceRestorer(
                 logcat(LogPriority.WARN) { "Failed to restore preference" }
             }
         }
-        return failures
-    }
-
-    private fun restoreCategoriesPreference(
-        key: String,
-        value: Set<String>,
-        preferenceStore: PreferenceStore,
-        backupCategoriesById: Map<String, BackupCategory>,
-        categoriesByName: Map<String, Category>,
-    ): Boolean {
-        val categoryPreferences = LibraryPreferences.categoryPreferenceKeys + DownloadPreferences.categoryPreferenceKeys
-        if (key !in categoryPreferences) return false
-
-        val ids = value.mapNotNull {
-            backupCategoriesById[it]?.name?.let { name ->
-                categoriesByName[name]?.id?.toString()
+        // KMK -->
+        currentCoroutineContext().ensureActive()
+        if (writes.isNotEmpty() && preferenceStore is AndroidPreferenceStore) {
+            try {
+                if (!preferenceStore.commitRestoredPreferences(writes)) failures += writes.size
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failures += writes.size
+                logcat(LogPriority.WARN) { "Failed to commit restored settings" }
             }
         }
-
-        if (ids.isNotEmpty()) {
-            preferenceStore.getStringSet(key) += ids
-        }
-        return true
-    }
-
-    private fun restorePinnedSourcesPreference(
-        key: String,
-        value: Set<String>,
-        preferenceStore: PreferenceStore,
-    ) {
-        if (value.isEmpty()) return
-
-        val valueToSet = EXHMigrations.migrateSourceIds(value)
-        preferenceStore.getStringSet(key).set(valueToSet)
+        // KMK <--
+        return failures
     }
 }

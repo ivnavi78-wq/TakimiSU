@@ -39,6 +39,7 @@ import okio.buffer
 import okio.gzip
 import okio.source
 import org.junit.Test
+import tachiyomi.core.common.preference.AndroidPreference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
@@ -69,6 +70,12 @@ class LargeLibraryRestoreTest {
     private val archive get() = File(checkNotNull(context.getExternalFilesDir(null)), "scale.tachibk")
     private val preference get() = Injekt.get<PreferenceStore>().getString("r9_restore_probe")
 
+    private fun persistFixtureSetting(value: String) {
+        val setting = preference
+        check(setting is AndroidPreference<String> && setting.setCommitted(value))
+        check(setting.get() == value)
+    }
+
     @Test
     fun seedLargeArchive() = runBlocking<Unit> {
         check(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
@@ -80,7 +87,7 @@ class LargeLibraryRestoreTest {
             val start = SystemClock.elapsedRealtime()
             stage("seed") {
                 seed()
-                preference.set("from-archive")
+                persistFixtureSetting("from-archive")
                 Injekt.get<SetCustomMangaInfo>().awaitReady()
                 Injekt.get<SetCustomMangaInfo>().set(CustomMangaInfo(EDIT_ID, null, description = "external edit"))
             }
@@ -100,6 +107,8 @@ class LargeLibraryRestoreTest {
             }
             stage("verify_archive") {
                 verifyArchive(backup)
+                val captured = backup.backupPreferences.single { it.key == preference.key() }
+                check((captured.value as eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue).value == "from-archive")
                 check(backup.backupManga.single { it.url == "/r9/" + (TITLES - 1) }.customDescription == "external edit")
             }
             stage("clear_seed") {
@@ -108,7 +117,7 @@ class LargeLibraryRestoreTest {
                     execute("DELETE FROM categories WHERE _id=991 AND name='$SHELF'")
                 }
                 requireEmptyLibrary()
-                preference.set("changed-after-export")
+                persistFixtureSetting("changed-after-export")
             }
             stage("restore_categories") {
                 val stop = CancellationException("Interrupt on the first library transaction")
@@ -159,6 +168,14 @@ class LargeLibraryRestoreTest {
                 checkpoint.delete()
             }
         }
+    }
+
+    @Test
+    fun verifyCommittedLibrary() = runBlocking<Unit> {
+        check(preference.get() == "from-archive")
+        val shelf = scalar("SELECT _id FROM categories WHERE name='$SHELF'")
+        stage("verify_after_restart") { verifyLibrary() }
+        check(shelf > 0L && !checkpoint.exists())
     }
 
     private suspend fun restoreCheckpoint(id: UUID, digest: String) {
@@ -389,7 +406,7 @@ class LargeLibraryRestoreTest {
 
     private companion object {
         const val TAG = "R9-large"
-        const val TITLES = 1_805
+        const val TITLES = 1_813
         const val CHAPTERS = 450_000L
         const val SOURCE = 7_812_345L
         const val FIRST_ID = 900_001L

@@ -40,6 +40,7 @@ def main():
     warnings = []
     numbered = collections.Counter()
     samples = set()
+    recovery = set()
     with subprocess.Popen(git + ["cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         for path in source + android:
             proc.stdin.write((rev + ":" + path + "\n").encode())
@@ -51,6 +52,9 @@ def main():
             if proc.stdout.read(1) != b"\n":
                 raise ValueError(path)
             if "/src/androidTest/" in path:
+                if path.endswith("/JsonStoreRecoveryTest.kt"):
+                    recovery.update(re.findall(r'Store\("([a-z_]+)"', text))
+                    recovery.update(re.findall(r'"([a-z_]+)" to \{', text))
                 for k in re.findall(r'failWrite\("([a-z_]+)"\)', text):
                     if "takimisu_" + k + ".json" in EXPECTED:
                         samples.add(k)
@@ -95,13 +99,16 @@ def main():
     for key in sorted(set(EXPECTED) | set(EXCLUDED)):
         if numbered[key] != 1:
             warnings.append(f"{key} найден в {numbered[key]} файлах")
+    matrix = {"takimisu_" + k + ".json" for k in recovery}
+    if matrix != set(EXPECTED):
+        warnings.append("Проверить охват JsonStoreRecoveryTest " + str(sorted(matrix ^ set(EXPECTED))))
     if samples != FAILURE_SAMPLES:
         warnings.append("Изменился список failWrite " + str(sorted(samples ^ FAILURE_SAMPLES)))
     totals = collections.Counter(r["scope"] for r in records)
     publication = collections.Counter(r["writer"] for r in records if r["scope"] == "P-005")
     result = dict(revision=rev, production_sources=len(source), android_test_sources=len(android),
                   stores=records, totals=totals, writers=publication, failWrite_literals=sorted(samples),
-                  warnings=warnings)
+                  recovery_matrix=sorted(recovery), warnings=warnings)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
@@ -109,6 +116,7 @@ def main():
         for row in sorted(records, key=lambda it: it["name"]):
             print(row["scope"], row["name"], row["path"], row["readFully"], row["writer"], row["write"], sep="\t")
         print(dict(totals), dict(publication), "failWrite()", sorted(samples))
+        print("JsonStoreRecoveryTest", len(recovery), "stores")
         for warning in warnings:
             print(warning, file=sys.stderr)
     return int(bool(warnings))

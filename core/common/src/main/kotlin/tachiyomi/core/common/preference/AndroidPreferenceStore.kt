@@ -78,6 +78,13 @@ class AndroidPreferenceStore(
     }
 
     // KMK -->
+    /** Worker restore boundary. Apply all validated changes in a single disk commit. */
+    fun commitRestoredPreferences(writes: List<SharedPreferences.Editor.() -> Unit>): Boolean {
+        val editor = sharedPreferences.edit()
+        for (write in writes) write(editor)
+        return editor.commit()
+    }
+
     /** Replace a string and remove dependent values in the same disk commit. Call off the main thread. */
     fun replaceStringCommitted(key: String, value: String?, removeKeys: Collection<String>): Boolean {
         val editor = sharedPreferences.edit()
