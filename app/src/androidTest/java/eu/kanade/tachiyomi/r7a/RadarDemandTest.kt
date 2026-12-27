@@ -1,9 +1,12 @@
 package eu.kanade.tachiyomi.r7a
 
 import androidx.test.platform.app.InstrumentationRegistry
+import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.network.SourceRateLimiter
+import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
@@ -12,17 +15,22 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.browse.source.SourcesScreen
 import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.manga.RadarReviewReason
 import eu.kanade.tachiyomi.ui.manga.RadarScanResult
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.radarTitleQueries
+import exh.ui.smartsearch.SmartSearchScreenModel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.MigrateMangaUseCase
@@ -71,9 +79,15 @@ class RadarDemandTest {
         var keywordOnly = false
 
         @Volatile
+        var aliasOnly = false
+
+        @Volatile
         var staleFirst = false
 
         val pageRequests = AtomicInteger()
+
+        @Volatile
+        var beforeSearch: suspend () -> Unit = {}
 
         override suspend fun getPageList(chapter: SChapter): List<Page> {
             if (pageRequests.incrementAndGet() == 1) return emptyList()
@@ -83,7 +97,9 @@ class RadarDemandTest {
         override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
             requests.incrementAndGet()
             searches.incrementAndGet()
+            beforeSearch()
             if (restricted) error("HTTP 451")
+            if (aliasOnly && !query.equals("Emperor of Solo Play", ignoreCase = true)) return MangasPage(emptyList(), false)
             if (keywordOnly && query != "soloplay") return MangasPage(emptyList(), false)
             val resultUrl = if (staleFirst && !query.contains("Emperor", ignoreCase = true)) "/outdated" else "/candidate"
             return MangasPage(
@@ -198,6 +214,51 @@ class RadarDemandTest {
         }
     }
 
+    // KMK -->
+    private suspend fun testReaderRepair(
+        radar: SourceRadar,
+        registry: MutableStateFlow<Map<Long, Source>>,
+        primary: Manga,
+        source: Donor,
+        original: List<tachiyomi.domain.chapter.model.Chapter>,
+    ) {
+        val previous = registry.value
+        val slow = Donor(51).apply { hold = true }
+        val fast = Donor(52)
+        val requested = ChapterIdentity.identify("Том 1 Глава 3", 3.0)
+        try {
+            source.volumeChapters = listOf(1, 2, 3, 4)
+            fast.volumeChapters = source.volumeChapters
+            registry.value = listOf(source, slow, fast).associateBy { it.id }
+            val seen = mutableListOf<Long>()
+            val local = original.map { it.copy(name = "Том 1 Глава ${it.chapterNumber.toInt()}") }
+            withTimeout(25_000L) {
+                radar.findRepairCandidates(
+                    manga = primary,
+                    localChapters = local,
+                    trySameSourceFirst = true,
+                    automatic = false,
+                    requestedChapter = requested,
+                    onReaderCandidate = { candidate, current ->
+                        check(current())
+                        seen.add(candidate.sourceId)
+                        slow.entered.await()
+                        // The original site offers a matching chapter but cannot deliver pages.
+                        candidate.sourceId == fast.id
+                    },
+                )
+                slow.exited.await()
+            }
+            check(seen == listOf(source.id, fast.id))
+            check(!slow.resume.isCompleted)
+        } finally {
+            slow.resume.complete(Unit)
+            source.volumeChapters = null
+            registry.value = previous
+        }
+    }
+    // KMK <--
+
     private suspend fun verifySuggestedCard(radar: SourceRadar, registry: MutableStateFlow<Map<Long, Source>>) {
         val previous = registry.value
         val source = Donor(50)
@@ -241,6 +302,16 @@ class RadarDemandTest {
             check(source.details.toList() == listOf(suggestion.url) && source.lists.toList() == listOf(suggestion.url))
             check(match.sourceId == primary.source && match.remoteUrl == suggestion.url)
             check(match.currentMaxChapter == 3.0 && match.aheadBy == 1 && match.continuationEnd == 4.0)
+            // Late suggestions are checked only once on the current site, without opening a new catalogue search.
+            val late = radar.scanWithDetails(primary, suggestionsOnly = true, suggestions = { listOf(suggestion) }, onPartial = {})
+            check(late?.match?.remoteUrl == suggestion.url && late.match?.aheadBy == 1 && source.searches.get() == 0)
+            val old = SManga.create().also {
+                it.url = "/outdated"
+                it.title = suggestion.title
+            }
+            val missed = radar.scanWithDetails(primary, suggestionsOnly = true, suggestions = { listOf(old) }, onPartial = {})
+            check(missed?.match == null && source.searches.get() == 0)
+            check(SourceRadar.matchMap.value[primary.id]?.remoteUrl == suggestion.url)
             // A stale suggestion, a dead guest URL or a sequel with a shared alias must not block search.
             for (link in listOf("/outdated", "/removed", "/sequel")) {
                 val stale = SManga.create().apply {
@@ -312,11 +383,24 @@ class RadarDemandTest {
                 check(repair?.remoteUrl == "/candidate")
             }
             source.staleFirst = false
+            testReaderRepair(radar, registry, primary, source, original)
             // A valid candidate may never point back to the original work behind a donor.
             val excluded = primary.copy(url = "/candidate")
             check(radar.findRepairCandidate(primary, original, true, automatic = false, sameSourceOnly = true, excludedManga = excluded) == null)
             check(lookup.await(row.url, source.id)?.id == primary.id && chapters.awaitStrict(primary.id) == original)
 
+            // The smart search opened from a library row used to lose the original entry's aliases.
+            val alternative = Donor(64).apply { aliasOnly = true }
+            registry.value = registry.value + (alternative.id to alternative)
+            val search = SmartSearchScreenModel(alternative.id, SourcesScreen.SmartSearchConfig(primary.title, primary.id))
+            try {
+                val state = withTimeout(20_000L) { search.state.first { it != null } }
+                check(state is SmartSearchScreenModel.SearchResults.Found)
+                check(state.manga.source == alternative.id && state.manga.url == "/candidate" && !state.manga.favorite)
+            } finally {
+                search.screenModelScope.cancel()
+                registry.value = mapOf(source.id to source)
+            }
             // Run the same verified move as the Radar button. Keep all reads and leave the new chapter unread.
             check(radar.verifyReplacementIdentity(primary, match.sourceId, match.remoteUrl, match.remoteTitle))
             val destination = Injekt.get<NetworkToLocalManga>().invoke(
@@ -340,6 +424,47 @@ class RadarDemandTest {
         } finally {
             registry.value = previous
             SourceRadar.clearCacheForManga(primary.id)
+        }
+    }
+
+    private suspend fun sharedSuggestionSearch(radar: SourceRadar, registry: MutableStateFlow<Map<Long, Source>>) {
+        val previous = registry.value
+        val donor = Donor(63)
+        val title = "The King of Soloplay"
+        registry.value = mapOf(donor.id to donor)
+        try {
+            val plan = radar.relatedSearchPlan(donor, onDemand = true)
+            withTimeout(15_000) {
+                val started = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                donor.beforeSearch = {
+                    started.complete(Unit)
+                    release.await()
+                }
+                val panel = async { plan.search(donor, title) }
+                started.await()
+                val radarPage = async(start = CoroutineStart.UNDISPATCHED) {
+                    radar.searchPage(donor, title, SourceRequestPriority.USER_ACTION)
+                }
+                release.complete(Unit)
+                val displayed = checkNotNull(panel.await()).single()
+                val found = radarPage.await().single()
+                check(found !== displayed && found.url == displayed.url && donor.searches.get() == 1)
+                donor.beforeSearch = { error("HTTP 429") }
+                withContext(plan) {
+                    donor.getRelatedMangaListBySearch(SManga("/a", title)) { _, _ -> error("Rate limited page") }
+                }
+                // Either worker could have entered the extension before its peer saw the 429.
+                val pausedAt = donor.searches.get()
+                check(SourceRateLimiter.remainingCooldownMillis(donor.id) > 0L && pausedAt in 2..3)
+                withContext(plan) {
+                    donor.getRelatedMangaListBySearch(SManga("/a", title)) { _, _ -> error("Unexpected retry") }
+                }
+                check(plan.search(donor, "new query") == null && donor.searches.get() == pausedAt)
+            }
+        } finally {
+            SourceRateLimiter.reset(donor.id)
+            registry.value = previous
         }
     }
 
@@ -495,6 +620,7 @@ class RadarDemandTest {
                 limit.set(previousLimit)
                 registry.value = mapOf(donor.id to donor)
             }
+            sharedSuggestionSearch(radar, registry)
             verifySuggestedCard(radar, registry)
             val refused = object : PreferenceStore by prefs {
                 override fun getStringSet(key: String, defaultValue: Set<String>): tachiyomi.core.common.preference.Preference<Set<String>> {

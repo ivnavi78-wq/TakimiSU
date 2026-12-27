@@ -6,8 +6,10 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -17,6 +19,17 @@ import logcat.LogPriority
 import rx.Observable
 import tachiyomi.core.common.util.QuerySanitizer.sanitize
 import tachiyomi.core.common.util.system.logcat
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+// KMK --> Per-card policy, without changing extension method signatures. A null page ends the queue.
+class RelatedSearchPlan(
+    val search: suspend (Source, String) -> List<SManga>?,
+    val extension: suspend (Source, SManga) -> List<SManga>,
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<RelatedSearchPlan>
+}
+// KMK <--
 
 /**
  * A basic interface for creating a source. It could be an online source, a local source, etc...
@@ -161,10 +174,12 @@ interface Source {
         manga: SManga,
         pushResults: suspend (relatedManga: Pair<String, List<SManga>>, completed: Boolean) -> Unit,
     ) {
-        runCatching { fetchRelatedMangaList(manga) }
+        val plan = currentCoroutineContext()[RelatedSearchPlan]
+        runCatching { plan?.extension?.invoke(this, manga) ?: fetchRelatedMangaList(manga) }
             .onSuccess { if (it.isNotEmpty()) pushResults(Pair("", it), false) }
             .onFailure { e ->
-                logcat(LogPriority.ERROR, e) { "## getRelatedMangaListByExtension: $e" }
+                if (e is CancellationException) throw e
+                logcat(LogPriority.WARN) { "Related extension lookup failed" }
             }
     }
 
@@ -221,20 +236,33 @@ interface Source {
         // Try both full titles first. Keep long titles from flooding the same source while
         // chapters load, and let a free worker pick up the next word without waiting for its peer.
         val pending = ArrayDeque(queries)
+        val plan = currentCoroutineContext()[RelatedSearchPlan]
+        val source = this
         val lock = Mutex()
         coroutineScope {
             repeat(minOf(2, queries.size)) {
                 // Extensions can mutate filters, so each worker gets its own list.
-                val filters = getFilterList()
+                val filters = if (plan == null) getFilterList() else null
                 launch {
                     while (true) {
                         ensureActive()
                         val (keyword, query) = lock.withLock { pending.removeFirstOrNull() } ?: break
                         val mangas = try {
-                            getSearchManga(1, query, filters).mangas
+                            if (plan == null) {
+                                getSearchManga(1, query, checkNotNull(filters)).mangas
+                            } else {
+                                val page = plan.search(source, query)
+                                if (page == null) {
+                                    lock.withLock { pending.clear() }
+                                    break
+                                }
+                                page
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             ensureActive()
-                            logcat(LogPriority.ERROR, e) { "## getRelatedMangaListBySearch: $e" }
+                            logcat(LogPriority.WARN) { "Related search lookup failed" }
                             continue
                         }
                         ensureActive()

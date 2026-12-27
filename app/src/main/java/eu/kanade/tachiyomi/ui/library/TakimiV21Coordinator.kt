@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.ui.manga.ChapterBridgeLink
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
 import eu.kanade.tachiyomi.ui.manga.RadarChapterPolicy
 import eu.kanade.tachiyomi.ui.manga.RadarErrorCategory
+import eu.kanade.tachiyomi.ui.manga.RadarRepairCandidate
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
@@ -2011,7 +2012,13 @@ object TakimiV21Coordinator {
             }
             // KMK --> Donor requests have their own cooldown. Never probe a paused original.
             val requestedKey = ChapterIdentity.identify(brokenChapter.name, brokenChapter.chapterNumber)
-            if (!RadarChapterPolicy.isNumericChapter(requestedKey, targetChNum)) return@withIOContext null
+            if (!RadarChapterPolicy.isNumericChapter(requestedKey, targetChNum, allowDefaultVolume = true)) return@withIOContext null
+            if (requestedKey.volume == 1 && !RadarChapterPolicy.supportsNumericRange(
+                    currentChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) },
+                )
+            ) {
+                return@withIOContext null
+            }
             // KMK <--
 
             // Если это донор существующего Моста — ищем по метаданным основного тайтла
@@ -2036,27 +2043,12 @@ object TakimiV21Coordinator {
                 eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.classify(detectedErr) ==
                 eu.kanade.tachiyomi.ui.manga.RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT
             // KMK <--
-            val candidates = runBridgeCatching {
-                SourceRadar(
-                    preferenceStore = Injekt.get<PreferenceStore>(),
-                    sourcePreferences = Injekt.get<SourcePreferences>(),
-                    sourceManager = sourceManager,
-                ).findRepairCandidates(
-                    manga = probeManga,
-                    localChapters = currentChapters,
-                    trySameSourceFirst = trySame,
-                    maxCandidates = 4,
-                    automatic = false,
-                    // KMK -->
-                    requestedChapter = requestedKey,
-                    excludedManga = primaryManga,
-                    // KMK <--
-                )
-            }.getOrDefault(emptyList())
-
-            for (candidate in candidates) {
-                if (candidate.remoteUrl.isBlank()) continue
-                if (candidate.sourceId == currentManga.source && candidate.remoteUrl == currentManga.url) continue
+            // KMK --> Stop outstanding probes only after a readable donor has been committed
+            // or the original entry changed. Rejected pages leave the next candidate eligible.
+            var opened: Pair<ChapterBridgeLink, Chapter>? = null
+            suspend fun tryCandidate(candidate: RadarRepairCandidate, stillCurrent: () -> Boolean): Boolean {
+                if (candidate.remoteUrl.isBlank()) return false
+                if (candidate.sourceId == currentManga.source && candidate.remoteUrl == currentManga.url) return false
 
                 val donorManga = runBridgeCatching {
                     if (getManga.awaitAllExact(candidate.remoteUrl, candidate.sourceId).size > 1) return@runBridgeCatching null
@@ -2069,10 +2061,10 @@ object TakimiV21Coordinator {
                         ),
                         updateInfo = false,
                     )
-                }.getOrNull() ?: continue
+                }.getOrNull() ?: return false
 
-                if (donorManga.source != candidate.sourceId || donorManga.url != candidate.remoteUrl) continue
-                val donorSource = sourceManager.get(donorManga.source) ?: continue
+                if (donorManga.source != candidate.sourceId || donorManga.url != candidate.remoteUrl) return false
+                val donorSource = sourceManager.get(donorManga.source) ?: return false
                 val refreshed = runBridgeCatching {
                     eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false, foreground = true) {
                         SourceRateLimiter.withPermitOrDefer(donorSource.id, SourceRequestPriority.USER_ACTION) {
@@ -2086,12 +2078,12 @@ object TakimiV21Coordinator {
                         }
                     }
                 }
-                if (refreshed.isFailure) continue
+                if (refreshed.isFailure) return false
 
                 val donorChapters = runBridgeCatching {
                     getChapters.awaitStrict(donorManga.id, applyFilter = false)
-                }.getOrNull() ?: continue
-                if (donorChapters.isEmpty()) continue
+                }.getOrNull() ?: return false
+                if (donorChapters.isEmpty()) return false
 
                 fun coverageItem(chapter: tachiyomi.domain.chapter.model.Chapter) =
                     ChapterCoverage.Item(
@@ -2100,9 +2092,10 @@ object TakimiV21Coordinator {
                         chapter.read,
                     )
                 val donorItems = donorChapters.map(::coverageItem)
+                if (requestedKey.volume == 1 && !RadarChapterPolicy.supportsNumericRange(donorItems.map { it.key })) return false
                 val currentItems = currentChapters.map(::coverageItem)
                 val evidence = ChapterCoverage.resolve(coverageItem(brokenChapter), donorItems, currentItems)
-                    ?: continue
+                    ?: return false
                 val eligible = donorChapters.filter { it.id in evidence.sourceIds }
                 val targetDonorChapter = when (evidence.mode) {
                     ChapterCoverage.Mode.EXACT ->
@@ -2142,10 +2135,10 @@ object TakimiV21Coordinator {
                             .firstOrNull()?.firstOrNull()
                     }
                     ChapterCoverage.Mode.WHOLE_COVERS_PART -> null
-                } ?: continue
+                } ?: return false
 
                 // KMK --> A catalog hit can have a chapter but no pages. Do not replace a working bridge with it.
-                if (!canOpenReplacement(donorManga, targetDonorChapter, donorSource)) continue
+                if (!canOpenReplacement(donorManga, targetDonorChapter, donorSource)) return false
                 // KMK <--
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val committed = mihon.domain.migration.usecases.MigrateMangaUseCase.migrationLock.withLock {
@@ -2171,7 +2164,7 @@ object TakimiV21Coordinator {
                     ) {
                         return@withLock false
                     }
-                    if (effectivePrimaryId <= 0L || effectivePrimaryId == donorManga.id || !replacementSourceCurrent(donorSource)) return@withLock false
+                    if (!stillCurrent() || effectivePrimaryId <= 0L || effectivePrimaryId == donorManga.id || !replacementSourceCurrent(donorSource)) return@withLock false
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val cursorPos = if (targetChNum > 0.0) (targetChNum - 1.0).coerceAtLeast(0.0) else 0.0
                     TakimiChapterBridgeStore.registerBridge(
@@ -2185,16 +2178,37 @@ object TakimiV21Coordinator {
                         requireExpectedExisting = true,
                     )
                 }
-                if (!committed) return@withIOContext null
+                if (!committed) return true
                 val registered = TakimiChapterBridgeStore.getLinkForPrimary(effectivePrimaryId)
                 if (registered == null || registered.bridgeMangaId != donorManga.id ||
                     registered.bridgeSourceId != candidate.sourceId || registered.bridgeUrl != candidate.remoteUrl
                 ) {
-                    return@withIOContext null
+                    return true
                 }
-                return@withIOContext registered to targetDonorChapter
+                opened = registered to targetDonorChapter
+                return true
             }
-            null
+            runBridgeCatching {
+                SourceRadar(
+                    preferenceStore = Injekt.get<PreferenceStore>(),
+                    sourcePreferences = Injekt.get<SourcePreferences>(),
+                    sourceManager = sourceManager,
+                ).findRepairCandidates(
+                    manga = probeManga,
+                    localChapters = currentChapters,
+                    trySameSourceFirst = trySame,
+                    maxCandidates = 4,
+                    automatic = false,
+                    // KMK -->
+                    requestedChapter = requestedKey,
+                    excludedManga = primaryManga,
+                    onReaderCandidate = ::tryCandidate,
+                    // KMK <--
+                )
+            }.getOrNull()
+
+            opened
+            // KMK <--
         } ?: return false
 
         val (registered, chapter) = openTarget

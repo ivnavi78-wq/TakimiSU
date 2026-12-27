@@ -103,6 +103,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.manga.model.toDomainManga
@@ -112,6 +113,7 @@ import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.preference.mapAsCheckboxState
+import tachiyomi.core.common.util.QuerySanitizer.sanitize
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
@@ -283,6 +285,7 @@ class MangaScreenModel(
     private val radarUiLock = kotlinx.coroutines.sync.Mutex()
     private var radarCheckJob: Job? = null
     private var radarManualRequest = false
+    private var suggestionCheckJob: Job? = null
     private val sourceRadar by lazy {
         SourceRadar(
             preferenceStore = preferenceStore,
@@ -530,10 +533,10 @@ class MangaScreenModel(
                 }
                 // KMK -->
                 launch { syncTrackers() }
-                launch { fetchRelatedMangasFromSource() }
+                launch { triggerRadarIfNeeded(manga) }
                 // KMK <--
                 // TakimiSU -->
-                launch { triggerRadarIfNeeded(manga) }
+                launch { fetchRelatedMangasFromSource() }
                 // TakimiSU <--
             }
 
@@ -1265,7 +1268,10 @@ class MangaScreenModel(
         setRelatedMangasFetchedStatus(false)
 
         fun exceptionHandler(e: Throwable) {
-            logcat(LogPriority.ERROR, e)
+            // KMK --> Extensions can put private query strings in their exception messages.
+            if (e is CancellationException) throw e
+            logcat(LogPriority.WARN) { "Related manga lookup failed" }
+            // KMK <--
             val message = with(context) { e.formattedMessage }
 
             screenModelScope.launch {
@@ -1277,25 +1283,31 @@ class MangaScreenModel(
 
         try {
             if (state.source !is StubSource && relatedMangasEnabled) {
-                state.source.getRelatedMangaList(state.manga.toSManga(), { e -> exceptionHandler(e) }) { pair, _ ->
-                    /* Push found related mangas into collection */
-                    val relatedManga = RelatedManga.Success.fromPair(pair) { mangaList ->
-                        mangaList
-                            .map { it.toDomainManga(state.source.id) }
-                            .distinctBy { it.url }
-                            .let { networkToLocalManga(manga = it, updateInfo = false) }
-                    }
+                withContext(sourceRadar.relatedSearchPlan(state.source, onDemand)) {
+                    state.source.getRelatedMangaList(state.manga.toSManga(), { e -> exceptionHandler(e) }) { pair, _ ->
+                        /* Push found related mangas into collection */
+                        val relatedManga = RelatedManga.Success.fromPair(pair) { mangaList ->
+                            mangaList
+                                .map { it.toDomainManga(state.source.id) }
+                                .distinctBy { it.url }
+                                .let { networkToLocalManga(manga = it, updateInfo = false) }
+                        }
 
-                    updateSuccessState { successState ->
-                        val relatedMangaCollection =
-                            successState.relatedMangaCollection
-                                ?.toMutableStateList()
-                                ?.apply { add(relatedManga) }
-                                ?: listOf(relatedManga)
-                        successState.copy(relatedMangaCollection = relatedMangaCollection)
+                        updateSuccessState { successState ->
+                            val relatedMangaCollection =
+                                successState.relatedMangaCollection
+                                    ?.toMutableStateList()
+                                    ?.apply { add(relatedManga) }
+                                    ?: listOf(relatedManga)
+                            successState.copy(relatedMangaCollection = relatedMangaCollection)
+                        }
                     }
                 }
+                // One bounded check after all workers finish, even if the card scan ended first.
+                checkFinishedSuggestions(state.manga)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             exceptionHandler(e)
         } finally {
@@ -2100,16 +2112,61 @@ class MangaScreenModel(
         startRadarCheck(successState?.manga ?: return, force = true)
     }
 
+    // KMK --> Reuse the screen's existing suggestion rows, never a second cache of network data.
+    private fun State.Success.suggestionCards(): List<SManga> =
+        relatedMangasSorted.orEmpty().filterIsInstance<RelatedManga.Success>()
+            .flatMap { it.mangaList }
+            .filter { it.source == manga.source && it.url != manga.url && it.url.isNotBlank() }
+            .distinctBy { it.url }
+            .map { it.toSManga() }
+
+    @Synchronized
+    private fun checkFinishedSuggestions(expected: Manga) {
+        if (!expected.favorite || !sourceRadar.isAutoScanEnabled() || sourceRadar.isMangaIgnored(expected.id)) return
+        val previous = radarCheckJob
+        suggestionCheckJob?.cancel()
+        suggestionCheckJob = screenModelScope.launchIO {
+            previous?.join()
+            if (previous?.isCancelled == true) return@launchIO
+            radarUiLock.withLock {
+                fun State.Success.acceptsSuggestion(): Boolean =
+                    this.manga.id == expected.id && this.manga.source == expected.source && this.manga.url == expected.url &&
+                        this.manga.favorite && radarMatch == null
+                val live = successState?.takeIf { it.acceptsSuggestion() } ?: return@withLock
+                val cards = live.suggestionCards()
+                if (cards.isEmpty()) return@withLock
+                val result = try {
+                    sourceRadar.scanWithDetails(live.manga, suggestions = { cards }, suggestionsOnly = true, onPartial = {})
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } ?: return@withLock
+                if (result.match == null && (result.review == null || live.radarReview != null)) return@withLock
+                updateSuccessState {
+                    if (it.acceptsSuggestion()) {
+                        it.copy(radarMatch = result.match, radarReview = result.review, radarCheckedEmpty = false)
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+    }
+
     @Synchronized
     private fun stopRadarCheck() {
         radarCheckJob?.cancel()
+        suggestionCheckJob?.cancel()
     }
+    // KMK <--
 
     @Synchronized
     private fun startRadarCheck(manga: Manga, force: Boolean, freshFailure: Boolean = false) {
         // KMK --> A new error may supersede the old automatic scan, never a user request.
         if (!force && radarCheckJob?.isActive == true && (!freshFailure || radarManualRequest)) return
         radarManualRequest = force
+        suggestionCheckJob?.cancel()
         // KMK <--
         radarCheckJob?.cancel()
         radarCheckJob = screenModelScope.launchIO {
@@ -2305,13 +2362,12 @@ class MangaScreenModel(
             val result = sourceRadar.scanWithDetails(
                 manga,
                 force = force,
-                suggestions = {
-                    successState?.takeIf(::sameIdentity)?.relatedMangasSorted.orEmpty()
-                        .filterIsInstance<RelatedManga.Success>()
-                        .flatMap { it.mangaList }
-                        .filter { it.source == manga.source && it.url != manga.url && it.url.isNotBlank() }
-                        .distinctBy { it.url }
-                        .map { it.toSManga() }
+                suggestions = { successState?.takeIf(::sameIdentity)?.suggestionCards().orEmpty() },
+                relatedPage = { query ->
+                    successState?.takeIf { sameIdentity(it) && (!force || it.isRelatedMangasFetched == false) }?.relatedMangaCollection
+                        ?.filterIsInstance<RelatedManga.Success>()
+                        ?.firstOrNull { it.keyword.sanitize().equals(query, ignoreCase = true) }
+                        ?.mangaList?.map { it.toSManga() }
                 },
                 onPartial = { preview ->
                     updateSuccessState {

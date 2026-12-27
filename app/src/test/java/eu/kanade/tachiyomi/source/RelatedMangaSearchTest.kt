@@ -10,6 +10,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 
 // KMK -->
@@ -73,6 +74,24 @@ class RelatedMangaSearchTest {
         started.await()
         scan.cancelAndJoin()
         check(queries == listOf("One Two Three Four", "one"))
+    }
+
+    @Test
+    fun pausedQueueStopsBothWorkersAndDoesNotBypassCardPolicy() = runTest {
+        val calls = mutableListOf<String>()
+        val source = TestSource { _, _ -> error("Unrestricted search") }
+        val policy = RelatedSearchPlan(
+            search = { current, query ->
+                check(current === source)
+                calls += query
+                null
+            },
+            extension = { _, _ -> error("Unexpected custom source") },
+        )
+        withContext(policy) {
+            source.getRelatedMangaListBySearch(SManga("/one", "One Two Three Four")) { _, _ -> error("Unexpected result") }
+        }
+        check(calls == listOf("One Two Three Four"))
     }
 
     private class TestSource(val search: suspend (String, FilterList) -> MangasPage) : Source {
