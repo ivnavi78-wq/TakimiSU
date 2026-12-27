@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -14,6 +15,22 @@ import org.junit.jupiter.api.Test
 
 class SyncSnapshotPolicyTest {
     // KMK -->
+    @Test
+    @Suppress("DEPRECATION")
+    fun `legacy and modern tracker ids may coexist only when they identify the same media`() {
+        fun snapshot(legacy: Int, current: Long): Backup {
+            val row = BackupTracking(syncId = 1, libraryId = 9, mediaIdInt = legacy, mediaId = current)
+            return Backup(listOf(BackupManga(source = 1, url = "/fixture", tracking = listOf(row))))
+        }
+        SyncSnapshotPolicy.validate(snapshot(41, 0))
+        SyncSnapshotPolicy.validate(snapshot(0, 42))
+        SyncSnapshotPolicy.validate(snapshot(41, 41))
+        val failure = assertThrows(SyncSnapshotPolicy.InvalidSnapshot::class.java) {
+            SyncSnapshotPolicy.validate(snapshot(41, 42))
+        }
+        assertEquals("ambiguous_tracker_binding", failure.reason)
+    }
+
     @Test
     fun `unresolved chapters isolate their owner in upload and restore including remote removals`() {
         val duplicates = List(3) { BackupChapter("/same", "Same release", read = it == 0, bookmark = it == 1) }

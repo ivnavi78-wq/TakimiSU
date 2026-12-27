@@ -62,13 +62,21 @@ internal class DriveAuthorizationAttempts(
         if (active === attempt) active = null
     }
 
+    // KMK -->
+    /** A rotated token supersedes browser attempts bound to the old credential, but keeps the same account. */
+    @Synchronized
+    fun discardPendingGrant() {
+        active = null
+        consumed = false
+    }
+
     /** Changing the selected service invalidates even an exchange already in flight. */
     @Synchronized
     fun invalidate() {
-        active = null
-        consumed = false
+        discardPendingGrant()
         connectionEpoch++
     }
+    // KMK <--
 
     @Synchronized
     fun connectionEpoch(): Long = connectionEpoch

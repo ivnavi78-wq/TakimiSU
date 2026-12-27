@@ -45,6 +45,12 @@ internal object SyncSnapshotPolicy {
         for (manga in backup.backupManga) {
             validateCondition(CustomMetadataPolicy.valid(manga), "custom_revision")
             TrackerRestorePolicy.validate(manga.tracking)
+            // An old and a new reader must not resolve the same tracker row to different titles.
+            @Suppress("DEPRECATION")
+            validateCondition(
+                manga.tracking.all { it.mediaIdInt == 0 || it.mediaId == 0L || it.mediaIdInt.toLong() == it.mediaId },
+                "ambiguous_tracker_binding",
+            )
             val duplicateCount = duplicateChapterRows(manga)
             if (duplicateCount > 0) {
                 affectedManga++

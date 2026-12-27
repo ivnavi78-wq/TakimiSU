@@ -4,6 +4,7 @@ import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.models.SyncTriggerOptions
+import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -110,7 +111,9 @@ class SyncPreferences(
                 webDavUsername().get(),
                 webDavPassword().get(),
             )
-            SyncManager.SyncService.GOOGLE_DRIVE -> listOf(googleDriveRefreshToken().get())
+            // KMK --> A token may rotate inside an exchange. Reauthorization also invalidates a same-token login.
+            SyncManager.SyncService.GOOGLE_DRIVE -> listOf(GoogleDriveService.currentConnectionEpoch().toString(), requestRevision())
+            // KMK <--
             SyncManager.SyncService.NONE -> emptyList()
         }
 

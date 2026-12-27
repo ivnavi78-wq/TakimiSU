@@ -24,6 +24,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -70,6 +71,12 @@ class SyncHttpIntegrationTest {
         val responseHeaders = Headers.Builder()
         var response: MockResponse? = null
             private set
+
+        // KMK -->
+        fun dropReply() {
+            response = MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build()
+        }
+        // KMK <--
 
         fun reply(code: Int, body: ByteArray = byteArrayOf()) {
             check(response == null)
@@ -161,6 +168,63 @@ class SyncHttpIntegrationTest {
             }
         }
     }
+
+    // KMK -->
+    @Test
+    fun `lost PUT response requires an exact fresh snapshot without ever replaying the upload`() {
+        for (backend in Backend.entries) {
+            for (scenario in listOf("created", "updated", "missing", "stale", "truncated", "trailing", "different", "weak", "partial")) {
+                var stored: ByteArray? = null
+                Server { exchange ->
+                    val body = stored
+                    when (exchange.requestMethod) {
+                        "GET" -> when {
+                            body == null && scenario == "created" -> exchange.reply(404)
+                            body == null -> {
+                                exchange.responseHeaders.add("ETag", tag)
+                                exchange.reply(200, payload)
+                            }
+                            scenario == "missing" -> exchange.reply(404)
+                            else -> {
+                                val revision = when (scenario) {
+                                    "stale" -> tag
+                                    "weak" -> "W/$tag"
+                                    else -> "\"next\""
+                                }
+                                exchange.responseHeaders.add("ETag", revision)
+                                val actual = when (scenario) {
+                                    "truncated" -> body.copyOf(body.size - 1)
+                                    "trailing" -> body + 0.toByte()
+                                    "different" -> body.copyOf().apply { this[lastIndex] = (last() + 1).toByte() }
+                                    else -> body
+                                }
+                                exchange.reply(if (scenario == "partial") 206 else 200, actual)
+                            }
+                        }
+                        "PUT" -> {
+                            stored = checkNotNull(exchange.body)
+                            exchange.dropReply()
+                        }
+                        else -> exchange.reply(204)
+                    }
+                }.use { server ->
+                    val (service) = service(backend, server.url)
+                    if (scenario == "created" || scenario == "updated") {
+                        assertNotNull(sync(service))
+                    } else {
+                        assertThrows(Exception::class.java) { sync(service) }
+                        assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
+                    }
+                    val requests = server.content(backend)
+                    assertEquals(listOf("GET", "PUT", "GET"), requests.map { it.method })
+                    assertTrue(requests.all { it.authenticated && it.cacheControl.orEmpty().contains("no-cache") })
+                    assertEquals(null, requests.last().ifMatch)
+                    assertEquals(null, requests.last().ifNoneMatch)
+                }
+            }
+        }
+    }
+    // KMK <--
 
     @Test
     fun `existing snapshot uses exact strong validator and rejects write conflict`() {

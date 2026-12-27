@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
+import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -112,6 +113,41 @@ class SyncMergePolicyTest {
         val mapped = SyncMergePolicy.remapCategoryPreferences(listOf(pref), remote, merged).single()
         assertEquals(IntPreferenceValue(merged.last().id.toInt()), mapped.value)
     }
+
+    // KMK -->
+    @Test
+    fun `legacy missing category id cannot hijack system defaults or filter sets`() {
+        val legacy = listOf(BackupCategory("Legacy", order = 4), BackupCategory("Remote", order = 7, id = 82))
+        val merged = SyncMergePolicy.mergeCategories(listOf(BackupCategory("Local", order = 2, id = 82)), legacy)
+        val system = BackupPreference("default_category", IntPreferenceValue(0))
+        val filters = BackupPreference("download_new_categories", StringSetPreferenceValue(setOf("0", "82")))
+        val mapped = SyncMergePolicy.remapCategoryPreferences(listOf(system, filters), legacy, merged)
+        assertEquals(system, mapped.first())
+        val remote = merged.single { it.name == "Remote" }.id.toString()
+        assertEquals(StringSetPreferenceValue(setOf("0", remote)), mapped.last().value)
+        assertEquals(listOf(system), SyncMergePolicy.remapCategoryPreferences(listOf(system), emptyList(), emptyList()))
+        val duplicate = legacy + BackupCategory("Ambiguous", order = 8, id = 82)
+        assertTrue(SyncMergePolicy.remapCategoryPreferences(listOf(filters), duplicate, merged).isEmpty())
+    }
+
+    @Test
+    fun `chapter metadata converges without treating a newer metadata timestamp as a bookmark reset`() {
+        val old = BackupChapter("fixture", "Old", version = 3, bookmark = true, lastPageRead = 5)
+        val latest = BackupChapter("fixture", "Updated", version = 3, lastModifiedAt = 17, memo = byteArrayOf(1))
+        for ((a, b) in listOf(old to latest, latest to old)) {
+            val merged = SyncMergePolicy.mergeChapter(a, b, false)
+            assertEquals("Updated", merged.name)
+            assertEquals(17L, merged.lastModifiedAt)
+            assertTrue(merged.memo.contentEquals(latest.memo))
+            assertTrue(merged.bookmark)
+            assertEquals(5L, merged.lastPageRead)
+        }
+        val reset = BackupChapter("fixture", "Reset", version = 4, bookmark = false)
+        val merged = SyncMergePolicy.mergeChapter(latest, reset, false)
+        assertEquals("Reset", merged.name)
+        assertFalse(merged.bookmark)
+    }
+    // KMK <--
 
     @Test
     fun `ambiguous order within one snapshot fails closed`() {

@@ -149,23 +149,19 @@ class WebDavSyncService(
         BoundedBackupPayload.checkEncodedSize(byteArray)
         currentCoroutineContext().ensureActive()
 
-        val body = SyncHttpPolicy.oneShot(byteArray.toRequestBody("application/octet-stream".toMediaType()))
+        // KMK -->
+        val body = byteArray.toRequestBody("application/octet-stream".toMediaType())
         val headers = SyncHttpPolicy.conditionalWrite(Headers.Builder().add("Authorization", credentials), eTag)
 
         val requestUrl = buildWebDavFileUrl()
         val request = PUT(requestUrl, headers = headers, body = body, cache = SyncHttpPolicy.freshSnapshot)
         beforeUpload()
-        requireUnchangedSyncSettings()
-        currentCoroutineContext().ensureActive()
-        client.newCall(request).await().use { response ->
-            currentCoroutineContext().ensureActive()
-            requireUnchangedSyncSettings()
-            when {
-                SyncHttpPolicy.isCompletedWrite(response.code) -> logcat(LogPriority.DEBUG) { "WebDAV upload completed" }
-                response.code == HttpStatus.SC_PRECONDITION_FAILED ->
-                    throw WebDavException("Sync conflict (HTTP 412)")
-                else -> throw WebDavException("Upload failed (HTTP ${response.code})")
-            }
+        val status = SyncHttpPolicy.uploadFailure(client, request, byteArray, ::requireUnchangedSyncSettings)
+        when (status) {
+            null -> logcat(LogPriority.DEBUG) { "WebDAV upload completed" }
+            HttpStatus.SC_PRECONDITION_FAILED -> throw WebDavException("Sync conflict (HTTP 412)")
+            else -> throw WebDavException("Upload failed (HTTP $status)")
         }
+        // KMK <--
     }
 }

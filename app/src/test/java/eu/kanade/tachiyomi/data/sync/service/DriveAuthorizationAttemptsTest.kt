@@ -93,6 +93,23 @@ class DriveAuthorizationAttemptsTest {
         assertTrue(attempts.complete(current) {})
     }
 
+    // KMK -->
+    @Test
+    fun `rotation keeps the account but supersedes an in flight grant using old credentials`() {
+        val attempts = DriveAuthorizationAttempts({ 0 })
+        val originalEpoch = attempts.connectionEpoch()
+        val attempt = attempts.begin("previous")
+        assertSame(attempt, attempts.consume(attempt.state))
+        attempts.discardPendingGrant()
+        assertEquals(originalEpoch, attempts.connectionEpoch())
+        assertFalse(attempts.complete(attempt) { error("stale grant") })
+        val next = attempts.begin("rotated")
+        assertSame(next, attempts.consume(next.state))
+        assertTrue(attempts.complete(next) { attempts.invalidate() })
+        assertNotEquals(originalEpoch, attempts.connectionEpoch())
+    }
+    // KMK <--
+
     @Test
     fun `discarded attempt cannot be replayed`() {
         val attempts = DriveAuthorizationAttempts({ 0 })

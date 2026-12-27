@@ -163,9 +163,11 @@ class SyncExchangeTest {
         seed(null, 2, "/selected-entry")
         sync.setSyncSettings(sync.getSyncSettings().copy(readEntries = true))
         val stamp = sync.lastSyncTimestamp().get()
+        // KMK --> The fixture commits and drops the PUT reply. Verify by reading it back before local apply.
         sync.clientHost().set("$host/lost")
-        check(runCatching { manager.syncData() }.isFailure)
-        check(sync.lastSyncTimestamp().get() == stamp)
+        exchange()
+        check(sync.lastSyncTimestamp().get() > stamp && owner()?.favorite == false)
+        // KMK <--
         sync.clientHost().set(host)
         exchange()
         check(owner()?.favorite == false)

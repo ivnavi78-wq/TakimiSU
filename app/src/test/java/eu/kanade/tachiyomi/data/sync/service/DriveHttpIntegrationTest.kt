@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.sync.service
 
+import com.google.api.client.googleapis.auth.oauth2.GoogleCredential
 import com.google.api.client.http.ByteArrayContent
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
@@ -12,6 +13,7 @@ import mockwebserver3.RecordedRequest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -59,6 +61,46 @@ class DriveHttpIntegrationTest {
         DriveHttpPolicy.requireAppDataGrant("openid ${DriveScopes.DRIVE_APPDATA}")
         for (scope in listOf("", DriveScopes.DRIVE_FILE, "${DriveScopes.DRIVE_APPDATA}.other")) {
             assertThrows(IllegalStateException::class.java) { DriveHttpPolicy.requireAppDataGrant(scope) }
+        }
+    }
+
+    private fun credential(server: Server) = GoogleCredential.Builder()
+        .setJsonFactory(GsonFactory.getDefaultInstance())
+        .setTransport(NetHttpTransport())
+        .setClientSecrets("fixture-client", "fixture-secret")
+        .apply {
+            setTokenServerEncodedUrl(server.root + "token")
+            setRequestInitializer(DriveHttpPolicy.guarded())
+        }
+        .build()
+        .apply { refreshToken = "fixture-refresh" }
+
+    @Test
+    fun `refresh preserves an omitted refresh token and accepts a rotated one`() {
+        for (rotated in listOf(false, true)) {
+            val replacement = if (rotated) ""","refresh_token":"rotated"""" else ""
+            val response = MockResponse.Builder().addHeader("Content-Type", "application/json")
+                .body("""{"access_token":"new-access","token_type":"Bearer"$replacement}""").build()
+            Server(response).use { server ->
+                val auth = credential(server)
+                assertEquals("new-access", DriveHttpPolicy.refreshAccess(auth))
+                assertEquals(if (rotated) "rotated" else "fixture-refresh", auth.refreshToken)
+                assertEquals("/token", server.requests.single().url.encodedPath)
+            }
+        }
+    }
+
+    @Test
+    fun `expired or malformed credentials do not expose token endpoint diagnostics`() {
+        for (code in listOf(400, 503)) {
+            val response = MockResponse.Builder().code(code).addHeader("Content-Type", "application/json")
+                .body("""{"error":"invalid_grant","error_description":"fixture-secret"}""").build()
+            Server(response).use { server ->
+                val failure = assertThrows(IOException::class.java) { DriveHttpPolicy.refreshAccess(credential(server)) }
+                assertEquals(if (code == 400) "Google Drive authorization expired" else "Google Drive token refresh failed", failure.message)
+                assertEquals(null, failure.cause)
+                assertEquals(1, server.requests.size)
+            }
         }
     }
 
@@ -112,6 +154,35 @@ class DriveHttpIntegrationTest {
         Server(metadata(8)).use { server ->
             val saved = DriveHttpPolicy.replaceSnapshot(drive(server), revision, tag, "fixture", payload)
             assertEquals(8L, saved.version)
+        }
+    }
+
+    @Test
+    fun `pending partial and multi status results do not establish a Drive commit`() {
+        for (code in listOf(202, 206, 207)) {
+            val response = metadata(8).newBuilder().code(code).build()
+            Server(response).use { server ->
+                assertThrows(IllegalStateException::class.java) {
+                    DriveHttpPolicy.createSnapshot(drive(server), "fixture", payload)
+                }
+                assertEquals(1, server.requests.size)
+            }
+            Server(response).use { server ->
+                assertThrows(IllegalStateException::class.java) {
+                    DriveHttpPolicy.replaceSnapshot(drive(server), revision, tag, "fixture", payload)
+                }
+                assertEquals(1, server.requests.size)
+            }
+            Server(metadata(7), response).use { server ->
+                assertThrows(IllegalStateException::class.java) {
+                    DriveHttpPolicy.deleteSnapshot(drive(server), revision) {}
+                }
+                assertEquals(listOf("GET", "DELETE"), server.requests.map { it.method })
+            }
+        }
+        Server(metadata(7), MockResponse.Builder().code(204).build()).use { server ->
+            DriveHttpPolicy.deleteSnapshot(drive(server), revision) {}
+            assertEquals(tag, server.requests.last().headers["If-Match"])
         }
     }
 

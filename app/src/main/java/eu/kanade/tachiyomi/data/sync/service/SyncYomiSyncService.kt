@@ -137,7 +137,8 @@ class SyncYomiSyncService(
         }
         BoundedBackupPayload.checkEncodedSize(byteArray)
         currentCoroutineContext().ensureActive()
-        val body = SyncHttpPolicy.oneShot(byteArray.toRequestBody("application/octet-stream".toMediaType()))
+        // KMK -->
+        val body = byteArray.toRequestBody("application/octet-stream".toMediaType())
 
         val uploadRequest = PUT(
             url = uploadUrl,
@@ -147,26 +148,14 @@ class SyncYomiSyncService(
         )
 
         beforeUpload()
-        requireUnchangedSyncSettings()
-        currentCoroutineContext().ensureActive()
-        client.newCall(uploadRequest).await()
-            // KMK -->
-            .use { response ->
-                // KMK <--
-                currentCoroutineContext().ensureActive()
-                requireUnchangedSyncSettings()
-                if (SyncHttpPolicy.isCompletedWrite(response.code)) {
-                    logcat(LogPriority.DEBUG) { "SyncYomi sync completed" }
-                    return true
-                } else if (response.code == HttpStatus.SC_PRECONDITION_FAILED) {
-                    // other clients updated remote data, will try next time
-                    logcat(LogPriority.DEBUG) { "SyncYomi sync failed with 412" }
-                    return false
-                } else {
-                    logcat(LogPriority.ERROR) { "Sync upload failed (HTTP ${response.code})" }
-                    return false
-                }
-            }
+        val status = SyncHttpPolicy.uploadFailure(client, uploadRequest, byteArray, ::requireUnchangedSyncSettings)
+        when (status) {
+            null -> logcat(LogPriority.DEBUG) { "SyncYomi sync completed" }
+            HttpStatus.SC_PRECONDITION_FAILED -> logcat(LogPriority.DEBUG) { "SyncYomi sync failed with 412" }
+            else -> logcat(LogPriority.ERROR) { "Sync upload failed (HTTP $status)" }
+        }
+        return status == null
+        // KMK <--
     }
 
     private suspend fun reportSyncEvent(event: SyncEventStatus, message: String? = null) {

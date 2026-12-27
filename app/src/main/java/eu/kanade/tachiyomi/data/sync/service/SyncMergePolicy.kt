@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.sync.service
 
+import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
@@ -8,6 +9,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import eu.kanade.tachiyomi.data.backup.restore.restorers.RestoreConflictPolicy
+import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 
@@ -48,9 +50,11 @@ internal object SyncMergePolicy {
         merged: List<BackupCategory>,
     ): List<BackupPreference> {
         val mergedByName = merged.associateBy { it.name }
-        val idMap = original.groupBy { it.id }.mapNotNull { (id, values) ->
-            values.singleOrNull()?.let { mergedByName[it.name]?.id }?.let { id to it }
-        }.toMap()
+        // KMK --> Older archives omit category IDs. Zero always denotes the implicit system category.
+        val idMap = BackupCategorySnapshotPolicy.preferenceOwners(original).values.mapNotNull { owner ->
+            mergedByName[owner.name]?.id?.let { owner.id to it }
+        }.toMap() + (Category.UNCATEGORIZED_ID to Category.UNCATEGORIZED_ID)
+        // KMK <--
         val keys = LibraryPreferences.categoryPreferenceKeys + DownloadPreferences.categoryPreferenceKeys
         return preferences.mapNotNull { pref ->
             if (pref.key !in keys) return@mapNotNull pref
@@ -138,8 +142,10 @@ internal object SyncMergePolicy {
 
     /** A newer version can represent an intentional unread/reset. On tied versions preserve progress. */
     fun mergeChapter(local: BackupChapter, remote: BackupChapter, preferRemoteOrder: Boolean): BackupChapter {
-        val winner = if (local.version >= remote.version) local else remote
+        // KMK --> Break a metadata tie with the chapter clock, never use it to infer a bookmark deletion.
         val tied = local.version == remote.version
+        val winner = if (remote.version > local.version || (tied && remote.lastModifiedAt > local.lastModifiedAt)) remote else local
+        // KMK <--
         return BackupChapter(
             url = winner.url,
             name = winner.name,

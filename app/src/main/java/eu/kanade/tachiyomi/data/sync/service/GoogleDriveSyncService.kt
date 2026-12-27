@@ -68,7 +68,9 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     private val remoteFileName = "${appName}_sync.proto.gz"
 
     private val expectedConnectionEpoch = GoogleDriveService.currentConnectionEpoch()
-    private val expectedRefreshToken = syncPreferences.googleDriveRefreshToken().get()
+    // KMK --> Only advance to a token returned by our own successful, account-checked refresh.
+    private var expectedRefreshToken = syncPreferences.googleDriveRefreshToken().get()
+    // KMK <--
     private val googleDriveService = GoogleDriveService(context)
 
     override fun requireCurrentConnection() {
@@ -89,7 +91,9 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? {
         requireUnchangedSyncSettings()
-        googleDriveService.refreshToken(expectedRefreshToken, expectedConnectionEpoch)
+        // KMK -->
+        expectedRefreshToken = googleDriveService.refreshToken(expectedRefreshToken, expectedConnectionEpoch)
+        // KMK <--
         requireUnchangedSyncSettings()
         return withIOContext {
             val drive = googleDriveService.driveService
@@ -207,7 +211,9 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         if (!RestoreMutationGate.mutex.tryLock()) return DeleteSyncDataStatus.ERROR
         try {
             requireCurrentConnection()
-            googleDriveService.refreshToken(expectedRefreshToken, expectedConnectionEpoch)
+            // KMK -->
+            expectedRefreshToken = googleDriveService.refreshToken(expectedRefreshToken, expectedConnectionEpoch)
+            // KMK <--
             requireCurrentConnection()
             return withIOContext {
                 val drive = googleDriveService.driveService ?: return@withIOContext DeleteSyncDataStatus.NOT_INITIALIZED
@@ -360,10 +366,12 @@ class GoogleDriveService(private val context: Context) {
             }
             .build()
     }
+    // KMK -->
     internal suspend fun refreshToken(
         expectedRefreshToken: String = syncPreferences.googleDriveRefreshToken().get(),
         expectedEpoch: Long = currentConnectionEpoch(),
-    ) = withIOContext {
+    ): String = withIOContext {
+        // KMK <--
         val refreshToken = expectedRefreshToken
         check(
             syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
@@ -391,10 +399,11 @@ class GoogleDriveService(private val context: Context) {
 
         credential.refreshToken = refreshToken
 
+        // KMK -->
+        currentCoroutineContext().ensureActive()
+        val newAccessToken = DriveHttpPolicy.refreshAccess(credential)
+        // KMK <--
         try {
-            if (!credential.refreshToken()) throw IOException("Google Drive token refresh failed")
-            val newAccessToken = credential.accessToken?.takeIf { it.isNotBlank() }
-                ?: throw IOException("Google Drive token refresh returned no access token")
             val updatedRefreshToken = credential.refreshToken?.takeIf { it.isNotBlank() } ?: refreshToken
             val updatedDrive = buildGoogleDriveService(newAccessToken)
             val caller = currentCoroutineContext()
@@ -411,16 +420,12 @@ class GoogleDriveService(private val context: Context) {
                     "Google Drive authorization changed during refresh"
                 }
                 persistTokens(newAccessToken, updatedRefreshToken)
-                if (updatedRefreshToken != refreshToken) authorizationAttempts.invalidate()
+                // KMK -->
+                if (updatedRefreshToken != refreshToken) authorizationAttempts.discardPendingGrant()
                 driveService = updatedDrive
+                updatedRefreshToken
+                // KMK <--
             }
-        } catch (e: TokenResponseException) {
-            if (e.details?.error == "invalid_grant") {
-                logcat(LogPriority.ERROR) { "Google Drive authorization expired" }
-                throw IOException("Google Drive authorization expired")
-            }
-            logcat(LogPriority.ERROR) { "Google Drive token refresh failed" }
-            throw IOException("Google Drive token refresh failed")
         } catch (_: IOException) {
             logcat(LogPriority.ERROR) { "Google Drive token refresh failed" }
             throw IOException("Google Drive token refresh failed")

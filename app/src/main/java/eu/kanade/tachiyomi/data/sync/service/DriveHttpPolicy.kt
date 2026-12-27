@@ -1,11 +1,15 @@
 package eu.kanade.tachiyomi.data.sync.service
 
+import com.google.api.client.auth.oauth2.Credential
+import com.google.api.client.auth.oauth2.TokenResponseException
 import com.google.api.client.http.ByteArrayContent
 import com.google.api.client.http.HttpRequestInitializer
 import com.google.api.services.drive.Drive
+import com.google.api.services.drive.DriveRequest
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.drive.model.File
 import com.google.api.services.drive.model.FileList
+import java.io.IOException
 import java.io.InputStream
 
 /** Apply to both token exchanges and Drive requests. Never log request bodies or credentials. */
@@ -18,6 +22,23 @@ internal object DriveHttpPolicy {
         check(scope == null || DriveScopes.DRIVE_APPDATA in scope.split(' ')) { "Missing Drive application data grant" }
     }
 
+    /** SDK errors may contain the full response. Do not propagate their body or cause into task diagnostics. */
+    fun refreshAccess(credential: Credential): String {
+        val refreshed = try {
+            credential.refreshToken()
+        } catch (failure: TokenResponseException) {
+            if (failure.details?.error == "invalid_grant") throw IOException("Google Drive authorization expired")
+            false
+        } catch (_: IOException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        if (!refreshed) throw IOException("Google Drive token refresh failed")
+        return credential.accessToken?.takeIf { it.isNotBlank() }
+            ?: throw IOException("Google Drive token refresh returned no access token")
+    }
+
     fun listPage(drive: Drive, name: String, token: String?): FileList {
         // Include files written by both the old and current uploader MIME types.
         val request = drive.files().list()
@@ -26,13 +47,16 @@ internal object DriveHttpPolicy {
             .setPageToken(token)
             .setFields("nextPageToken,incompleteSearch,files(id,name,version)")
         val page = request.execute()
-        check(request.lastStatusCode == 200 && page.incompleteSearch != true) { "Incomplete Drive file listing" }
+        check(completeResponse(request, 200) && page.incompleteSearch != true) { "Incomplete Drive file listing" }
         return page
     }
 
+    private fun completeResponse(request: DriveRequest<*>, vararg statuses: Int): Boolean =
+        request.lastStatusCode in statuses && checkNotNull(request.lastResponseHeaders).getHeaderStringValues("Content-Range").isEmpty()
+
     private fun validator(request: Drive.Files.Get): String {
         val headers = checkNotNull(request.lastResponseHeaders)
-        check(request.lastStatusCode == 200 && headers.getHeaderStringValues("Content-Range").isEmpty()) {
+        check(completeResponse(request, 200)) {
             "Incomplete Drive snapshot"
         }
         return DriveRevisionPolicy.requireWriteValidator(
@@ -55,7 +79,7 @@ internal object DriveHttpPolicy {
         request.mediaHttpUploader.setDirectUploadEnabled(true)
         request.requestHeaders.setIfMatch(DriveRevisionPolicy.requireWriteValidator(etag))
         val saved = request.execute()
-        check(saved.id == expected.id && requireNotNull(saved.version) > expected.version) {
+        check(completeResponse(request, 200) && saved.id == expected.id && requireNotNull(saved.version) > expected.version) {
             "Drive did not confirm a new revision of the expected file"
         }
         return saved
@@ -70,6 +94,8 @@ internal object DriveHttpPolicy {
         request.requestHeaders.setIfMatch(validator(lookup))
         checkConnection()
         request.execute()
+        checkConnection()
+        check(completeResponse(request, 204)) { "Unconfirmed Drive deletion" }
     }
 
     /** A single media request avoids a second upload to a server-provided resumable session URL.
@@ -78,7 +104,11 @@ internal object DriveHttpPolicy {
         val metadata = File().setName(name).setMimeType("application/octet-stream").setParents(listOf("appDataFolder"))
         val request = drive.files().create(metadata, content).setFields("id,version")
         request.mediaHttpUploader.setDirectUploadEnabled(true)
-        return request.execute()
+        val saved = request.execute()
+        check(completeResponse(request, 200, 201) && !saved.id.isNullOrBlank() && requireNotNull(saved.version) > 0L) {
+            "Unconfirmed Drive creation"
+        }
+        return saved
     }
     // KMK <--
 
