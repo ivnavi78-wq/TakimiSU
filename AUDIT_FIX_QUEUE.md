@@ -1,5 +1,11 @@
 # TakimiSU targeted fix queue
 
+## R1 · восстановление и ручные правки · кандидат №222 · 28 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-222.md) · [Build №140](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305752) · [Android №74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305753) · [Остаток](audit/remaining.md)
+
+BK-03 принят. Для BK-02 включена проверка идентичности файла до и после переименования. DB-11 изолирует ручные правки библиотек. P-003 откатывает групповые изменения настроек при сбое.
+
 ## Радар, Мост и восстановление · кандидат №219 · 27 декабря 2026 года
 
 [Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)

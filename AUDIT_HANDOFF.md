@@ -1,5 +1,11 @@
 # TakimiSU — передача контекста между чатами
 
+## R1 · восстановление и ручные правки · кандидат №222 · 28 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-222.md) · [Build №140](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305752) · [Android №74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305753) · [Остаток](audit/remaining.md)
+
+Код [`43ac9e63b`](https://github.com/ivnavi78-wq/TakimiSU/commit/43ac9e63bbfba3dd6cb62d19b0117a709c2a6936), ветка `fix/build187-feedback`. По этапам **88,7%** всего, **88,9%** без R10 и **92,5%** в R1. Принято **36 из 85** пакетов. Открыто 49, из них 14 с приоритетом P0. В канале обновлений остаётся №219. Восстановление проверено на изолированных профилях.
+
 ## Радар, Мост и восстановление · тестовый выпуск №219 · 27 декабря 2026 года
 
 [Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)
@@ -492,7 +498,7 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 ## 4. Актуальный срез (заменять после каждого блока)
 
-Код [`8ff3135d3`](https://github.com/ivnavi78-wq/TakimiSU/commit/8ff3135d388f4292fd40d907770ecf3c48f13644), ветка `fix/build187-feedback`. По этапам **88,4%** всего и **88,6%** без R10. Принято **35 из 85** пакетов. Осталось 50, включая 15 с приоритетом P0. [Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)
+Код [`43ac9e63b`](https://github.com/ivnavi78-wq/TakimiSU/commit/43ac9e63bbfba3dd6cb62d19b0117a709c2a6936), ветка `fix/build187-feedback`. По этапам **88,7%** всего, **88,9%** без R10 и **92,5%** в R1. Принято **36 из 85** пакетов. Открыто 49, из них 14 с приоритетом P0. [Результаты и ограничения](audit/acceptance-222.md) · [Build №140](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305752) · [Android №74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305753) · [Остаток](audit/remaining.md)
 
 Последний тестовый выпуск [№219](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-219). Открыты [условия установки](audit/installer-consent.md).
 
@@ -709,6 +715,8 @@ Five production commits https://github.com/ivnavi78-wq/TakimiSU/compare/6736c24a
 Pending compile/resource generation, light/dark/device UI review (especially narrow columns, start/end badge overlap, large font, accessibility, selection and orientation). No measured performance improvement. P-051 stays partial/open; v2 26.9595% full / 27.6091% core (237 done/43 partial/184 open). Next independent UI/settings work: practical discoverability/navigation, badge placement for narrow covers, review duplicate settings and user-facing reading conveniences. No CI until major control point and Maven recovery per §3.4.1.
 
 ## 5. Точка продолжения и незакрытые ограничения
+
+Продолжить P-003 с проверкой сбоя между отдельными файлами и SQLite. При повторе сохранить более свежие ручные правки. Остаток R1 и критерии для BK-01, BK-02, DB-11 указаны в [реестре](audit/remaining.md).
 
 На телефоне с №219 проверить полную очередь после простоя, таймауты в режиме «Авто» и этапы 404 при работе с текущим расширением ReManga. Сверить позднюю выдачу «Предложений» с результатом одиночного и пакетного Радара при двух рабочих ссылках на тайтл. Открыть следующую главу с сохранённого места. После переноса проверить прочитанное, пропуски, закладки и доступность загрузок. Условия сравнения отчётов приведены в [карте поиска](audit/radar-paths.md).
 

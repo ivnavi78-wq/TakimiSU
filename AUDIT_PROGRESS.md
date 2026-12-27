@@ -1,5 +1,11 @@
 # TakimiSU — единый реестр прогресса аудита
 
+## R1 · восстановление и ручные правки · кандидат №222 · 28 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-222.md) · [Build №140](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305752) · [Android №74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305753) · [Остаток](audit/remaining.md)
+
+По этапам **88,7%** всего, **88,9%** без R10 и **92,5%** в R1. Принято **36 из 85** пакетов. Открыто 49, из них 14 с приоритетом P0. BK-03 принят после 12 остановок процесса Android. Пройдено 932 JVM-тестов.
+
 ## Радар, Мост и восстановление · кандидат №219 · 27 декабря 2026 года
 
 [Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)

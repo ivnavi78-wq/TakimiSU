@@ -1,5 +1,11 @@
 # TakimiSU — открытые задачи аудита
 
+## R1 · восстановление и ручные правки · кандидат №222 · 28 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-222.md) · [Build №140](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305752) · [Android №74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305753) · [Остаток](audit/remaining.md)
+
+В R1 открыты проверки на малопамятном телефоне, в облачном хранилище и при потере питания. Программная задача P-003 охватывает откат между файлами и базой. В тестовом канале остаётся №219.
+
 ## Радар, Мост и восстановление · кандидат №219 · 27 декабря 2026 года
 
 [Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)
