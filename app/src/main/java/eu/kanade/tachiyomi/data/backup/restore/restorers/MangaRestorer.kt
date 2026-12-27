@@ -508,9 +508,11 @@ class MangaRestorer(
         return handler.awaitOneExecutable(true) {
             // KMK --> Old custom overrides are keyed by the numeric row ID.
             val highestId = mangasQueries.highestMangaId().executeAsOneOrNull() ?: 0L
-            val reserved = checkNotNull(setCustomMangaInfo.highestReservedId()) { "Cannot allocate a manga ID while custom metadata is unreadable" }
+            val newId = checkNotNull(setCustomMangaInfo.nextMangaId(highestId, handler::legacyMangaSequence)) {
+                "Cannot safely allocate a manga ID"
+            }
             mangasQueries.insert(
-                newId = Math.addExact(maxOf(highestId, reserved), 1L),
+                newId = newId,
                 // KMK <--
                 source = manga.source,
                 url = manga.url,

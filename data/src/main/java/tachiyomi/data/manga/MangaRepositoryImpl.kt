@@ -187,15 +187,15 @@ class MangaRepositoryImpl(
         return handler.await(inTransaction = true) {
             // KMK --> Query the highest row once per network batch. Existing titles keep their IDs.
             var highestId = mangasQueries.highestMangaId().executeAsOneOrNull() ?: 0L
+            val sequence by lazy(LazyThreadSafetyMode.NONE) { handler.legacyMangaSequence() }
             manga.map {
-                val reserved = customMangaRepository.highestReservedId()
-                if (reserved == null) {
+                val newId = customMangaRepository.nextMangaId(highestId) { sequence }
+                if (newId == null) {
                     // Preserve access to existing titles but never reassign an unknown file owner.
                     return@map checkNotNull(
                         mangasQueries.getAllByUrlAndSource(it.url, it.source, MangaMapper::mapManga).executeAsList().singleOrNull(),
                     ) { "Cannot allocate a manga ID while custom metadata is unreadable" }
                 }
-                val newId = Math.addExact(maxOf(highestId, reserved), 1L)
                 mangasQueries.insertNetworkManga(
                     newId = newId,
                     // KMK <--

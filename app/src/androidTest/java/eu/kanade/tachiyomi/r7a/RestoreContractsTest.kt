@@ -455,7 +455,32 @@ class RestoreContractsTest {
         check(scalar("SELECT count(*) FROM history WHERE chapter_id IN (${a.id},${b.id}) AND last_read > 0") == 0L)
         check(scalar("SELECT time_read FROM history WHERE chapter_id = ${a.id}") == 123L)
         // KMK <--
-        // Cancel while producing the second migration row. The first SQL write must roll back.
+        // Race a real destination clear with repeated transfers and delayed session saves.
+        // Both orders must converge. The pending transfer carries a genuinely newer timestamp.
+        val concurrent = session.copy(chapterId = b.id, readAt = Date(cutoffs.getValue(b.id) + 1), sessionId = "raced")
+        kotlinx.coroutines.delay(5)
+        val startRace = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val contenders = listOf(
+            async(Dispatchers.IO) {
+                startRace.await()
+                check(repo.resetHistoryByMangaIds(listOf(owner.id)))
+            },
+            async(Dispatchers.IO) {
+                startRace.await()
+                repeat(3) { repo.copyReadTimestamps(listOf(concurrent)) }
+            },
+            async(Dispatchers.IO) {
+                startRace.await()
+                repeat(3) { repo.recordReadingSession(concurrent) }
+            },
+        )
+        startRace.complete(Unit)
+        contenders.awaitAll()
+        check(repo.getReadingSessions(setOf(owner.id)).isEmpty())
+        check(scalar("SELECT last_read FROM history WHERE chapter_id = ${b.id}") == 0L)
+        val afterRace = db.await { historyQueries.getMangaHistoryResetAt(listOf(owner.id)).executeAsOne().reset_at_millis }
+        check(afterRace >= concurrent.readAt.time)
+        // Cancel while producing the second migration row. The batch must roll back.
         val cancelled = launch(Dispatchers.IO) {
             val job = coroutineContext.job
             repo.copyReadTimestamps(object : AbstractList<HistoryUpdate>() {
@@ -463,14 +488,14 @@ class RestoreContractsTest {
 
                 override fun get(index: Int): HistoryUpdate {
                     if (index == 1) job.cancel()
-                    return session.copy(chapterId = b.id, readAt = Date(cutoffs.getValue(b.id) + 6000L + index))
+                    return session.copy(chapterId = b.id, readAt = Date(afterRace + 6000L + index))
                 }
             })
         }
         cancelled.join()
         check(cancelled.isCancelled)
         check(scalar("SELECT last_read FROM history WHERE chapter_id = ${b.id}") == 0L)
-        val fresh = session.copy(sessionId = "new", readAt = Date(cutoffs.getValue(a.id) + 1))
+        val fresh = session.copy(sessionId = "new", readAt = Date(afterRace + 1))
         repo.recordReadingSession(fresh)
         check(repo.getReadingSessions(setOf(owner.id)).single() == fresh)
         val initialGlobal = db.await { historyQueries.getGlobalHistoryResetAt().executeAsOne() }
@@ -486,6 +511,20 @@ class RestoreContractsTest {
                 check(repo.copyReadTimestamps(listOf(session, stale)).isEmpty())
                 check(repo.getReadingSessions(setOf(owner.id)).isEmpty())
                 check(repo.getHistoryByMangaId(owner.id).isEmpty())
+                // Delete and re-add a different synthetic title with new local IDs, after a global clear.
+                val lost = row.copy(url = "/readded")
+                import(lost)
+                val deleted = title(lost.url)
+                execute("DELETE FROM mangas WHERE _id = ${deleted.id}")
+                import(row.copy(url = "/reserve-id"))
+                import(lost)
+                val restored = title(lost.url)
+                check(restored.id != deleted.id)
+                val incoming = lost.copy(chapters = emptyList(), history = listOf(BackupHistory("/a", 5000, 123)))
+                import(incoming, sync = true)
+                check(repo.getHistoryByMangaId(restored.id).isEmpty())
+                import(incoming)
+                check(repo.getHistoryByMangaId(restored.id).single().readAt?.time == 5000L)
                 // KMK <--
                 check(
                     historyQueries.getHistoryResetAtByChapterIds(listOf(a.id, b.id)).executeAsList().all {
@@ -858,6 +897,36 @@ class RestoreContractsTest {
         check(fresh.id > removed.id && fresh.title == "new")
         val saved = MangaBackupCreator()(listOf(fresh), BackupOptions()).single()
         check(saved.customTitle == null && !saved.customCleared && saved.customModifiedAt == 0L)
+        checkExtremeLegacyReservations()
+    }
+
+    private suspend fun checkExtremeLegacyReservations() {
+        val directory = File(editsRoot, "extreme-edits").apply { check(mkdir()) }
+        val deleted = scalar("SELECT max(_id) FROM mangas") + 500L
+        File(directory, "edits.json").writeText(
+            """{"mangas":[{"id":$deleted,"title":"old"},{"id":9223372036854775807,"title":"extreme"}]}""",
+        )
+        val repo = edits(directory)
+        check(repo.highestReservedId() == Long.MAX_VALUE)
+        check(repo.nextMangaId(100L) { deleted + 10L } == deleted + 11L)
+        check(repo.nextMangaId(Long.MAX_VALUE) { 0L } == null)
+        val owners = MangaRepositoryImpl(db, repo)
+        val network = Manga.create().copy(source = source, url = "/extreme-network", ogTitle = "network")
+        val rows = owners.insertNetworkManga(listOf(network, network, network.copy(url = "/extreme-second")))
+        val first = rows.first().id
+        check(first > deleted && rows[1].id == first && rows[2].id == first + 1L)
+        repo.set(CustomMangaInfo(rows[2].id, "private"))
+        repo.set(CustomMangaInfo(rows[2].id, null))
+        owners.deleteManga(rows[2].id)
+        val reopened = edits(directory)
+        val restorer = MangaRestorer(setCustomMangaInfo = SetCustomMangaInfo(reopened))
+        val backup = BackupManga(source, "/extreme-import", "restored")
+        repeat(2) { restorer.restore(backup, emptyList()) }
+        val restored = title("/extreme-import")
+        check(restored.id == first + 2L && reopened.getRevisionStrict(restored.id) == null)
+        check(reopened.getStrict(deleted)?.title == "old")
+        check(reopened.getStrict(Long.MAX_VALUE)?.title == "extreme")
+        check(reopened.getRevisionStrict(first + 1L)?.hasEdits == false)
     }
 
     private suspend fun checkMetadataRollback() {

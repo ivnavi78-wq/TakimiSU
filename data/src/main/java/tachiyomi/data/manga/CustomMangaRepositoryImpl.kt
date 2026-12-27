@@ -41,6 +41,7 @@ class CustomMangaRepositoryImpl(
 
     @Volatile
     private var reservedId = 0L
+    private var allocationFloor = 0L
 
     private val startup = if (readReceipt != null) {
         CoroutineScope(Dispatchers.IO).async { initialize(readReceipt) }
@@ -74,7 +75,7 @@ class CustomMangaRepositoryImpl(
                 storageReadable = true
                 customMangaMap = fetchCustomData()
                 check(storageReadable)
-                reservedId = customMangaMap.keys.maxOrNull()?.coerceAtLeast(0L) ?: 0L
+                customMangaMap.keys.forEach(::reserve)
                 if (entry != null) {
                     pending = entry
                     settle(entry, committed = receipt == entry.after)
@@ -88,6 +89,29 @@ class CustomMangaRepositoryImpl(
     }
 
     override fun highestReservedId(): Long? = if (ready && storageReadable) reservedId else null
+
+    private fun reserve(id: Long) {
+        reservedId = maxOf(reservedId, id)
+        if (id <= MAX_REGULAR_ID) allocationFloor = maxOf(allocationFloor, id)
+    }
+
+    override fun nextMangaId(highestId: Long, legacySequence: () -> Long): Long? {
+        val upper = highestReservedId() ?: return null
+        // Never call the driver while holding the file lock. Only an extreme legacy reservation
+        // needs this extra query. Keep existing databases and all ordinary IDs on the same path.
+        val history = if (upper > MAX_REGULAR_ID) legacySequence() else 0L
+        return synchronized(lock) {
+            if (!ready || !storageReadable) return@synchronized null
+            if (upper <= MAX_REGULAR_ID && reservedId > MAX_REGULAR_ID) return@synchronized null
+            var candidate = maxOf(highestId, history, allocationFloor)
+            while (candidate < Long.MAX_VALUE - 1L) {
+                candidate++
+                // Both visible edits and retained clear events own their numeric identity.
+                if (candidate !in customMangaMap) return@synchronized candidate
+            }
+            null
+        }
+    }
 
     override fun get(mangaId: Long) = if (ready) published[mangaId]?.takeIf { it.hasEdits } else null
 
@@ -296,12 +320,15 @@ class CustomMangaRepositoryImpl(
         // AtomicFile recovery and writes must be serialized even across reopened instances.
         private val lock = Any()
         private val active = mutableSetOf<File>()
+        // Never jump into the last Int.MAX_VALUE rowids solely because of a legacy file.
+        // A network batch can contain up to Int.MAX_VALUE items.
+        const val MAX_REGULAR_ID = Long.MAX_VALUE - Int.MAX_VALUE
         const val REVISION_TAG = "takimisu.custom-revisions.v1"
     }
 
     private fun persist(value: CustomMangaInfo) {
         require(value.modifiedAtMillis in 0..253402300799999L)
-        reservedId = maxOf(reservedId, value.id)
+        reserve(value.id)
         val updated = customMangaMap.toMutableMap()
         if (!value.hasEdits && value.modifiedAtMillis == 0L) {
             updated.remove(value.id)

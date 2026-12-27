@@ -1,0 +1,148 @@
+"""Run the production custom-edit repository on Linux with temporary Context and AtomicFile adapters."""
+# KMK -->
+import os
+import re
+import resource
+import sqlite3
+import subprocess
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+from reproduce_db11_commit_gap import parameters
+from test_database_restore_sql import ROOT, SQL, query, schema
+
+# Local filesystem only. The production repository owns serialization, digest checks, journal
+# recovery and FileDescriptor.sync(). No simulated Android lifecycle or power-loss guarantee.
+CONTEXT = """
+package android.content
+class Context(private val folder: java.io.File) {
+    fun getExternalFilesDir(type: String?): java.io.File = folder
+}
+"""
+ATOMIC_FILE = """
+package android.util
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+class AtomicFile(val baseFile: File) {
+    companion object { var publishedBytes = 0L }
+    private val stage = File(baseFile.path + ".new")
+    fun openRead() = baseFile.inputStream()
+    fun startWrite() = stage.outputStream()
+    fun failWrite(output: FileOutputStream) { output.close(); stage.delete() }
+    fun finishWrite(output: FileOutputStream) {
+        output.close()
+        Files.move(stage.toPath(), baseFile.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                   StandardCopyOption.REPLACE_EXISTING)
+        publishedBytes += baseFile.length()
+    }
+}
+"""
+
+
+def compile_probe(folder, cp):
+    context, adapter = folder / "Context.kt", folder / "AtomicFile.kt"
+    context.write_text(CONTEXT, encoding="utf-8")
+    adapter.write_text(ATOMIC_FILE, encoding="utf-8")
+    output = folder / "classes"
+    data = ROOT / "data/src/main/java/tachiyomi/data/manga"
+    domain = ROOT / "domain/src/main/java/tachiyomi/domain/manga"
+    subprocess.run([
+        "java", "-Xmx384m", "-XX:ActiveProcessorCount=2", "-cp", cp,
+        "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-jvm-target", "17", "-no-stdlib", "-no-reflect",
+        "-Xplugin=" + os.environ["DB11_PLUGIN"], "-classpath", cp, "-d", output,
+        context, adapter, data / "CustomMangaRepositoryImpl.kt", data / "EditRestoreJournal.kt",
+        domain / "model/CustomMangaInfo.kt", domain / "repository/CustomMangaRepository.kt",
+        domain / "interactor/SetCustomMangaInfo.kt",
+        ROOT / "scripts/BenchmarkCustomEdits.kt",
+    ], check=True, timeout=120)
+    return str(output) + os.pathsep + cp
+
+
+def probe(cp, folder, action, *args):
+    result = subprocess.run(
+        ["java", "-Xmx192m", "-XX:ActiveProcessorCount=2", "-cp", cp,
+         "BenchmarkCustomEditsKt", folder, action, *args],
+        text=True, stdout=subprocess.PIPE, timeout=150,
+    )
+    assert result.returncode == (71 if action == "prepare" else 0), result
+    return result.stdout.strip()
+
+
+def initialize(db, mode, title):
+    assert db.execute("PRAGMA journal_mode=" + mode).fetchone()[0] == mode
+    db.executescript(schema("mangas", "getMangaById"))
+    db.executescript((SQL.parent / "migrations/52.sqm").read_text(encoding="utf-8"))
+    db.execute(query("mangas", "insert"), parameters(1, title))
+    db.commit()
+    return db.execute(query("editReceipt", "readReceipt")).fetchone()[0]
+
+
+def check_recovery(cp, parent, mode, commit):
+    folder = parent / f"{mode}-{commit}"
+    folder.mkdir()
+    edit = folder / "edits.json"
+    edit.write_text('{"mangas":[{"id":1,"title":"old"}]}', encoding="utf-8")
+    with (closing(sqlite3.connect(folder / "library.db")) as db,
+          closing(sqlite3.connect(folder / "other.db")) as other):
+        before = initialize(db, mode, "original")
+        foreign = initialize(other, mode, "unrelated")
+        other.execute("UPDATE mangas SET source=7, url='/foreign/1' WHERE _id=1")
+        other.commit()
+        assert other.execute("SELECT source, url FROM mangas WHERE _id=1").fetchone() == (7, "/foreign/1")
+        assert db.execute("SELECT source, url FROM mangas WHERE _id=1").fetchone() == (1, "/1")
+        after = db.execute("SELECT lower(hex(randomblob(16)))").fetchone()[0]
+        # This process owns SQLite. The separate JVM exits immediately after staging the edit.
+        assert db.execute(query("editReceipt", "advance"), {"expected": before, "replacement": after}).rowcount == 1
+        probe(cp, folder, "prepare", before, after)
+        db.commit() if commit else db.rollback()
+        receipt = db.execute(query("editReceipt", "readReceipt")).fetchone()[0]
+        assert receipt == (after if commit else before)
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        journal = folder / "edits.json.restore"
+        pending = edit.read_bytes(), journal.read_bytes()
+        assert probe(cp, folder, "open", foreign) == "receipt_calls=1 reserved=null title=blocked"
+        assert pending == (edit.read_bytes(), journal.read_bytes())
+        expected = "new" if commit else "old"
+        assert probe(cp, folder, "open", receipt) == f"receipt_calls=1 reserved=1 title={expected}"
+        assert not journal.exists()
+        # Observe the legacy limitation separately. Do not assert that a stale assignment must persist.
+        unrelated = probe(cp, folder, "open", foreign)
+        print(f"mode={mode} commit={commit} pending_foreign=blocked recovered={expected} "
+              f"foreign_without_journal=[{unrelated}]")
+
+
+def legacy_high_watermark():
+    driver = ROOT / "data/src/main/java/tachiyomi/data/AndroidDatabaseHandler.kt"
+    sql = re.search(r'"(SELECT coalesce\(max\(seq\).*?sqlite_sequence.*?)"', driver.read_text(encoding="utf-8")).group(1)
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE mangas(_id INTEGER PRIMARY KEY AUTOINCREMENT)")
+        assert db.execute(sql).fetchone() == (0,)
+        db.execute("INSERT INTO mangas VALUES (200)")
+        db.execute("DELETE FROM mangas")
+        return db.execute(sql).fetchone()[0]
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    with tempfile.TemporaryDirectory(prefix="takimisu-db11-") as path:
+        root = Path(path)
+        cp = compile_probe(root, os.environ["DB11_CP"])
+        bench = root / "bench"
+        bench.mkdir()
+        sequence = legacy_high_watermark()
+        assert sequence == 200
+        print(probe(cp, bench, "bench", str(sequence)))
+        for mode in ("delete", "wal"):
+            for commit in (False, True):
+                check_recovery(cp, root, mode, commit)
+        print(f"PASS pending journal guards and recovery, max_child_rss_kib={resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss}")
+
+
+if __name__ == "__main__":
+    main()
+# KMK <--

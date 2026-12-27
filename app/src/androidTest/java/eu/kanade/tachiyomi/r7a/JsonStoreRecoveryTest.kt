@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
 import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
 import eu.kanade.tachiyomi.ui.library.TakimiReleasePredictor
+import eu.kanade.tachiyomi.ui.library.releasePredictionIdentity
 import eu.kanade.tachiyomi.ui.manga.RadarSourceHealth
 import eu.kanade.tachiyomi.ui.manga.ScanlatorPinEntry
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
@@ -15,14 +16,18 @@ import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import mihon.domain.migration.usecases.TakimiMigrationJournal
 import org.junit.Test
 import java.io.File
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
 
 // KMK -->
 /** Three successive instrumentation processes. No private data or network fixtures. */
@@ -98,11 +103,32 @@ class JsonStoreRecoveryTest {
         }
     }
 
+    private suspend fun simultaneous(write: (Long) -> Unit) = coroutineScope {
+        val start = CompletableDeferred<Unit>()
+        val ready = AtomicInteger()
+        parallelIds.map { id ->
+            async(Dispatchers.IO) {
+                if (ready.incrementAndGet() == parallelIds.count()) start.complete(Unit)
+                start.await()
+                write(id)
+            }
+        }.awaitAll()
+    }
+
     @Test
     fun seedJsonStores() {
         initialize()
         stores.forEach { check(it.put(101L) && it.contains(101L)) { it.name } }
         caches.values.forEach { it() }
+        val now = System.currentTimeMillis()
+        val identity = releasePredictionIdentity(12, "/series")
+        file("release_predictor_cache").writeText(
+            """{"updatedAtMs":$now,"entries":[{"mangaId":51,"computedAtMs":$now,"stableEnoughToDefer":true,"observedLastUpdateMs":$now,"identity":"$identity","zoneId":"${ZoneId.systemDefault().id}","medianCycleDays":7.0,"predictedNextMs":${now + 604800000L}}]}""",
+        )
+        file("radar_cache").writeText(
+            """{"81":{"checkedAtMillis":$now,"match":{"mangaId":81,"sourceId":71,"sourceName":"fixture","queryTitle":"sample","currentMaxChapter":1.0,"remoteMaxChapter":3.0,"aheadBy":2,"checkedAtMillis":$now}}}""",
+        )
+        File(context.filesDir, "fixture-clock").writeText(now.toString())
         RadarSourceHealth.recordFailure(101L, "fixture", httpCode = 429)
         check(101L in RadarSourceHealth.entries.value)
         verifyFiles()
@@ -130,10 +156,37 @@ class JsonStoreRecoveryTest {
         }
     }
 
+    /** Only the disposable test application. Keep read/search permission, deny creation and unlink. */
+    private fun retryCacheClearsAfterDeniedDelete(now: Long) {
+        val dir = context.filesDir
+        val before = caches.keys.associateWith { file(it).readBytes() }
+        val mode = Os.stat(dir.path).st_mode and 511
+        try {
+            Os.chmod(dir.path, mode and 365) // 0555 mask, preserve original owner-only access.
+            check(!dir.canWrite())
+            check(!SourceRadar.clearCache())
+            RadarSourceHealth.clearAll()
+            TakimiReleasePredictor.invalidateCache()
+            check(RadarSourceHealth.entries.value.isEmpty())
+            check(!TakimiReleasePredictor.shouldDeferInSmartWindow(51, true, now, now, 12, "/series"))
+            before.forEach { (name, original) -> check(original.contentEquals(file(name).readBytes())) { name } }
+        } finally {
+            Os.chmod(dir.path, mode)
+        }
+        check(dir.canWrite())
+        caches.values.forEach { it() }
+        before.forEach { (name, original) -> check(!original.contentEquals(file(name).readBytes())) { name } }
+        check(SourceRadar.getCacheStats().first == 0)
+    }
+
     @Test
     fun recoverJsonStores() = runBlocking<Unit> {
         initialize()
         check(101L in RadarSourceHealth.entries.value)
+        val now = File(context.filesDir, "fixture-clock").readText().toLong()
+        check(TakimiReleasePredictor.shouldDeferInSmartWindow(51, true, now, now, 12, "/series"))
+        check(SourceRadar.getCacheStats() == (1 to 1))
+        retryCacheClearsAfterDeniedDelete(now)
         stores.forEach { check(it.contains(101L)) { it.name } }
         verifyFiles()
         for (store in stores) {
@@ -153,7 +206,7 @@ class JsonStoreRecoveryTest {
                 initialize()
                 check(store.contains(101L) && !store.contains(deniedId)) { store.name }
             }
-            parallelIds.map { id -> async(Dispatchers.IO) { check(store.put(id)) { store.name } } }.awaitAll()
+            simultaneous { id -> check(store.put(id)) { store.name } }
             check(parallelIds.all(store.contains)) { store.name }
         }
         for ((name, clear) in caches) {
@@ -165,7 +218,7 @@ class JsonStoreRecoveryTest {
                 clear()
                 check(base.isFile) { name }
             }
-            parallelIds.map { async(Dispatchers.IO) { clear() } }.awaitAll()
+            simultaneous { clear() }
         }
         verifyFiles()
         allFiles().forEach { File(it.path + ".new").writeText("[") }
@@ -179,6 +232,8 @@ class JsonStoreRecoveryTest {
             check((201L..203L).none(store.contains)) { store.name }
         }
         check(RadarSourceHealth.entries.value.isEmpty())
+        val now = File(context.filesDir, "fixture-clock").readText().toLong()
+        check(!TakimiReleasePredictor.shouldDeferInSmartWindow(51, true, now, now, 12, "/series"))
         check(SourceRadar.getCacheStats().first == 0)
         verifyFiles()
     }

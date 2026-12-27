@@ -7,6 +7,10 @@ import kotlinx.coroutines.flow.Flow
 
 interface DatabaseHandler {
 
+    // KMK --> Only called from the writer transaction when the edits file has extreme IDs.
+    fun legacyMangaSequence(): Long
+    // KMK <--
+
     suspend fun <T> await(inTransaction: Boolean = false, block: suspend Database.() -> T): T
 
     suspend fun <T : Any> awaitList(

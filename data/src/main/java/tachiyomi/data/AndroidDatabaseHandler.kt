@@ -7,6 +7,7 @@ import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOne
 import app.cash.sqldelight.coroutines.mapToOneOrNull
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,19 @@ class AndroidDatabaseHandler(
 ) : DatabaseHandler {
 
     val suspendingTransactionId = ThreadLocal<Int>()
+
+    // KMK --> Current mangas uses an INTEGER PRIMARY KEY. Older layouts may retain a
+    // sequence. Read it from the same transaction without modifying SQLite's system tables.
+    override fun legacyMangaSequence(): Long = driver.executeQuery(
+        null,
+        "SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name='mangas' COLLATE NOCASE",
+        { rows ->
+            check(rows.next().value)
+            QueryResult.Value(checkNotNull(rows.getLong(0)))
+        },
+        0,
+    ).value
+    // KMK <--
 
     override suspend fun <T> await(inTransaction: Boolean, block: suspend Database.() -> T): T {
         return dispatch(inTransaction, block)

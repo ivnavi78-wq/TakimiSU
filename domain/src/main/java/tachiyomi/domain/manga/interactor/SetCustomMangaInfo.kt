@@ -19,6 +19,9 @@ class SetCustomMangaInfo(
 
     fun highestReservedId() = customMangaRepository.highestReservedId()
 
+    fun nextMangaId(highestId: Long, legacySequence: () -> Long) =
+        customMangaRepository.nextMangaId(highestId, legacySequence)
+
     fun getRevisionStrict(mangaId: Long) = customMangaRepository.getRevisionStrict(mangaId)
 
     fun restoreRevision(expected: CustomMangaInfo?, replacement: CustomMangaInfo) =

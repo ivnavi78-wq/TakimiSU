@@ -19,6 +19,12 @@ interface CustomMangaRepository {
     /** Null means the edit file cannot establish a safe upper bound for a new owner. */
     fun highestReservedId(): Long? = 0L
 
+    /** Called by the writer transaction. A null result forbids assigning a fresh identity. */
+    fun nextMangaId(highestId: Long, legacySequence: () -> Long): Long? {
+        val floor = maxOf(highestId, highestReservedId() ?: return null)
+        return if (floor < Long.MAX_VALUE - 1L) floor + 1L else null
+    }
+
     fun getRevisionStrict(mangaId: Long): CustomMangaInfo? = getStrict(mangaId)
 
     /** Restore a snapshot only if no other local writer has superseded it. */
