@@ -1062,16 +1062,19 @@ object TakimiV21Coordinator {
                     getHistory.await(dropMangaId).associateBy { it.chapterId } == dropHistoryByChapterId &&
                         getHistory.await(keepMangaId).associateBy { it.chapterId } == keepHistoryByChapterId,
                 )
-                upsertHistory.copyReadTimestamps(historyUpdates)
+                // KMK -->
+                val copied = upsertHistory.copyReadTimestamps(historyUpdates)
+                // KMK <--
                 val saved = getHistory.await(keepMangaId).associateBy { it.chapterId }
                 check(
-                    historyUpdates.all { expected ->
+                    copied.all { expected ->
                         saved[expected.chapterId]?.readAt?.let { it >= expected.readAt } == true
                     },
                 )
+                copied
             }
         }
-        if (historySaved.isFailure) return@withIOContext false
+        val copiedHistory = historySaved.getOrNull() ?: return@withIOContext false
 
         // Объединяем категории с обеих копий
         val sourceCategorySnapshot = runBridgeCatching {
@@ -1236,7 +1239,7 @@ object TakimiV21Coordinator {
                 check(getHistory.await(dropMangaId).associateBy { it.chapterId } == dropHistoryByChapterId)
                 val finalHistory = getHistory.await(keepMangaId).associateBy { it.chapterId }
                 check(
-                    historyUpdates.all { expected ->
+                    copiedHistory.all { expected ->
                         finalHistory[expected.chapterId]?.readAt?.let { it >= expected.readAt } == true
                     },
                 )

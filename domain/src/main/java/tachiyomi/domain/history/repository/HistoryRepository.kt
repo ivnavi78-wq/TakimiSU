@@ -31,7 +31,10 @@ interface HistoryRepository {
 
     suspend fun deleteAllHistory(): Boolean
 
-    suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>)
+    // KMK -->
+    /** Returns just the rows accepted by this device's clear times, for migration verification. */
+    suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>): List<HistoryUpdate>
+    // KMK <--
 
     suspend fun recordReadingSession(session: HistoryUpdate) = upsertHistory(session)
 

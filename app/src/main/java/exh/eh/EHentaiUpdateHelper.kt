@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
 import mihon.core.common.extensions.EMPTY
+import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChapterByUrl
@@ -44,6 +45,9 @@ class EHentaiUpdateHelper(context: Context) {
     private val getCategories: GetCategories by injectLazy()
     private val chapterRepository: ChapterRepository by injectLazy()
     private val upsertHistory: UpsertHistory by injectLazy()
+    // KMK -->
+    private val database: DatabaseHandler by injectLazy()
+    // KMK <--
     private val removeHistory: RemoveHistory by injectLazy()
     private val getHistory: GetHistory by injectLazy()
     private val insertFavoriteEntryAlternative: InsertFavoriteEntryAlternative by injectLazy()
@@ -114,27 +118,25 @@ class EHentaiUpdateHelper(context: Context) {
             val newAccepted = ChapterChain(accepted.manga, newChapters, emptyList())
             val rootsToMutate = toDiscard + newAccepted
 
-            // Apply changes to all manga
-            updateManga.awaitAll(mangaUpdates)
-            // Insert new chapters for accepted manga
-            chapterRepository.updateAll(chapterUpdates)
-            chapterRepository.addAll(newChapters)
-
-            val (newHistory, deleteHistory) = getHistory(
-                getChaptersByMangaId.await(accepted.manga.id),
-                chainsAsChapters,
-                chainsAsHistory,
-            )
-
-            // Delete the duplicate history first
-            // KMK -->
-            check(removeHistory.removeDuplicates(deleteHistory))
-            // KMK <--
-
-            // Insert new history
-            newHistory.forEach {
-                upsertHistory.await(it)
+            // KMK --> Deduplication keeps the original accumulated time. Never credit it twice.
+            database.await(inTransaction = true) {
+                for (chain in chains) {
+                    check(getHistory.await(chain.manga.id).associateBy { it.chapterId } == chain.history.associateBy { it.chapterId }) {
+                        "Reading history changed during consolidation"
+                    }
+                }
+                check(updateManga.awaitAll(mangaUpdates))
+                chapterRepository.updateAll(chapterUpdates)
+                chapterRepository.addAll(newChapters)
+                val (newHistory, deleteHistory) = getHistory(
+                    getChaptersByMangaId.awaitStrict(accepted.manga.id, applyFilter = false),
+                    chainsAsChapters,
+                    chainsAsHistory,
+                )
+                upsertHistory.copyReadTimestamps(newHistory)
+                check(removeHistory.removeDuplicates(deleteHistory))
             }
+            // KMK <--
 
             // Update favorites entry database
             val favoriteEntryUpdate = getFavoriteEntryAlternative(accepted, toDiscard)
@@ -194,7 +196,7 @@ class EHentaiUpdateHelper(context: Context) {
                 }
                 ?.takeIf { it.chapterId != chapter.id && it.readAt != null }
             if (newHistory != null) {
-                HistoryUpdate(chapter.id, newHistory.readAt!!, newHistory.readDuration)
+                HistoryUpdate(chapter.id, newHistory.readAt!!, 0L)
             } else {
                 null
             }

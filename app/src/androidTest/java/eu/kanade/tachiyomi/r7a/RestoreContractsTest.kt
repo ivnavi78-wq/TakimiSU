@@ -442,6 +442,19 @@ class RestoreContractsTest {
         check(repo.getReadingSessions(setOf(owner.id)).isEmpty())
         check(scalar("SELECT count(*) FROM history WHERE chapter_id IN (${a.id},${b.id}) AND last_read > 0") == 0L)
         check(scalar("SELECT time_read FROM history WHERE chapter_id = ${a.id}") == 123L)
+        // KMK --> Delayed chapter transfers and reader callbacks cannot resurrect a cleared title.
+        val stale = session.copy(chapterId = b.id, readAt = Date(cutoffs.getValue(b.id)))
+        val beforeClear = session.copy(sessionId = "late")
+        List(4) {
+            async(Dispatchers.IO) {
+                repo.recordReadingSession(beforeClear)
+                check(repo.copyReadTimestamps(listOf(stale, session)).isEmpty())
+            }
+        }.awaitAll()
+        check(repo.getReadingSessions(setOf(owner.id)).isEmpty())
+        check(scalar("SELECT count(*) FROM history WHERE chapter_id IN (${a.id},${b.id}) AND last_read > 0") == 0L)
+        check(scalar("SELECT time_read FROM history WHERE chapter_id = ${a.id}") == 123L)
+        // KMK <--
         // Cancel while producing the second migration row. The first SQL write must roll back.
         val cancelled = launch(Dispatchers.IO) {
             val job = coroutineContext.job
@@ -450,7 +463,7 @@ class RestoreContractsTest {
 
                 override fun get(index: Int): HistoryUpdate {
                     if (index == 1) job.cancel()
-                    return session.copy(chapterId = b.id, readAt = Date(6000L + index))
+                    return session.copy(chapterId = b.id, readAt = Date(cutoffs.getValue(b.id) + 6000L + index))
                 }
             })
         }
@@ -468,6 +481,12 @@ class RestoreContractsTest {
                 check(repo.getAllReadingSessions().isEmpty())
                 val global = requireNotNull(historyQueries.getGlobalHistoryResetAt().executeAsOne())
                 check(global > 0)
+                // KMK --> Even after physical deletion, a late transfer must respect the local clear.
+                repo.recordReadingSession(session)
+                check(repo.copyReadTimestamps(listOf(session, stale)).isEmpty())
+                check(repo.getReadingSessions(setOf(owner.id)).isEmpty())
+                check(repo.getHistoryByMangaId(owner.id).isEmpty())
+                // KMK <--
                 check(
                     historyQueries.getHistoryResetAtByChapterIds(listOf(a.id, b.id)).executeAsList().all {
                         requireNotNull(it.reset_at_millis) >= global

@@ -7,9 +7,10 @@ class UpsertHistory(
     private val historyRepository: HistoryRepository,
 ) {
 
-    suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>) {
+    // KMK -->
+    suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>): List<HistoryUpdate> =
         historyRepository.copyReadTimestamps(historyUpdates)
-    }
+    // KMK <--
 
     suspend fun recordReadingSession(session: HistoryUpdate) {
         historyRepository.recordReadingSession(session)

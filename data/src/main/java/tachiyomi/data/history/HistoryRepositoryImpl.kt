@@ -109,19 +109,34 @@ class HistoryRepositoryImpl(
     }
     // KMK <--
 
-    override suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>) {
-        if (historyUpdates.isEmpty()) return
-        handler.await(true) {
-            // KMK --> A cancelled migration must roll back the whole batch.
+    // KMK -->
+    /** The cutoff read and history write must share a transaction with each other. */
+    private suspend fun Database.visibleHistory(rows: List<HistoryUpdate>): List<HistoryUpdate> {
+        val context = currentCoroutineContext()
+        val accepted = ArrayList<HistoryUpdate>(rows.size)
+        for (batch in rows.chunked(400)) {
+            context.ensureActive()
+            val cutoffs = historyQueries.getHistoryResetAtByChapterIds(batch.map { it.chapterId })
+                .executeAsList().associate { it.chapter_id to requireNotNull(it.reset_at_millis) }
+            batch.filterTo(accepted) { it.readAt.time > cutoffs.getValue(it.chapterId) }
+        }
+        return accepted
+    }
+
+    override suspend fun copyReadTimestamps(historyUpdates: List<HistoryUpdate>): List<HistoryUpdate> {
+        if (historyUpdates.isEmpty()) return emptyList()
+        return handler.await(true) {
             val context = currentCoroutineContext()
-            historyUpdates.forEach { update ->
+            val accepted = visibleHistory(historyUpdates)
+            accepted.forEach { update ->
                 context.ensureActive()
                 historyQueries.copyReadTimestamp(update.chapterId, update.readAt)
             }
             context.ensureActive()
-            // KMK <--
+            accepted
         }
     }
+    // KMK <--
 
     override suspend fun recordReadingSession(session: HistoryUpdate) {
         if (session.chapterId <= 0L || session.readAt.time <= 0L || session.sessionReadDuration <= 0L) return
@@ -137,6 +152,9 @@ class HistoryRepositoryImpl(
                 ) { "Conflicting reading session identity" }
                 return@await
             }
+            // KMK --> A delayed reader callback may arrive after its session was cleared.
+            if (visibleHistory(listOf(session)).isEmpty()) return@await
+            // KMK <--
             historyQueries.upsert(session.chapterId, session.readAt, session.sessionReadDuration)
             historyQueries.insertReadingSession(session.chapterId, id, session.readAt.time, session.sessionReadDuration)
         }

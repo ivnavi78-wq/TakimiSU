@@ -606,18 +606,19 @@ class MigrateMangaUseCase(
                         getHistory.await(current.id).associateBy { it.chapterId } == prevHistoryList &&
                             getHistory.await(target.id).associateBy { it.chapterId } == targetHistoryByChapter,
                     ) { "Reading history changed during migration; retry" }
-                    upsertHistory.copyReadTimestamps(historyUpdates)
+                    // KMK -->
+                    copiedHistoryTimestamps = upsertHistory.copyReadTimestamps(historyUpdates)
+                    // KMK <--
                     currentCoroutineContext().ensureActive()
                     val savedHistory = getHistory.await(target.id).associateBy { it.chapterId }
                     check(
-                        historyUpdates.all { expected ->
+                        copiedHistoryTimestamps.all { expected ->
                             val actual = savedHistory[expected.chapterId]
                             actual != null && actual.readAt?.let { it >= expected.readAt } == true
                         },
                     ) { "Migration history was not saved" }
                 }
                 sourceHistorySnapshot = prevHistoryList
-                copiedHistoryTimestamps = historyUpdates.toList()
             }
 
             // Merge current categories inside the same transaction as their replacement.
