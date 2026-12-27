@@ -28,6 +28,19 @@ class PortableEnvelopeTest {
     }
 
     @Test
+    fun `portable markers cannot hide populated local fields`() {
+        for (version in 2..3) {
+            for (marker in listOf(""""mangaMeta":[]""", """"unconfirmedFrozenCount":0""")) {
+                val mixed = parse("""{"schemaVersion":$version,$marker,"notes":{"11":"note"}}""")
+                assertTrue(PortableEnvelope.hasPortableFields(mixed))
+                assertThrows(IllegalArgumentException::class.java) { PortableEnvelope.requireTransferable(mixed) }
+                val empty = parse("""{"schemaVersion":$version,$marker,"notes":{},"ratings":null,"scanlatorPins":[]}""")
+                PortableEnvelope.requireTransferable(empty)
+            }
+        }
+    }
+
+    @Test
     fun `portable v2 is identified even if only an omission notice survived export`() {
         val root = parse("""{"schemaVersion":2,"unconfirmedFrozenCount":3}""")
         assertTrue(PortableEnvelope.hasPortableFields(root))

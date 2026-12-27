@@ -10,7 +10,7 @@ class RestoreRecordTest {
 
     @Test
     fun `replay is bound to one job database snapshot selection and mode`() {
-        val saved = base.copy(completed = listOf("categories", "library"))
+        val saved = base.copy(visited = listOf("categories", "library"))
         val raw = Json.encodeToString(RestoreRecord.serializer(), saved)
         val loaded = Json.decodeFromString(RestoreRecord.serializer(), raw)
         loaded.validateFor(base)
@@ -30,14 +30,17 @@ class RestoreRecordTest {
     @Test
     fun `a skipped duplicated unknown or out of order section cannot be replayed`() {
         for (invalid in listOf(listOf("library"), listOf("categories", "categories"), listOf("categories", "stray"))) {
-            assertThrows(IllegalStateException::class.java) { base.copy(completed = invalid).validateFor(base) }
+            assertThrows(IllegalStateException::class.java) { base.copy(visited = invalid).validateFor(base) }
         }
+        val partial = base.copy(visited = listOf("categories", "library", "feeds"), retries = setOf("library"))
+        partial.validateFor(base)
+        assertThrows(IllegalStateException::class.java) { partial.copy(retries = setOf("app_settings")).validateFor(base) }
         val sync = base.copy(sync = true)
-        sync.copy(completed = listOf("categories", "feeds", "app_settings", "source_settings", "library")).validateFor(sync)
+        sync.copy(visited = listOf("categories", "feeds", "app_settings", "source_settings", "library")).validateFor(sync)
         val settings = base.copy(selections = listOf(false, false, true, false, false, false))
-        settings.copy(completed = listOf("app_settings", "schedule")).validateFor(settings)
-        settings.copy(completed = listOf("app_settings", "portable_apply", "schedule")).validateFor(settings)
-        assertThrows(IllegalStateException::class.java) { settings.copy(completed = listOf("categories")).validateFor(settings) }
+        settings.copy(visited = listOf("app_settings", "schedule")).validateFor(settings)
+        settings.copy(visited = listOf("app_settings", "portable_apply", "schedule")).validateFor(settings)
+        assertThrows(IllegalStateException::class.java) { settings.copy(visited = listOf("categories")).validateFor(settings) }
     }
 }
 // KMK <--

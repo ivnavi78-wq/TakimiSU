@@ -181,7 +181,7 @@ class BackupRestorer(
             // KMK -->
             section(checkpoint, "schedule") {
                 try {
-                    preferenceRestorer.rescheduleTasks(awaitLibrarySchedule = !isSync)
+                    preferenceRestorer.rescheduleTasks()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -193,11 +193,14 @@ class BackupRestorer(
 
         currentCoroutineContext().ensureActive()
         val time = (SystemClock.elapsedRealtime() - startTime).coerceAtLeast(0L)
-        stage = "completion"
-        val logFile = writeErrorLog()
-        if (notifyCompletion || errors.isNotEmpty()) {
-            notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync, progressNotificationId, omittedFrozen)
+        // KMK --> Do not resurrect an already dismissed notification on replay.
+        section(checkpoint, "completion") {
+            val logFile = writeErrorLog()
+            if (notifyCompletion || errors.isNotEmpty()) {
+                notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name, isSync, progressNotificationId, omittedFrozen)
+            }
         }
+        // KMK <--
         return errors.size
     }
 
@@ -209,9 +212,12 @@ class BackupRestorer(
             restoreProgress += steps
             return
         }
+        val before = errors.size
         block()
-        // A partial library can affect subsequent portable metadata. Never checkpoint past a failure.
-        if (errors.isEmpty()) checkpoint?.commit(name)
+        // Independent successful settings must survive a failed library entry or malformed legacy metadata.
+        // Portable mappings and the schedule depend on earlier writes, so retry those after partial restoration.
+        val independent = name != "portable_apply" && name != "schedule" && name != "completion"
+        checkpoint?.recordResult(name, errors.isEmpty() || (independent && errors.size == before))
     }
 
     private suspend fun restoreFromBackup(

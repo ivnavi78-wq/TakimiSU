@@ -52,12 +52,16 @@ class PreferenceRestorer(
         restoreAppSecrets = true,
     )
 
-    suspend fun rescheduleTasks(awaitLibrarySchedule: Boolean) {
-        val operation = LibraryUpdateJob.setupTask(context)
-        BackupCreateJob.setupTask(context)
-        AppUpdateJob.setupTask(context)
-        if (awaitLibrarySchedule) operation.result.await()
+    // KMK --> All three operations must be durable before recording the schedule checkpoint.
+    suspend fun rescheduleTasks() {
+        val library = LibraryUpdateJob.setupTask(context)
+        val backup = BackupCreateJob.setupTask(context)
+        val updates = AppUpdateJob.setupTask(context)
+        library.result.await()
+        backup.result.await()
+        updates.result.await()
     }
+    // KMK <--
 
     suspend fun restoreSource(preferences: List<BackupSourcePreferences>): Int {
         var failures = 0
@@ -130,61 +134,49 @@ class PreferenceRestorer(
                         require(value is StringSetPreferenceValue)
                     }
                 }
-                // KMK <--
+                // A key that changed type must be reported. Keep the live value and continue with independent keys.
                 when (value) {
                     is IntPreferenceValue -> {
-                        if (prefs[key] is Int?) {
-                            val newValue = if (restoreAppSecrets && key == LibraryPreferences.DEFAULT_CATEGORY_PREF_KEY) {
-                                if (value.value == -1) -1 else categoryId(value.value.toString())?.toIntOrNull()
-                            } else {
-                                value.value
-                            }
-
-                            newValue?.let { preferenceStore.getInt(key).stage(it) }
+                        val newValue = if (restoreAppSecrets && key == LibraryPreferences.DEFAULT_CATEGORY_PREF_KEY) {
+                            if (value.value == -1) -1 else categoryId(value.value.toString())?.toIntOrNull()
+                        } else {
+                            value.value
                         }
+                        if (newValue == null) return@forEach
+                        require(prefs[key] is Int?)
+                        preferenceStore.getInt(key).stage(newValue)
                     }
                     is LongPreferenceValue -> {
-                        if (prefs[key] is Long?) {
-                            preferenceStore.getLong(key).stage(value.value)
-                        }
+                        require(prefs[key] is Long?)
+                        preferenceStore.getLong(key).stage(value.value)
                     }
                     is FloatPreferenceValue -> {
-                        if (prefs[key] is Float?) {
-                            preferenceStore.getFloat(key).stage(value.value)
-                        }
+                        require(prefs[key] is Float?)
+                        preferenceStore.getFloat(key).stage(value.value)
                     }
                     is StringPreferenceValue -> {
-                        if (prefs[key] is String?) {
-                            preferenceStore.getString(key).stage(value.value)
-                        }
+                        require(prefs[key] is String?)
+                        preferenceStore.getString(key).stage(value.value)
                     }
                     is BooleanPreferenceValue -> {
-                        if (prefs[key] is Boolean?) {
-                            preferenceStore.getBoolean(key).stage(value.value)
-                        }
+                        require(prefs[key] is Boolean?)
+                        preferenceStore.getBoolean(key).stage(value.value)
                     }
-                    // KMK -->
                     is StringSetPreferenceValue -> {
-                        if (prefs[key] is Set<*>?) {
-                            val pref = preferenceStore.getStringSet(key)
-                            when (key) {
-                                in categoryKeys -> {
-                                    val ids = value.value.mapNotNull(::categoryId)
-                                    if (ids.isNotEmpty()) pref.stage(pref.get() + ids)
-                                }
-                                SourcePreferences.PINNED_SOURCES_PREF_KEY -> {
-                                    if (!restoreAppSecrets) {
-                                        pref.stage(value.value)
-                                    } else if (value.value.isNotEmpty()) {
-                                        pref.stage(EXHMigrations.migrateSourceIds(value.value))
-                                    }
-                                }
-                                else -> pref.stage(value.value)
-                            }
+                        val ids = if (key in categoryKeys) value.value.mapNotNull(::categoryId) else null
+                        if (ids != null && ids.isEmpty()) return@forEach
+                        val pinned = restoreAppSecrets && key == SourcePreferences.PINNED_SOURCES_PREF_KEY
+                        if (pinned && value.value.isEmpty()) return@forEach
+                        require(prefs[key] is Set<*>?)
+                        val pref = preferenceStore.getStringSet(key)
+                        when {
+                            ids != null -> pref.stage(pref.get() + ids)
+                            pinned -> pref.stage(EXHMigrations.migrateSourceIds(value.value))
+                            else -> pref.stage(value.value)
                         }
                     }
-                    // KMK <--
                 }
+                // KMK <--
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

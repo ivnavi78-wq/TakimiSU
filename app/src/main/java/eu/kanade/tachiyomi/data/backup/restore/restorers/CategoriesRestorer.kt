@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import tachiyomi.core.common.preference.AndroidPreference
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -45,6 +46,9 @@ class CategoriesRestorer(
             (dbCategories + categories).distinctBy { it.flags }.size > 1
         }
         currentCoroutineContext().ensureActive()
-        libraryPreferences.categorizedDisplaySettings().set(categorized)
+        // KMK --> Do not mark this section complete while its display mode is only in memory.
+        val setting = libraryPreferences.categorizedDisplaySettings()
+        check(setting is AndroidPreference<Boolean> && setting.setCommitted(categorized))
+        // KMK <--
     }
 }

@@ -100,6 +100,20 @@ class PortableSectionsTest {
         check(prefs.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1) == category.id)
         check(prefs.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, null) == setOf(category.id.toString()))
         verifyBatchFailure(owner)
+        verifyConflictingType(restorer, sourceKey)
+    }
+
+    private suspend fun verifyConflictingType(restorer: BackupRestorer, sourceKey: String) {
+        val source = sourcePreferences(sourceKey)
+        check(source.edit().putString("page", "local").commit())
+        val settings = listOf(BackupPreference("page", IntPreferenceValue(2)), BackupPreference("layout", IntPreferenceValue(7)))
+        val backup = Backup(emptyList(), backupSourcePreferences = listOf(BackupSourcePreferences(sourceKey, settings)))
+        val appOnly = RestoreOptions(false, false, true, false, false, false)
+        check(restorer.restore(backup, appOnly, notifyCompletion = false) == 0)
+        check(!source.contains("layout"))
+        val sourceOnly = appOnly.copy(appSettings = false, sourceSettings = true)
+        check(restorer.restore(backup, sourceOnly, notifyCompletion = false) == 1)
+        check(source.getString("page", null) == "local" && source.getInt("layout", -1) == 7)
     }
 
     private suspend fun verifyBatchFailure(owner: Manga) {
@@ -129,6 +143,11 @@ class PortableSectionsTest {
         check(MangaNotesStore.notesMap.value[owner.id] == "v2")
         check(keys.all { prefs.all[it] == before[it] })
 
+        val invalidRating = snapshot.copy(mangaMeta = listOf(metadata.copy(rating = 11)))
+        val refusedRating = TakimiBackupManager.restorePortableSnapshot(invalidRating, listOf(owner))
+        check(refusedRating.restoreFailures == mapOf("portable_ratings" to 1))
+        check(keys.all { prefs.all[it] == before[it] })
+
         // A disk failure can be reported after Android has already published in-memory changes.
         val faulty = FailAfterWrite(prefs) { MangaNotesStore.setNote(owner.id, "newer") }
         val result = TakimiBackupManager.restorePortableSnapshot(snapshot, listOf(owner), AndroidPreferenceStore(context, faulty))
@@ -149,6 +168,10 @@ class PortableSectionsTest {
         // Local v2 JSON is still supported on the original database. Native restore must not use its numeric IDs.
         val local = """{"schemaVersion":2,"notes":{"${owner.id}":"local-v2"},"ratings":{"${owner.id}":8}}"""
         check(runCatching { TakimiBackupManager.decodePortableSnapshot(local) }.exceptionOrNull() is IllegalArgumentException)
+        val mixed = """{"schemaVersion":2,"mangaMeta":[],"notes":{"${owner.id}":"lost"}}"""
+        check(runCatching { TakimiBackupManager.decodePortableSnapshot(mixed) }.exceptionOrNull() is IllegalArgumentException)
+        check(!TakimiBackupManager.importPortableJson(mixed).success)
+        check(MangaNotesStore.notesMap.value[owner.id] == "newer")
         check(TakimiBackupManager.importFromJson(local).success)
         check(MangaNotesStore.notesMap.value[owner.id] == "local-v2")
         check(TakimiMetadataStore.getRating(owner.id) == 8)

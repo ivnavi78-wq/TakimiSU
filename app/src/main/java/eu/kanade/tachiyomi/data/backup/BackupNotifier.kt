@@ -27,7 +27,12 @@ import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-class BackupNotifier(private val context: Context) {
+class BackupNotifier(
+    private val context: Context,
+    // KMK --> A stale action may only cancel the worker which created it.
+    private val restoreId: java.util.UUID? = null,
+    // KMK <--
+) {
 
     private val preferences: SecurityPreferences by injectLazy()
 
@@ -168,7 +173,10 @@ class BackupNotifier(private val context: Context) {
                 if (notificationId == Notifications.ID_SYNC_PROGRESS) {
                     NotificationReceiver.cancelSyncPendingBroadcast(context, notificationId)
                 } else {
-                    NotificationReceiver.cancelRestorePendingBroadcast(context, notificationId)
+                    // KMK -->
+                    restoreId?.let { androidx.work.WorkManager.getInstance(context).createCancelPendingIntent(it) }
+                        ?: NotificationReceiver.cancelRestorePendingBroadcast(context, notificationId)
+                    // KMK <--
                 },
             )
         }

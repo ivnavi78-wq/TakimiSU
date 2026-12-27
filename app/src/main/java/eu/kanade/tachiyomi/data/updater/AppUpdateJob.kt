@@ -41,7 +41,8 @@ class AppUpdateJob(private val context: Context, workerParams: WorkerParameters)
     companion object {
         private const val TAG = "AppUpdateChecker"
 
-        fun setupTask(context: Context) {
+        // KMK -->
+        fun setupTask(context: Context): androidx.work.Operation {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
@@ -56,8 +57,9 @@ class AppUpdateJob(private val context: Context, workerParams: WorkerParameters)
                 .setConstraints(constraints)
                 .build()
 
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(TAG, ExistingPeriodicWorkPolicy.UPDATE, request)
+            return WorkManager.getInstance(context).enqueueUniquePeriodicWork(TAG, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
+        // KMK <--
 
         fun cancelTask(context: Context) {
             // cancel and remove job

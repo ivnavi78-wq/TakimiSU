@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
 import java.util.UUID
 
 // KMK -->
-/** A request can only skip an unbroken prefix of successful sections of the same snapshot. */
+/** The ordered prefix includes attempted sections. Only durably successful ones may be skipped. */
 @Serializable
 internal data class RestoreRecord(
     val version: Int,
@@ -17,10 +17,11 @@ internal data class RestoreRecord(
     val digest: String,
     val selections: List<Boolean>,
     val sync: Boolean,
-    val completed: List<String>,
+    val visited: List<String>,
+    val retries: Set<String> = emptySet(),
 ) {
     fun validateFor(expected: RestoreRecord) {
-        check(copy(completed = emptyList()) == expected) { "Restore request changed" }
+        check(copy(visited = emptyList(), retries = emptySet()) == expected) { "Restore request changed" }
         val options = RestoreOptions.fromBooleanArray(selections.toBooleanArray())
         val plan = buildList {
             if (options.categories) add("categories")
@@ -30,10 +31,12 @@ internal data class RestoreRecord(
             if (options.sourceSettings) add("source_settings")
             if (options.libraryEntries && sync) add("library")
             if (options.extensionStores) add("extension_stores")
-            if (options.appSettings && !sync && "portable_apply" in completed) add("portable_apply")
+            if (options.appSettings && !sync && "portable_apply" in visited) add("portable_apply")
             if (options.appSettings) add("schedule")
+            add("completion")
         }
-        check(completed == plan.take(completed.size)) { "Inconsistent restore checkpoint" }
+        check(visited.containsAll(retries) && (retries.isEmpty() || "completion" !in visited))
+        check(visited == plan.take(visited.size)) { "Inconsistent restore checkpoint" }
     }
 }
 
@@ -41,22 +44,27 @@ internal class RestoreCheckpoint private constructor(
     private val file: AtomicFile,
     private var record: RestoreRecord,
 ) {
-    val hasLibrary: Boolean get() = "library" in record.completed
+    val hasLibrary: Boolean get() = "library" in record.visited && "library" !in record.retries
     private var cursor = 0
 
     fun skip(section: String): Boolean {
-        val next = record.completed.getOrNull(cursor) ?: return false
+        val next = record.visited.getOrNull(cursor) ?: return false
         check(next == section) { "Restore order changed" }
+        if (section in record.retries) return false
         cursor++
         return true
     }
 
-    suspend fun commit(section: String) {
-        val updated = record.copy(completed = record.completed + section)
+    suspend fun recordResult(section: String, success: Boolean) {
+        if (section == "completion" && !success) return
+        val updated = record.copy(
+            visited = if (cursor < record.visited.size) record.visited else record.visited + section,
+            retries = if (success) record.retries - section else record.retries + section,
+        )
         file.writeVerified(Json.encodeToString(RestoreRecord.serializer(), updated).encodeToByteArray())
         record = updated
         cursor++
-        if (BuildConfig.DEBUG) afterCommit?.invoke(UUID.fromString(record.request), section)
+        if (success && BuildConfig.DEBUG) afterCommit?.invoke(UUID.fromString(record.request), section)
     }
 
     companion object {

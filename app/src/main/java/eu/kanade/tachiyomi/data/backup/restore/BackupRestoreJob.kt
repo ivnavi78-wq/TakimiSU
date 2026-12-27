@@ -49,7 +49,7 @@ import java.util.UUID
 class BackupRestoreJob(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
 
-    private val notifier = BackupNotifier(context)
+    private val notifier = BackupNotifier(context, restoreId = id)
 
     // KMK -->
     private val backupRestoreStatus: BackupRestoreStatus = Injekt.get()

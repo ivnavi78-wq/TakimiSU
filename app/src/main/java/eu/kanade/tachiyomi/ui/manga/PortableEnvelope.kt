@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 // KMK -->
@@ -20,11 +21,11 @@ internal object PortableEnvelope {
 
     /** Old prefs-only files may include empty local maps. Never silently report a populated local config as restored. */
     fun requireTransferable(root: JsonObject) {
-        if (hasPortableFields(root)) return
+        // A portable marker (even an empty mangaMeta) does not make populated local maps safe to ignore.
         require(
             localFields.all { key ->
                 when (val value = root[key]) {
-                    null -> true
+                    null, JsonNull -> true
                     is JsonArray -> value.isEmpty()
                     is JsonObject -> value.isEmpty()
                     else -> false

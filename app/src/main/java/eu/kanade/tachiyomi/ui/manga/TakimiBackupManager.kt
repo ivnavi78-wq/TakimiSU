@@ -315,6 +315,9 @@ object TakimiBackupManager {
             // Переносимый формат v3 (или выгруженный portable-снимок v2 с полем mangaMeta)
             if (schemaVersion >= 3 || (schemaVersion == 2 && PortableEnvelope.hasPortableFields(root))) {
                 val snapshot = runCatching {
+                    // KMK --> Use the same local-ID guard as native archives before decoding unknown fields away.
+                    PortableEnvelope.requireTransferable(root)
+                    // KMK <--
                     parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
                 }.getOrElse {
                     return@withIOContext TakimiBackupImportResult(
@@ -901,7 +904,7 @@ object TakimiBackupManager {
             val idStr = newId.toString()
             if (!item.note.isNullOrBlank()) notesMap[idStr] = item.note
             if (item.pinned) pinnedSet += idStr
-            if (item.rating in 1..10) ratingsMap[idStr] = item.rating
+            if (item.rating != 0) ratingsMap[idStr] = item.rating
             if (!item.radarQuery.isNullOrBlank()) queriesMap[idStr] = item.radarQuery
             if (!item.scanPreset.isNullOrBlank()) presetsMap[idStr] = item.scanPreset
             if (item.autoScrollSpeed != null) speedsMap[idStr] = item.autoScrollSpeed

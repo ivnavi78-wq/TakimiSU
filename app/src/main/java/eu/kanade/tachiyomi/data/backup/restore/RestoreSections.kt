@@ -11,7 +11,7 @@ import tachiyomi.domain.library.service.LibraryPreferences
 // Explicitly deselecting categories differs from a legacy file without a category table.
 // In the latter case the built-in uncategorized shelf is still a valid reference.
 private val categoryKeys = LibraryPreferences.categoryPreferenceKeys + DownloadPreferences.categoryPreferenceKeys +
-    setOf(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY)
+    setOf(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, "categorized_display")
 
 internal fun List<BackupPreference>.forRestore(options: RestoreOptions): List<BackupPreference> =
     if (options.categories) this else filterNot { it.key in categoryKeys }
