@@ -379,11 +379,13 @@ class SourceRadar(
             }
             // KMK -->
             add("radar-identity-coverage-v9")
-            add(allowSameSourceFix)
+            val sites = sourceManager.getOnlineSources().sortedBy { it.id }
+            // Searching the original catalogue only changes coverage if that catalogue exists.
+            add(allowSameSourceFix && sites.any { it.id == manga.source })
             if (suggestionsOnly) add("suggestions-only")
             add(inspectMissingLink)
             // Installed/removed sources and pinning affect the candidate set and order.
-            sourceManager.getOnlineSources().sortedBy { it.id }.forEach {
+            sites.forEach {
                 add(it.id)
                 add(it.lang)
                 add(it.name)

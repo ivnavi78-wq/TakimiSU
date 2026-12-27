@@ -613,7 +613,12 @@ class RadarDemandTest {
             check(tail.id !in SourceRadar.matchMap.value && tail.id !in SourceRadar.aheadMap.value)
             val requests = donor.requests.get()
             val cached = checkNotNull(radar.scanWithDetails(tail))
+            // Manual and automatic coverage is identical when the original source is missing.
             check(cached.cached && cached.review == uncertain.review && donor.requests.get() == requests)
+            val explicit = checkNotNull(radar.scanWithDetails(tail, force = true, onPartial = {}))
+            val afterExplicit = donor.requests.get()
+            val repeated = checkNotNull(radar.scanWithDetails(tail))
+            check(repeated.cached && repeated.review == explicit.review && donor.requests.get() == afterExplicit)
             val pool = (1..5).map { Donor(it).apply { hold = true } }
             registry.value = pool.associateBy { it.id }
             try {
