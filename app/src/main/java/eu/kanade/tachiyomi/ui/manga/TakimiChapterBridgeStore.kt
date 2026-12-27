@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.manga
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -552,18 +553,9 @@ object TakimiChapterBridgeStore {
         val atomicFile = AtomicFile(file)
         try {
             val payload = json.encodeToString(map.values.toList()).toByteArray(Charsets.UTF_8)
-            if (!eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
-                    payload,
-                    atomicFile::startWrite,
-                    atomicFile::finishWrite,
-                    atomicFile::failWrite,
-                    atomicFile::readFully,
-                )
-            ) {
-                loaded = false
-                Log.e("TakimiChapterBridgeStore", "Bridge write verification failed")
-                return false
-            }
+            // KMK -->
+            atomicFile.writeVerified(payload)
+            // KMK <--
             return true
         } catch (e: Exception) {
             loaded = false

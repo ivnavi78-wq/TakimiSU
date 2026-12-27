@@ -205,6 +205,10 @@ object SmartAheadDownloadPlanner {
     private fun loadFromDiskLocked() {
         val file = storageFile ?: return
         if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+            // KMK --> Previous state is invalid if storage was removed during a failed commit.
+            recentReadMap = emptyMap()
+            completions = emptyMap()
+            // KMK <--
             loaded = true
             return
         }

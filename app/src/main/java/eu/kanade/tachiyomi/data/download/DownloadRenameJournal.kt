@@ -2,7 +2,7 @@ package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
 import android.util.AtomicFile
-import eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -113,15 +113,11 @@ internal class DownloadRenameJournal(context: Context) {
 
     private fun persist(next: List<Entry>): Boolean {
         return try {
-            val verified = VerifiedPayloadWriter.write(
-                json.encodeToString(next).toByteArray(Charsets.UTF_8),
-                atomic::startWrite,
-                atomic::finishWrite,
-                atomic::failWrite,
-                atomic::readFully,
-            )
-            if (verified) entries = next else loaded = false
-            verified
+            // KMK -->
+            atomic.writeVerified(json.encodeToString(next).toByteArray(Charsets.UTF_8))
+            entries = next
+            true
+            // KMK <--
         } catch (_: Exception) {
             loaded = false
             logcat(LogPriority.WARN) { "Cannot persist download rename journal" }

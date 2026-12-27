@@ -3,7 +3,7 @@ package eu.kanade.tachiyomi.ui.library
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
-import eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -138,15 +138,10 @@ object TakimiMarathonStore {
         val atomic = AtomicFile(storageFile ?: return false)
         return try {
             val payload = json.encodeToString(MarathonQueueStateFile(list)).toByteArray(Charsets.UTF_8)
-            val verified = VerifiedPayloadWriter.write(
-                payload,
-                atomic::startWrite,
-                atomic::finishWrite,
-                atomic::failWrite,
-                atomic::readFully,
-            )
-            if (!verified) loaded = false
-            verified
+            // KMK -->
+            atomic.writeVerified(payload)
+            true
+            // KMK <--
         } catch (e: CancellationException) {
             loaded = false
             throw e

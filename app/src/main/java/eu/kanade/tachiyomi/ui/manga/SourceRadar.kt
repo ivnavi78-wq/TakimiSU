@@ -25,7 +25,7 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.all.MergedSource
-import eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.CancellationException
@@ -1795,15 +1795,7 @@ class SourceRadar(
                 if (file != null) {
                     val atomic = AtomicFile(file)
                     // KMK -->
-                    check(
-                        VerifiedPayloadWriter.write(
-                            payload.toByteArray(Charsets.UTF_8),
-                            atomic::startWrite,
-                            atomic::finishWrite,
-                            atomic::failWrite,
-                            atomic::readFully,
-                        ),
-                    ) { "Radar cache readback failed" }
+                    atomic.writeVerified(payload.toByteArray(Charsets.UTF_8))
                     // KMK <--
                 } else {
                     val pref = preferenceStore.getString(CACHE_PREF_KEY, "{}")

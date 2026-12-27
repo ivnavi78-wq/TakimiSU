@@ -133,8 +133,9 @@ object RadarSourceHealth {
 
     fun clearAll() {
         synchronized(lock) {
-            if (_entries.value.isEmpty()) return
+            // KMK --> Retry a failed clear even when the live pause list is already empty.
             updateStateLocked(emptyMap())
+            // KMK <--
         }
     }
 

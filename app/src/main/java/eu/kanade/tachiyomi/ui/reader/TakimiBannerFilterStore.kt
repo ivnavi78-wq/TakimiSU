@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -250,15 +251,10 @@ object TakimiBannerFilterStore {
         return try {
             val payload = json.encodeToString(BannerFilterStateFile(entries = list)).toByteArray(Charsets.UTF_8)
             val atomic = AtomicFile(file)
-            val verified = eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
-                payload,
-                atomic::startWrite,
-                atomic::finishWrite,
-                atomic::failWrite,
-                atomic::readFully,
-            )
-            if (!verified) loaded = false
-            verified
+            // KMK -->
+            atomic.writeVerified(payload)
+            true
+            // KMK <--
         } catch (e: CancellationException) {
             loaded = false
             throw e

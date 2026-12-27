@@ -77,6 +77,7 @@ jobs:
         run: |
           python3 scripts/test_audit_history.py
           python3 scripts/check_audit_history.py
+          python3 scripts/audit_json_stores.py
 
       - name: Inventory test contract usages
         run: python3 scripts/inventory_test_doubles.py CustomMangaRepository SyncService SyncPreferences GoogleDriveService

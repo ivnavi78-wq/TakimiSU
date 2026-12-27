@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.manga
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -231,15 +232,10 @@ object TakimiScanlatorPinStore {
         val atomic = AtomicFile(file)
         return try {
             val payload = json.encodeToString(map.values.toList()).toByteArray(Charsets.UTF_8)
-            val verified = eu.kanade.tachiyomi.util.storage.VerifiedPayloadWriter.write(
-                payload,
-                atomic::startWrite,
-                atomic::finishWrite,
-                atomic::failWrite,
-                atomic::readFully,
-            )
-            if (!verified) loaded = false
-            verified
+            // KMK -->
+            atomic.writeVerified(payload)
+            true
+            // KMK <--
         } catch (e: Exception) {
             loaded = false
             Log.e("TakimiScanlatorPinStore", "Cannot save stored data")

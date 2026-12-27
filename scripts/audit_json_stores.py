@@ -20,8 +20,6 @@ EXPECTED = {
     "smart_ahead_state": "SmartAheadDownloadPlanner", "release_predictor_cache": "TakimiReleasePredictor",
     "radar_source_health": "RadarSourceHealth", "radar_cache": "SourceRadar",
 }
-INDIRECT = {EXPECTED[k] for k in ("category_rules", "library_audit", "smart_ahead_state",
-                                  "release_predictor_cache", "radar_source_health")}
 FAILURE_SAMPLES = {"category_rules", "chapter_bridge", "library_audit", "radar_cache", "smart_ahead_state"}
 EXPECTED = {"takimisu_" + k + ".json": v for k, v in EXPECTED.items()}
 
@@ -83,7 +81,7 @@ def main():
                 via = line(r"\.writeVerified\(")
                 read = line(r"\.readFully\(")
                 writer = "VerifiedPayloadWriter" if direct else "writeVerified" if via else None
-                if kind == "P-005" and (bool(via) != (owner in INDIRECT) or bool(direct) == bool(via)):
+                if kind == "P-005" and (not via or direct):
                     warnings.append("Проверить способ записи " + path)
                 if kind == "P-005" and not all((atomic, read, writer, "encodeToString" in text,
                                                 "decodeFromString" in text, ".filesDir" in text)):
