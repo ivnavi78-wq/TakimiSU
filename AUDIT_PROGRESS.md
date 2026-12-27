@@ -1,5 +1,11 @@
 # TakimiSU — единый реестр прогресса аудита
 
+## Радар и восстановление · кандидат №216 · 27 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-216.md) · [Build №134](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209611) · [Android №67](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209508) · [Открытые пакеты](audit/remaining.md)
+
+По этапам **88,4%** всего и **88,6%** без R10. Принято **35 из 85** пакетов. Осталось 50, включая 15 с приоритетом P0. До блока было 87,2% и 34 из 85. Расчёт не менялся. Источник значений — [реестр](AUDIT_PROGRESS_V2.json).
+
 ## ReManga и Радар · кандидат №213 · 27 декабря 2026 года
 
 [Разбор и проверки](audit/source-timeouts-and-radar.md) · [Build №131](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391005) · [Android №64](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391003) · [Что осталось](audit/remaining.md)

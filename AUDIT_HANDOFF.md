@@ -1,5 +1,11 @@
 # TakimiSU — передача контекста между чатами
 
+## Радар и восстановление · кандидат №216 · 27 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-216.md) · [Build №134](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209611) · [Android №67](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209508) · [Открытые пакеты](audit/remaining.md)
+
+Код [`7154bab6d`](https://github.com/ivnavi78-wq/TakimiSU/commit/7154bab6ddde5bf3bc6c1c54a4253c3758588107), ветка `fix/build187-feedback`. По этапам **88,4%** всего и **88,6%** без R10. Принято **35 из 85** пакетов. Осталось 50, включая 15 с приоритетом P0. Тестовый канал остался на №209. Приёмка реальных источников, аккаунтов, внешнего диска и физического экрана открыта.
+
 ## ReManga и Радар · кандидат №213 · 27 декабря 2026 года
 
 [Разбор и проверки](audit/source-timeouts-and-radar.md) · [Build №131](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391005) · [Android №64](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391003) · [Что осталось](audit/remaining.md)
@@ -480,9 +486,9 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 ## 4. Актуальный срез (заменять после каждого блока)
 
-Код [`9c8bda06f`](https://github.com/ivnavi78-wq/TakimiSU/commit/9c8bda06f83e91050a49c9ef75d67da054e471de). По этапам **87,2%** всего, **87,4%** без R10. Принято **34 из 85** пакетов. Открыт 51, из них 16 с P0. [Разбор и проверки](audit/source-timeouts-and-radar.md) · [Build №131](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391005) · [Android №64](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391003) · [Что осталось](audit/remaining.md)
+Код [`7154bab6d`](https://github.com/ivnavi78-wq/TakimiSU/commit/7154bab6ddde5bf3bc6c1c54a4253c3758588107), ветка `fix/build187-feedback`. По этапам **88,4%** всего и **88,6%** без R10. Принято **35 из 85** пакетов. Осталось 50, включая 15 с приоритетом P0. [Результаты и ограничения](audit/acceptance-216.md) · [Build №134](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209611) · [Android №67](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209508) · [Открытые пакеты](audit/remaining.md)
 
-Последний тестовый выпуск [№209](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-209). Подтверждён его тег в окне обновления, вариант и хеш APK на телефоне неизвестны. [Ограничения P-001](audit/installer-consent.md). №213 прошёл отдельную проверку и не публиковался.
+Последний тестовый выпуск [№209](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-209). Открыты [условия установки](audit/installer-consent.md). Кандидат №216 не опубликован.
 
 ### Исторические срезы
 
@@ -698,7 +704,7 @@ Pending compile/resource generation, light/dark/device UI review (especially nar
 
 ## 5. Точка продолжения и незакрытые ограничения
 
-На телефоне с №213 проверить выбор таймаута, полную очередь и стадии HTTP 404 на действующем расширении. Сравнить уже загруженные «Предложения», ранний результат Радара и фактическое открытие следующей главы. При подтверждённом пользователем переносе сверить прогресс, пропуски, закладки и сохранность загрузок. Из одной подсказки о входе нельзя делать вывод о причине 404.
+На телефоне с №216 проверить полную очередь после простоя, таймауты в режиме «Авто» и этапы 404 при работе с текущим расширением ReManga. Сверить результат Радара с «Предложениями» после задержки и фактическим открытием страниц. После переноса проверить прочитанное, пропуски, закладки и доступность загрузок. Условия сравнения отчётов приведены в [карте поиска](audit/radar-paths.md).
 
 На сборке с этими изменениями проверить перенос и копирование конфликтных строк из ошибок обновления, выбор команды при открытии запасной главы и свежий поиск дублей. Сравнить `MIGRATION_SEARCH`, `REPAIR_SEARCH` и `DUPLICATE_SCAN` отдельно от `MIGRATION_MOVE`. Реальные списки глав и названия в JSON не добавлять.
 
