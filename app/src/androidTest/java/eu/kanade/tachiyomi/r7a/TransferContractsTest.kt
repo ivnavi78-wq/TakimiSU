@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.openBackupInput
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
+import eu.kanade.tachiyomi.data.backup.restore.RestoreInputStore
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
@@ -235,12 +236,14 @@ class TransferContractsTest {
                     check(result.state == expected) { "Expected $expected, got ${result.state}" }
                 }
             }
-            for (id in listOf("native-short", "native-close", "native-denied", "native-replaced")) {
+            for (id in listOf("native-short", "native-swapped-short", "native-close", "native-denied", "native-replaced")) {
                 worker("BackupCreator:manual", WorkInfo.State.FAILED) {
                     BackupCreateJob.startNow(context, document(id), BackupOptions())
                 }
             }
-            check(runCatching { resolver.openInputStream(document("native-short"))?.use { it.read() } }.isFailure)
+            check(contents("native-short").first() == 0x1f.toByte())
+            check(runCatching { BackupDecoder(context).decode(document("native-short")) }.exceptionOrNull() is IOException)
+            check(contents("native-swapped-short").contentEquals(byteArrayOf(77)))
             check(contents("native-denied").isEmpty())
             check(contents("native-replaced").contentEquals(byteArrayOf(77)))
             check(checkNotNull(resolver.openInputStream(document("native-close"))).use { it.read() } == 0x1f)
@@ -267,7 +270,35 @@ class TransferContractsTest {
                 retryFile.writeBytes(Injekt.get<ProtoBuf>().encodeToByteArray(Backup.serializer(), damaged))
                 val uri = android.net.Uri.fromFile(retryFile)
                 val selected = RestoreOptions(true, false, true, false, false, false)
-                worker("BackupRestore", WorkInfo.State.FAILED) { BackupRestoreJob.start(context, uri, selected) }
+                val decoder = BackupDecoder(context)
+                val digest = decoder.decodePreview(uri).second
+                val approved = retryFile.readBytes()
+                val replacement = Injekt.get<ProtoBuf>().encodeToByteArray(
+                    Backup.serializer(),
+                    damaged.copy(backupManga = listOf(BackupManga(source, "/alt", "ALT"))),
+                )
+                check(approved.size == replacement.size)
+                val store = RestoreInputStore(context)
+                val id = java.util.UUID.randomUUID()
+                val constrained = RestoreInputStore(context) { approved.size - 1L }
+                check(runCatching { constrained.stage(id, uri) }.exceptionOrNull() is IOException)
+                check(!store.file(id).exists())
+                retryFile.writeBytes(replacement)
+                check(runCatching { store.stage(id, uri, digest) }.exceptionOrNull() is IOException)
+                check(!store.file(id).exists())
+                check(runCatching { BackupRestoreJob.start(context, uri, selected, expectedDigest = digest) }.exceptionOrNull() is IOException)
+                retryFile.writeBytes(approved)
+                try {
+                    check(store.stage(id, uri, digest) == digest)
+                    retryFile.writeBytes(replacement)
+                    check(decoder.decodeStaged(id, digest) {}.backupManga.single().url == "/saf")
+                    store.file(id).writeBytes(replacement)
+                    check(runCatching { decoder.decodeStaged(id, digest) {} }.exceptionOrNull() is IOException)
+                } finally {
+                    store.file(id).delete()
+                    retryFile.writeBytes(approved)
+                }
+                worker("BackupRestore", WorkInfo.State.FAILED) { BackupRestoreJob.start(context, uri, selected, expectedDigest = digest) }
                 check(manga("/saf").favorite)
                 worker("BackupRestore", WorkInfo.State.SUCCEEDED) {
                     BackupRestoreJob.start(context, uri, selected.copy(appSettings = false))

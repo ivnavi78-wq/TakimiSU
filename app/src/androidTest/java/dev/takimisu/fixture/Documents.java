@@ -19,7 +19,7 @@ public final class Documents extends DocumentsProvider {
     static final String DOCUMENT = "document-0001";
     // KMK -->
     static final java.util.List<String> OUTPUTS = java.util.List.of(
-        "verified", "short", "corrupt", "extra", "unavailable", "open-failed", "native", "native-short", "stalled", "failed-pipe",
+        "verified", "short", "corrupt", "extra", "unavailable", "open-failed", "native", "native-short", "native-swapped-short", "stalled", "failed-pipe",
         "close", "native-close", "native-replaced", "native-denied", "native-cancel", "previous", "interrupted"
     );
     private volatile boolean verificationStarted;
@@ -137,6 +137,21 @@ public final class Documents extends DocumentsProvider {
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         throw new FileNotFoundException("Upload interrupted");
+                    }
+                }
+                if (commit != null && file.length() > 0 && "native-swapped-short".equals(id)) {
+                    // Verification reads the short upload. Before EOF the same URI points to a replacement.
+                    ParcelFileDescriptor old = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                    try {
+                        File replacement = new File(file.getParentFile(), "replacement");
+                        try (FileOutputStream out = new FileOutputStream(replacement)) {
+                            out.write(77);
+                        }
+                        if (!replacement.renameTo(file)) throw new IOException();
+                        return old;
+                    } catch (IOException e) {
+                        try { old.close(); } catch (IOException ignored) {}
+                        throw new FileNotFoundException("Unable to replace document");
                     }
                 }
                 if (file.length() > 0 && id.endsWith("close")) {

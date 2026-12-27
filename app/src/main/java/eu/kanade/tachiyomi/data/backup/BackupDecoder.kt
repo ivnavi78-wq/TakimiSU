@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.backup.restore.RestoreInputStore
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.BufferedSource
+import okio.HashingSource
 import okio.buffer
 import okio.gzip
 import okio.source
@@ -49,14 +50,39 @@ class BackupDecoder(
     }
 
     // KMK -->
+    /** Bind the user's preview to the uncompressed bytes, independent of container metadata. */
+    internal fun decodePreview(uri: Uri, checkCancelled: () -> Unit = {}): Pair<Backup, String> =
+        withPayload(uri, checkCancelled) { decodeAndHash(it, null, checkCancelled) }
+
+    private fun decodeAndHash(
+        source: BufferedSource,
+        stagedSize: Long?,
+        checkCancelled: () -> Unit,
+    ): Pair<Backup, String> {
+        val hashed = HashingSource.sha256(source)
+        val backup = decodeSource(hashed.buffer(), stagedSize, checkCancelled)
+        return backup to hashed.hash.hex()
+    }
+
     /** Never infer trust from the URI scheme or a size reported by an external provider. */
-    internal fun decodeStaged(id: UUID, checkCancelled: () -> Unit): Backup {
+    internal fun decodeStaged(id: UUID, checkCancelled: () -> Unit): Backup =
+        decodeStaged(id, null, checkCancelled)
+
+    internal fun decodeStaged(id: UUID, expectedDigest: String?, checkCancelled: () -> Unit): Backup {
         checkCancelled()
         val input = RestoreInputStore(context).file(id).inputStream()
         return input.source().buffer().use { source ->
             val size = input.channel.size()
             if (size !in 1L..BoundedBackupPayload.MAX_BYTES) throw IOException("Invalid staged backup size")
-            withPayload(source, size) { payload, rawSize -> decodeSource(payload, rawSize, checkCancelled) }
+            withPayload(source, size) { payload, rawSize ->
+                if (expectedDigest == null) {
+                    decodeSource(payload, rawSize, checkCancelled)
+                } else {
+                    val (backup, digest) = decodeAndHash(payload, rawSize, checkCancelled)
+                    if (digest != expectedDigest) throw IOException("Staged backup changed")
+                    backup
+                }
+            }
         }
     }
 

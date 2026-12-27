@@ -47,6 +47,7 @@ import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -229,6 +230,13 @@ class BackupCreator(
             // after close. Preserve anything ambiguous and report the original export failure.
             runCatching {
                 val candidate = file ?: return@runCatching
+                // External providers offer no compare-and-delete. Even a verified prefix can
+                // belong to an old descriptor after another writer has replaced the document.
+                if (candidate.uri.scheme != "file") return@runCatching
+                val path = File(candidate.uri.path ?: return@runCatching).canonicalFile
+                if (!path.startsWith(context.filesDir.canonicalFile) && !path.startsWith(context.cacheDir.canonicalFile)) {
+                    return@runCatching
+                }
                 val truncated = archive.confirmedShortWrite(
                     open = { context.contentResolver.openBackupInput(candidate.uri, caller::ensureActive).source() },
                     checkCancelled = caller::ensureActive,

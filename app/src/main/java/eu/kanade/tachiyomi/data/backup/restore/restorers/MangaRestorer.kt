@@ -131,7 +131,10 @@ class MangaRestorer(
                 "Ambiguous local manga identity"
             }
             val dbManga = getMangaByUrlAndSourceId.await(manga.url, manga.source)
-            if (isSync) beforeRestore(backupManga, dbManga)
+            // KMK --> Observe cancellation at the transaction boundary on native and sync restores.
+            currentCoroutineContext().ensureActive()
+            beforeRestore(backupManga, dbManga)
+            // KMK <--
             if (isSync && dbManga != null) {
                 check(
                     !RestoreConflictPolicy.conflictsWithLocalRemoval(

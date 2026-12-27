@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.r7a
 
+import android.content.ContextWrapper
 import android.net.Uri
 import android.os.Build
 import android.os.Debug
@@ -9,14 +10,20 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
+import eu.kanade.tachiyomi.data.backup.BackupMemoryLimitException
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
+import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
+import eu.kanade.tachiyomi.data.backup.NativeBackupReader
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreInputStore
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
+import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -27,15 +34,24 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.protobuf.ProtoBuf
+import okio.buffer
+import okio.gzip
+import okio.source
 import org.junit.Test
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
+import tachiyomi.domain.manga.model.CustomMangaInfo
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.util.UUID
+import java.util.zip.GZIPOutputStream
 
 // KMK -->
 /** Only for an empty, disposable AVD. Leave the restored library available for inspection. */
@@ -44,59 +60,110 @@ class LargeLibraryRestoreTest {
     private val db = Injekt.get<DatabaseHandler>()
     private val driver = Injekt.get<SqlDriver>()
 
+    // The probe is not WorkManager-owned. Keep it out of the production orphan sweeper.
+    private val probeContext = object : ContextWrapper(context) {
+        override fun getNoBackupFilesDir() = File(context.noBackupFilesDir, "scale-probe")
+    }
+    private val store = RestoreInputStore(probeContext)
+    private val checkpoint = File(context.filesDir, "scale-checkpoint")
+    private val archive get() = File(checkNotNull(context.getExternalFilesDir(null)), "scale.tachibk")
+    private val preference get() = Injekt.get<PreferenceStore>().getString("r9_restore_probe")
+
+    @Test
+    fun seedLargeArchive() = runBlocking<Unit> {
+        check(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
+        RestoreMutationGate.mutex.withLock {
+            requireEmptyLibrary()
+            stage("single_field_limit") { verifySingleFieldBudget() }
+            val file = archive
+            check(file.createNewFile())
+            val start = SystemClock.elapsedRealtime()
+            stage("seed") {
+                seed()
+                preference.set("from-archive")
+                Injekt.get<SetCustomMangaInfo>().set(CustomMangaInfo(EDIT_ID, null, description = "external edit"))
+            }
+            val uri = Uri.fromFile(file)
+            stage("export") {
+                val creator = BackupCreator(context, false)
+                creator.backup(uri, BackupOptions())
+                check(creator.unconfirmedFrozenCount == 0)
+                file.inputStream().use { check(it.read() == 0x1f && it.read() == 0x8b) }
+            }
+            val id = UUID.randomUUID()
+            val digest = stage("stage_input") { store.stage(id, uri) }
+            Log.i(TAG, "archive_bytes=" + file.length() + " payload_bytes=" + store.file(id).length())
+            val backup = stage("decode") {
+                val caller = currentCoroutineContext()
+                BackupDecoder(probeContext).decodeStaged(id, digest, caller::ensureActive)
+            }
+            stage("verify_archive") {
+                verifyArchive(backup)
+                check(backup.backupManga.single { it.url == "/r9/" + (TITLES - 1) }.customDescription == "external edit")
+            }
+            stage("clear_seed") {
+                db.await(true) {
+                    execute("DELETE FROM mangas WHERE source=$SOURCE AND _id BETWEEN $FIRST_ID AND " + EDIT_ID)
+                    execute("DELETE FROM categories WHERE _id=991 AND name='$SHELF'")
+                }
+                requireEmptyLibrary()
+                preference.set("changed-after-export")
+            }
+            stage("restore_categories") {
+                val stop = CancellationException("Interrupt on the first library transaction")
+                val gate = MangaRestorer(beforeRestore = { _, _ -> throw stop })
+                val restorer = BackupRestorer(context, BackupNotifier(context), false, mangaRestorer = gate)
+                val interrupted = runCatching { restorer.restore(backup, RestoreOptions(), notifyCompletion = false) }
+                check(interrupted.exceptionOrNull() is CancellationException && restorer.stage == "library")
+                check(scalar("SELECT count(*) FROM categories WHERE name='$SHELF'") == 1L)
+                check(scalar("SELECT count(*) FROM mangas") == 0L)
+                check(preference.get() == "changed-after-export")
+            }
+            // Remove the original grant target. Only the private handoff survives the process stop.
+            checkpoint.writeText(listOf(id, digest, start, file.length(), android.os.Process.myPid()).joinToString("\n"))
+            check(file.delete())
+            Log.i(TAG, "CHECKPOINT categories=1 titles=0")
+        }
+    }
+
     @Test
     fun restoreLargeLibrary() = runBlocking<Unit> {
         check(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
-        val start = SystemClock.elapsedRealtime()
-        Log.i(TAG, "start titles=$TITLES chapters=$CHAPTERS heap_limit_kib=${Runtime.getRuntime().maxMemory() / 1024}")
+        Log.i(TAG, "start titles=$TITLES chapters=$CHAPTERS heap_limit_kib=" + Runtime.getRuntime().maxMemory() / 1024)
+        val separateRun = checkpoint.isFile
+        if (!separateRun) seedLargeArchive()
+        val (rawId, digest, start, archiveSize, pid) = checkpoint.readLines()
+        if (separateRun) check(pid.toInt() != android.os.Process.myPid())
+        val id = UUID.fromString(rawId)
         RestoreMutationGate.mutex.withLock {
-            requireEmptyLibrary()
-            val file = File.createTempFile("r9-", ".tachibk", context.filesDir)
+            check(!archive.exists())
+            check(preference.get() == "changed-after-export")
+            check(scalar("SELECT count(*) FROM categories WHERE name='$SHELF'") == 1L)
+            check(scalar("SELECT count(*) FROM mangas") == 0L)
+            val shelf = scalar("SELECT _id FROM categories WHERE name='$SHELF'")
             try {
-                stage("seed") { seed() }
-                val uri = Uri.fromFile(file)
-                stage("export") {
-                    val creator = BackupCreator(context, false)
-                    creator.backup(uri, BackupOptions())
-                    check(creator.unconfirmedFrozenCount == 0)
-                    file.inputStream().use { check(it.read() == 0x1f && it.read() == 0x8b) }
+                restoreCheckpoint(id, digest)
+                stage("verify_library") {
+                    check(preference.get() == "from-archive")
+                    check(scalar("SELECT count(*) FROM categories WHERE name='$SHELF' AND _id=$shelf") == 1L)
+                    verifyLibrary()
                 }
-                Log.i(TAG, "archive_bytes=${file.length()}")
-                roundTrip(uri)
-                stage("verify_library") { verifyLibrary() }
                 Log.i(
                     TAG,
-                    "PASS titles=$TITLES chapters=$CHAPTERS history=$TITLES archive_bytes=${file.length()} " +
-                        "elapsed_ms=${SystemClock.elapsedRealtime() - start}",
+                    "PASS titles=$TITLES chapters=$CHAPTERS history=$TITLES archive_bytes=$archiveSize " +
+                        "elapsed_ms=" + (SystemClock.elapsedRealtime() - start.toLong()) + " process_restart=$separateRun",
                 )
             } finally {
-                file.delete()
+                store.file(id).delete()
+                checkpoint.delete()
             }
         }
     }
 
-    private suspend fun roundTrip(uri: Uri) {
-        // Use the same private handoff and decoder as a newly scheduled BackupRestoreJob.
-        // Keep only one 450k-chapter object graph alive during archive verification and restore.
-        val store = RestoreInputStore(context)
-        val id = UUID.randomUUID()
-        stage("stage_input") { store.stage(id, uri) }
-        val backup = try {
-            Log.i(TAG, "payload_bytes=${store.file(id).length()}")
-            stage("decode") {
-                val caller = currentCoroutineContext()
-                BackupDecoder(context).decodeStaged(id, caller::ensureActive)
-            }
-        } finally {
-            store.file(id).delete()
-        }
-        stage("verify_archive") { verifyArchive(backup) }
-        stage("clear_seed") {
-            db.await(true) {
-                execute("DELETE FROM mangas WHERE source=$SOURCE AND _id BETWEEN $FIRST_ID AND ${FIRST_ID + TITLES - 1}")
-                execute("DELETE FROM categories WHERE _id=991 AND name='$SHELF'")
-            }
-            requireEmptyLibrary()
+    private suspend fun restoreCheckpoint(id: UUID, digest: String) {
+        val backup = stage("decode_restart") {
+            val caller = currentCoroutineContext()
+            BackupDecoder(probeContext).decodeStaged(id, digest, caller::ensureActive)
         }
         stage("restore") {
             val restorer = BackupRestorer(context, BackupNotifier(context), false)
@@ -106,6 +173,57 @@ class LargeLibraryRestoreTest {
             check(errors == 0 && counts["errors_total"] == 0)
             check(counts["favorites_attempted"] == TITLES && counts["favorites_restored"] == TITLES)
             check(restorer.omittedFrozen == 0)
+        }
+    }
+
+    /** An actual metadata-first gzip with one title whose notes fill the entire remaining budget. */
+    private suspend fun verifySingleFieldBudget() {
+        val parser = Injekt.get<ProtoBuf>()
+        val metadata = parser.encodeToByteArray(Backup.serializer(), Backup(emptyList(), listOf(BackupCategory("old", 1))))
+        val file = File.createTempFile("near-limit-", ".tachibk", context.cacheDir)
+        val id = UUID.randomUUID()
+        val limit = BoundedBackupPayload.MAX_BYTES
+        val budget = minOf(Runtime.getRuntime().maxMemory(), 192L * 1024 * 1024)
+        try {
+            GZIPOutputStream(file.outputStream()).use { output ->
+                fun varint(value: Long) {
+                    var n = value
+                    while (n >= 128L) {
+                        output.write((n.toInt() and 127) or 128)
+                        n = n ushr 7
+                    }
+                    output.write(n.toInt())
+                }
+                output.write(metadata)
+                val body = limit - metadata.size - 5L // field 1 and a four-byte size
+                output.write(10)
+                varint(body)
+                output.write(byteArrayOf(8, 1, 18, 1, 47)) // source and URL
+                varint(110L * 8L + 2L) // notes
+                var remaining = body - 11L
+                varint(remaining)
+                val chunk = ByteArray(8192) { 97 }
+                while (remaining > 0) {
+                    val n = minOf(remaining, chunk.size.toLong()).toInt()
+                    output.write(chunk, 0, n)
+                    remaining -= n
+                }
+            }
+            store.stage(id, Uri.fromFile(file))
+            check(store.file(id).length() == limit)
+            for (staged in listOf(false, true)) {
+                val input = if (staged) store.file(id).source() else file.source().gzip()
+                val failure = input.buffer().use {
+                    runCatching {
+                        NativeBackupReader.decode(it, parser, stagedSize = if (staged) limit else null, heapBudgetBytes = budget)
+                    }.exceptionOrNull()
+                }
+                check(failure is BackupMemoryLimitException)
+            }
+            Log.i(TAG, "near_limit_bytes=$limit heap_budget_bytes=$budget rejected_before_allocation=true")
+        } finally {
+            store.file(id).delete()
+            file.delete()
         }
     }
 
@@ -189,7 +307,10 @@ class LargeLibraryRestoreTest {
         for (item in Injekt.get<GetLibraryManga>().await()) {
             val manga = item.manga
             val i = takeTitle(manga.url, seen)
-            check(manga.id < FIRST_ID && manga.source == SOURCE && manga.favorite)
+            check(manga.id > EDIT_ID && manga.source == SOURCE && manga.favorite)
+            if (i == TITLES - 1) {
+                check(Injekt.get<GetCustomMangaInfo>().getStrict(manga.id)?.description == "external edit")
+            }
             check(manga.title == "Тайтл $i" && manga.notes == "Note $i" && manga.dateAdded == TIME + i)
             check(item.categories.single() == shelf && item.lastRead == TIME + i + 10000)
             check(item.totalChapters == chapterCount(i).toLong())
@@ -271,6 +392,7 @@ class LargeLibraryRestoreTest {
         const val CHAPTERS = 450_000L
         const val SOURCE = 7_812_345L
         const val FIRST_ID = 900_001L
+        const val EDIT_ID = FIRST_ID + TITLES - 1L
         const val TIME = 1_700_000_000_000L
         const val SHELF = "R9 Library"
     }

@@ -4,6 +4,8 @@ import android.content.ContextWrapper
 import android.net.Uri
 import android.os.Looper
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
@@ -12,17 +14,24 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
+import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupMergedMangaReference
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.sync.applyRemoteRemoval
 import eu.kanade.tachiyomi.data.sync.requireChapterExports
+import eu.kanade.tachiyomi.source.sourcePreferences
 import exh.source.MERGED_SOURCE_ID
 import exh.source.TSUMINO_OLD_ID
 import exh.source.TSUMINO_SOURCE_ID
@@ -33,11 +42,15 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.Test
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.history.HistoryRepositoryImpl
@@ -179,9 +192,59 @@ class RestoreContractsTest {
         check(scalar("SELECT count(*) FROM mangas WHERE url = '/unselected'") == 0L)
     }
 
+    private suspend fun verifySelectedSections() {
+        val prefs = Injekt.get<PreferenceStore>()
+        val sourcePrefs = sourcePreferences("section-probe")
+        val restorer = BackupRestorer(context, BackupNotifier(context), false)
+        // Each of the six independent checkboxes gets both selected and unselected neighbours.
+        for (mask in 1..63) {
+            val options = RestoreOptions.fromBooleanArray(BooleanArray(6) { mask and (1 shl it) != 0 })
+            val key = "section_probe_$mask"
+            val sourceId = source + 10_000L + mask
+            val search = BackupSavedSearch(key, source = sourceId)
+            val row = BackupManga(sourceId, "/$key", key, categories = listOf(81L))
+            val site = "https://$key.invalid"
+            val entry = Backup(
+                backupManga = listOf(row),
+                backupCategories = listOf(BackupCategory(key, 81L, 90123L)),
+                backupPreferences = listOf(BackupPreference(key, StringPreferenceValue("app"))),
+                backupSourcePreferences = listOf(
+                    BackupSourcePreferences("section-probe", listOf(BackupPreference(key, StringPreferenceValue("source")))),
+                ),
+                backupExtensionStores = listOf(BackupExtensionStore(site, key, null, key, site, null, null, null)),
+                backupSavedSearches = listOf(search),
+                backupFeeds = listOf(BackupFeed(sourceId, true, search)),
+            )
+            check(restorer.restore(entry, options, notifyCompletion = false) == 0)
+            suspend fun checkRows(query: String, selected: Boolean) {
+                check(scalar("SELECT count(*) FROM $query") == if (selected) 1L else 0L) { "Section mask=$mask query=$query" }
+            }
+            checkRows("mangas WHERE source=$sourceId", options.libraryEntries)
+            checkRows("categories WHERE name='$key' AND _id<>90123", options.categories)
+            checkRows(
+                "mangas_categories mc JOIN mangas m ON mc.manga_id=m._id JOIN categories c ON mc.category_id=c._id " +
+                    "WHERE m.source=$sourceId AND c.name='$key'",
+                options.categories && options.libraryEntries,
+            )
+            checkRows("extension_store WHERE index_url='$site/repo.json'", options.extensionStores)
+            checkRows("saved_search WHERE source=$sourceId", options.savedSearchesFeeds)
+            checkRows("feed_saved_search WHERE source=$sourceId", options.savedSearchesFeeds)
+            check(prefs.getAll()[key] == if (options.appSettings) "app" else null)
+            check(sourcePrefs.getString(key, null) == if (options.sourceSettings) "source" else null)
+            prefs.getString(key).delete()
+            sourcePrefs.edit().remove(key).apply()
+            execute("DELETE FROM feed_saved_search WHERE source=$sourceId")
+            execute("DELETE FROM saved_search WHERE source=$sourceId")
+            execute("DELETE FROM extension_store WHERE name='$key'")
+            execute("DELETE FROM mangas WHERE source=$sourceId")
+            execute("DELETE FROM categories WHERE name='$key'")
+        }
+    }
+
     @Test
     fun legacyDuplicates() = runBlocking {
         verifySearchReplay()
+        verifySelectedSections()
         val url = "/legacy"
         val first = BackupChapter("/shared", "A", bookmark = true)
         val second = BackupChapter("/shared", "B", read = true)
@@ -818,6 +881,83 @@ class RestoreContractsTest {
         check(read.getStrict(owner.id) == null)
     }
 
+    private val oldArchive get() = File(context.filesDir, "legacy-sections.tachibk")
+    private val previousId get() = File(context.filesDir, "legacy-owner")
+
+    private suspend fun runLegacyWorker(expected: WorkInfo.State) {
+        val manager = WorkManager.getInstance(context)
+        val name = "BackupRestore"
+        val before = manager.getWorkInfosForUniqueWork(name).await().map { it.id }.toSet()
+        check(BackupRestoreJob.start(context, Uri.fromFile(oldArchive), RestoreOptions()))
+        withTimeout(30_000) {
+            var result = manager.getWorkInfosForUniqueWork(name).await().single { it.id !in before }
+            while (!result.state.isFinished) {
+                delay(100)
+                result = checkNotNull(manager.getWorkInfoById(result.id).await())
+            }
+            check(result.state == expected)
+        }
+    }
+
+    private suspend fun failAfterLibraryCommit() {
+        val parser = Injekt.get<ProtoBuf>()
+        val sourceId = source + 92L
+        val search = BackupSavedSearch("old-section", source = sourceId)
+        val metadata = Backup(
+            emptyList(),
+            backupCategories = listOf(BackupCategory("old-section", 9)),
+            backupSavedSearches = listOf(search),
+            backupFeeds = listOf(BackupFeed(sourceId, true, search)),
+            backupPreferences = listOf(BackupPreference("legacy_section_commit", StringPreferenceValue("ok"))),
+        )
+        val row = BackupManga(
+            sourceId,
+            "/old-section",
+            "legacy",
+            categories = listOf(9L),
+            chapters = listOf(BackupChapter("/old-chapter", "one", bookmark = true)),
+            history = listOf(BackupHistory("/old-chapter", 90000, 321)),
+        )
+        // Old metadata-first protobuf with an unknown, retired source tag. Force the feeds
+        // transaction to abort after the library was committed and before app preferences.
+        oldArchive.writeBytes(
+            parser.encodeToByteArray(Backup.serializer(), metadata) +
+                byteArrayOf(-94, 6, 2, 8, 1) +
+                parser.encodeToByteArray(Backup.serializer(), Backup(listOf(row))),
+        )
+        execute(
+            "CREATE TRIGGER abort_old_feed BEFORE INSERT ON feed_saved_search " +
+                "WHEN NEW.source = $sourceId BEGIN SELECT RAISE(ABORT, 'feed'); END",
+        )
+        try {
+            runLegacyWorker(WorkInfo.State.FAILED)
+        } finally {
+            execute("DROP TRIGGER abort_old_feed")
+        }
+        check(scalar("SELECT count(*) FROM saved_search WHERE source=$sourceId") == 0L)
+        check("legacy_section_commit" !in Injekt.get<PreferenceStore>().getAll())
+        previousId.writeText(title("/old-section", sourceId).id.toString())
+    }
+
+    private suspend fun replayAfterRestart() {
+        val sourceId = source + 92L
+        val id = previousId.readText().toLong()
+        check(title("/old-section", sourceId).id == id)
+        val chapter = chapters(title("/old-section", sourceId)).single()
+        check(chapter.bookmark)
+        repeat(2) {
+            runLegacyWorker(WorkInfo.State.SUCCEEDED)
+            check(title("/old-section", sourceId).id == id)
+            check(chapters(title("/old-section", sourceId)).single().id == chapter.id)
+            check(scalar("SELECT time_read FROM history WHERE chapter_id=" + chapter.id) == 321L)
+            check(scalar("SELECT count(*) FROM mangas_categories WHERE manga_id=$id") == 1L)
+            check(scalar("SELECT count(*) FROM categories WHERE name='old-section'") == 1L)
+            check(scalar("SELECT count(*) FROM saved_search WHERE source=$sourceId") == 1L)
+            check(scalar("SELECT count(*) FROM feed_saved_search WHERE source=$sourceId") == 1L)
+            check(Injekt.get<PreferenceStore>().getString("legacy_section_commit").get() == "ok")
+        }
+    }
+
     @Test
     fun seedNativeRotation() = runBlocking {
         val url = "/archive"
@@ -855,10 +995,12 @@ class RestoreContractsTest {
         check(bytes.contentEquals(manual.readBytes()))
         manual.copyTo(File(dir, "${context.packageName}_2020-05-01_00-00.tachibk")).setLastModified(100000)
         File(dir, "${context.packageName}_2020-05-02_00-00.tachibk").writeBytes(bytes.copyOf(bytes.size / 2))
+        failAfterLibraryCommit()
     }
 
     @Test
     fun verifyNativeRotation() = runBlocking {
+        replayAfterRestart()
         val dir = File(context.filesDir, "rotation")
         val decoder = BackupDecoder(context)
         val previous = File(dir, "manual.tachibk")

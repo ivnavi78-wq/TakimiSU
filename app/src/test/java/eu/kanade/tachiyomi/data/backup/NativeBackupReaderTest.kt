@@ -127,6 +127,27 @@ class NativeBackupReaderTest {
     }
 
     @Test
+    fun rejectsAnOversizedRecordBeforeReadingItsBodyButStreamsOlderMetadataFirstArchives() {
+        // A four-byte length for a single field ending exactly at the decoded limit.
+        val limit = BoundedBackupPayload.MAX_BYTES
+        val header = byteArrayOf(10, -5, -1, -1, 63)
+        for (size in listOf(null, limit)) {
+            val input = Buffer().write(header)
+            assertThrows(BackupMemoryLimitException::class.java) {
+                NativeBackupReader.decode(input, ProtoBuf, stagedSize = size, heapBudgetBytes = 192L * 1024L * 1024L)
+            }
+            assertArrayEquals(header, input.readByteArray())
+        }
+        val legacySource = byteArrayOf(-94, 6, 2, 8, 1)
+        val bytes = metadata + legacySource + byteArrayOf(0x78, 1) + List(100) { title(it) }.reduce { a, b -> a + b }
+        val expected = wire(ProtoBuf.decodeFromByteArray(Backup.serializer(), bytes))
+        for (size in listOf(null, bytes.size.toLong())) {
+            val decoded = NativeBackupReader.decode(Buffer().write(bytes), ProtoBuf, stagedSize = size, heapBudgetBytes = 1024L)
+            assertArrayEquals(expected, wire(decoded))
+        }
+    }
+
+    @Test
     fun malformedOrInterruptedReadCannotPublishAPrefixOrPoisonTheNextAttempt() {
         val first = title(1)
         val second = title(2, "a".repeat(24_000))

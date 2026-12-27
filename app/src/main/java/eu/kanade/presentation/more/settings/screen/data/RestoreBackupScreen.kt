@@ -302,6 +302,9 @@ private class RestoreBackupScreenModel(
             context = context,
             uri = uri.toUri(),
             options = state.value.options,
+            // KMK -->
+            expectedDigest = checkNotNull(state.value.payloadDigest),
+            // KMK <--
         )
 
     private suspend fun validate(uri: Uri) {
@@ -322,7 +325,13 @@ private class RestoreBackupScreenModel(
         }
         mutableState.update {
             // KMK -->
-            it.copy(validating = false, sources = results.missingSources, trackers = results.missingTrackers, omittedFrozen = results.omittedFrozen)
+            it.copy(
+                validating = false,
+                sources = results.missingSources,
+                trackers = results.missingTrackers,
+                omittedFrozen = results.omittedFrozen,
+                payloadDigest = results.payloadDigest,
+            )
             // KMK <--
         }
     }
@@ -336,6 +345,7 @@ private class RestoreBackupScreenModel(
         val trackers: List<String> = emptyList(),
         // KMK -->
         val omittedFrozen: Int? = 0,
+        val payloadDigest: String? = null,
         // KMK <--
         val options: RestoreOptions = RestoreOptions(),
     ) {

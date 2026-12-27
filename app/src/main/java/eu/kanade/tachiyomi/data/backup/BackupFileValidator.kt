@@ -30,12 +30,13 @@ class BackupFileValidator(
         validateInternal(uri, expectedPayload, checkCancelled)
 
     private fun validateInternal(uri: Uri, expectedPayload: ByteArray?, checkCancelled: () -> Unit): Results {
-        val backup = try {
+        // KMK -->
+        val (backup, digest) = try {
             val decoder = BackupDecoder(context)
             if (expectedPayload == null) {
-                decoder.decode(uri, checkCancelled)
+                decoder.decodePreview(uri, checkCancelled)
             } else {
-                decoder.decodeWritten(uri, expectedPayload, checkCancelled)
+                decoder.decodeWritten(uri, expectedPayload, checkCancelled) to null
             }
         } catch (e: CancellationException) {
             throw e
@@ -43,6 +44,7 @@ class BackupFileValidator(
             throw IllegalStateException(e)
         }
 
+        // KMK <--
         val sources = backup.backupSources.associate { it.sourceId to it.name }
         val missingSources = sources
             .filter { sourceManager.get(it.key) == null }
@@ -71,7 +73,7 @@ class BackupFileValidator(
         checkCancelled()
         val omitted = previewFrozenOmissions(backup.backupPreferences)
         checkCancelled()
-        return Results(missingSources, missingTrackers, omitted)
+        return Results(missingSources, missingTrackers, omitted, digest)
         // KMK <--
     }
 
@@ -80,6 +82,7 @@ class BackupFileValidator(
         val missingTrackers: List<String>,
         // KMK --> Null means that the optional notice could not be read.
         val omittedFrozen: Int? = 0,
+        val payloadDigest: String? = null,
         // KMK <--
     )
 }

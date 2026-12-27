@@ -16,6 +16,8 @@ import okio.BufferedSource
 import java.io.IOException
 
 // KMK -->
+internal class BackupMemoryLimitException : IOException("Insufficient heap for backup field")
+
 /** Read repeated native fields individually, even when older writers put metadata first. */
 internal object NativeBackupReader {
     fun decode(
@@ -23,10 +25,16 @@ internal object NativeBackupReader {
         parser: ProtoBuf,
         maxBytes: Long = BoundedBackupPayload.MAX_BYTES,
         stagedSize: Long? = null,
+        heapBudgetBytes: Long = Runtime.getRuntime().run { maxMemory() - (totalMemory() - freeMemory()) },
         checkCancelled: () -> Unit = {},
     ): Backup {
         require(maxBytes in 1..BoundedBackupPayload.MAX_BYTES)
         if (stagedSize != null && stagedSize !in 1L..maxBytes) throw IOException("Invalid staged backup size")
+        // A single very long string still needs its encoded bytes, decoded string storage
+        // and temporary codec storage. Provider input also accumulates a segmented buffer.
+        // Limit individual fields, so a large archive of ordinary rows can still stream.
+        val fieldBudget = heapBudgetBytes / if (stagedSize == null) 4L else 3L
+        if (fieldBudget <= 0L) throw BackupMemoryLimitException()
         val fields = Fields()
         var remaining = stagedSize ?: maxBytes
         while (true) {
@@ -42,10 +50,11 @@ internal object NativeBackupReader {
             if (remaining == 0L) throw IOException("Backup exceeds decoded size limit")
             val length = fieldLength(source)
             if (length == null) {
-                // Delegate unknown tags and non-canonical encodings to the original parser without consuming them.
+                // Delegate non-canonical encodings to the original parser without consuming them.
                 val tail = if (stagedSize == null) {
-                    BoundedBackupPayload.read(source, remaining, checkCancelled)
+                    BoundedBackupPayload.read(source, minOf(remaining, fieldBudget), checkCancelled)
                 } else {
+                    if (remaining > fieldBudget) throw BackupMemoryLimitException()
                     BoundedBackupPayload.readStaged(source, remaining, checkCancelled)
                 }
                 val backup = parser.decodeFromByteArray(Backup.serializer(), tail)
@@ -53,6 +62,7 @@ internal object NativeBackupReader {
                 return fields.finish(backup)
             }
             if (length > remaining) throw IOException("Backup exceeds decoded size limit")
+            if (length > fieldBudget) throw BackupMemoryLimitException()
             val bytes = if (stagedSize != null) {
                 BoundedBackupPayload.readStagedSegment(source, length, checkCancelled)
             } else {
@@ -108,10 +118,11 @@ internal object NativeBackupReader {
         }
     }
 
-    /** Only known repeated messages in Backup are safe to split at a field boundary. */
+    /** Every native section is repeated. Give unknown fields to the same parser one at a time
+     * so an obsolete metadata tag cannot force the whole remaining library into a single array.
+     */
     private fun fieldLength(source: BufferedSource): Long? {
         val first = source.buffer[0L].toInt() and 0xff
-        if (first and 7 != 2) return null
         val tagBytes = if (first < 0x80) 1L else 2L
         val tag = if (tagBytes == 1L) {
             first
@@ -121,8 +132,19 @@ internal object NativeBackupReader {
             if (second !in 1..127) return null
             (first and 0x7f) or (second shl 7)
         }
-        when (tag ushr 3) {
-            1, 2, 101, 104, 105, 106, 600, 610 -> Unit
+        if (tag ushr 3 == 0) return null
+        when (tag and 7) {
+            0 -> {
+                for (index in 0..9) {
+                    val end = tagBytes + index + 1L
+                    if (!source.request(end)) return null
+                    if (source.buffer[end - 1] >= 0) return end
+                }
+                return null
+            }
+            1 -> return tagBytes + 8L
+            2 -> Unit
+            5 -> return tagBytes + 4L
             else -> return null
         }
         var size = 0L

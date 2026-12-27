@@ -37,6 +37,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.UUID
 
 class BackupRestoreJob(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
@@ -114,7 +115,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                 val errors = if (uri == null) {
                     val start = SystemClock.elapsedRealtime()
                     val caller = currentCoroutineContext()
-                    val backup = BackupDecoder(context).decodeStaged(id) { caller.ensureActive() }
+                    val backup = BackupDecoder(context).decodeStaged(id, inputData.getString(STAGED_DIGEST_KEY)) { caller.ensureActive() }
                     operation.restore(backup, options, start)
                 } else {
                     operation.restore(uri, options)
@@ -173,30 +174,37 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
             uri: Uri,
             options: RestoreOptions,
             sync: Boolean = false,
+            expectedDigest: String? = null,
         ): Boolean = withContext(Dispatchers.IO) {
             admission.withLock {
                 val manager = context.workManager
                 val store = RestoreInputStore(context)
                 store.prune { manager.getWorkInfoById(it).await()?.state }
                 if (manager.getWorkInfosForUniqueWork(TAG).await().any { !it.state.isFinished }) return@withLock false
-                val stage = uri.scheme == "content" && context.contentResolver.persistedUriPermissions.none {
-                    it.uri == uri && it.isReadPermission
-                }
-                val inputData = workDataOf(
-                    LOCATION_URI_KEY to if (stage) null else uri.toString(),
-                    STAGED_INPUT_KEY to stage,
-                    SYNC_KEY to sync,
-                    OPTIONS_KEY to options.asBooleanArray(),
-                )
-                val request = OneTimeWorkRequestBuilder<BackupRestoreJob>().addTag(TAG).setInputData(inputData).build()
-                val id = request.id
-                if (stage) store.stage(id, uri)
-                // Once submitted the request can already be running, even if the initiating screen closes.
-                withContext(NonCancellable) {
-                    manager.enqueueIfIdle(TAG, request).also { accepted ->
-                        if (stage && !accepted) store.file(id).delete()
+                // KMK --> Pin all new requests, including file and persistent grants, across process death.
+                val id = UUID.randomUUID()
+                val digest = store.stage(id, uri, expectedDigest)
+                var submitted = false
+                try {
+                    val inputData = workDataOf(
+                        STAGED_INPUT_KEY to true,
+                        STAGED_DIGEST_KEY to digest,
+                        SYNC_KEY to sync,
+                        OPTIONS_KEY to options.asBooleanArray(),
+                    )
+                    val request = OneTimeWorkRequestBuilder<BackupRestoreJob>().setId(id).addTag(TAG).setInputData(inputData).build()
+                    currentCoroutineContext().ensureActive()
+                    withContext(NonCancellable) {
+                        // A worker may own the file even if waiting for enqueue throws. Prune orphaned files on restart.
+                        submitted = true
+                        manager.enqueueIfIdle(TAG, request).also { accepted ->
+                            if (!accepted) store.file(id).delete()
+                        }
                     }
+                } finally {
+                    if (!submitted) store.file(id).delete()
                 }
+                // KMK <--
             }
         }
 
@@ -209,6 +217,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
 private const val TAG = "BackupRestore"
 
+private const val STAGED_DIGEST_KEY = "private_staged_digest"
 private const val STAGED_INPUT_KEY = "private_staged_input"
 private const val LOCATION_URI_KEY = "location_uri" // String
 private const val SYNC_KEY = "sync" // Boolean

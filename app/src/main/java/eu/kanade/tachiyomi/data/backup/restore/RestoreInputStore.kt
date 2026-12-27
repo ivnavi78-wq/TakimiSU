@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import okio.HashingSink
 import okio.buffer
 import okio.sink
 import java.io.File
@@ -14,30 +15,46 @@ import java.io.IOException
 import java.util.UUID
 
 // KMK -->
-/** A transient provider grant is owned by the activity. The queued request owns a private file. */
-internal class RestoreInputStore(private val context: Context) {
+/** Every queued request owns its bytes, even if the provider keeps granting access to a mutable URI. */
+internal class RestoreInputStore(
+    private val context: Context,
+    private val freeBytes: (File) -> Long = { it.usableSpace },
+) {
     private val directory = File(context.noBackupFilesDir, "restore-input")
 
     fun file(id: UUID) = File(directory, id.toString())
 
-    suspend fun stage(id: UUID, uri: Uri) {
+    suspend fun stage(id: UUID, uri: Uri, expectedDigest: String? = null): String {
         val caller = currentCoroutineContext()
         check(directory.mkdirs() || directory.isDirectory) { "Restore storage unavailable" }
         val file = file(id)
         check(file.createNewFile()) { "Restore input already exists" }
         try {
-            BackupDecoder(context).withPayload(uri, caller::ensureActive) { source ->
-                file.sink().buffer().use { output ->
-                    var copied = 0L
-                    while (true) {
+            return BackupDecoder(context).withPayload(uri, caller::ensureActive) { source ->
+                file.outputStream().use { stream ->
+                    val hashed = HashingSink.sha256(stream.sink())
+                    hashed.buffer().use { output ->
+                        var copied = 0L
+                        // Never budget from the provider's reported or compressed size.
+                        val available = freeBytes(file).coerceAtLeast(0L)
+                        val budget = minOf(BoundedBackupPayload.MAX_BYTES, available)
+                        while (true) {
+                            caller.ensureActive()
+                            val n = source.read(output.buffer, minOf(8192L, budget - copied + 1))
+                            if (n == -1L) break
+                            if (n == 0L || copied + n > BoundedBackupPayload.MAX_BYTES) throw IOException("Invalid backup payload size")
+                            if (copied + n > available) throw IOException("Insufficient restore storage")
+                            copied += n
+                            output.emitCompleteSegments()
+                        }
+                        if (copied == 0L) throw IOException("Empty backup payload")
+                        output.flush()
+                        val digest = hashed.hash.hex()
+                        if (expectedDigest != null && digest != expectedDigest) throw IOException("Backup changed since preview")
                         caller.ensureActive()
-                        val n = source.read(output.buffer, minOf(8192L, BoundedBackupPayload.MAX_BYTES - copied + 1))
-                        if (n == -1L) break
-                        if (n == 0L || copied + n > BoundedBackupPayload.MAX_BYTES) throw IOException("Invalid backup payload size")
-                        copied += n
-                        output.emitCompleteSegments()
+                        stream.fd.sync()
+                        digest
                     }
-                    if (copied == 0L) throw IOException("Empty backup payload")
                 }
             }
         } catch (error: Throwable) {
