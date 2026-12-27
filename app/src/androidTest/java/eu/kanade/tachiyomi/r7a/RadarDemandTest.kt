@@ -256,6 +256,13 @@ class RadarDemandTest {
             for (error in listOf("HTTP error 404. Для просмотра контента необходима авторизация через WebView🌎", "HTTP error 404")) {
                 SourceRadar.markBrokenError(primary.id, error)
                 try {
+                    // A background card check has to inspect the same source even without a button tap.
+                    val stale = SManga.create().also {
+                        it.url = "/outdated"
+                        it.title = suggestion.title
+                    }
+                    val auto = radar.scanWithDetails(primary, force = false, suggestions = { listOf(stale) }, onPartial = {})
+                    check(auto?.match?.remoteUrl == "/candidate" && auto.match?.aheadBy == 1 && !auto.cached)
                     for (url in listOf("/outdated", "/missing-list")) {
                         val old = SManga.create().also {
                             it.url = url

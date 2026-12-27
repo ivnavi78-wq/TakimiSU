@@ -81,6 +81,7 @@ class LargeLibraryRestoreTest {
             stage("seed") {
                 seed()
                 preference.set("from-archive")
+                Injekt.get<SetCustomMangaInfo>().awaitReady()
                 Injekt.get<SetCustomMangaInfo>().set(CustomMangaInfo(EDIT_ID, null, description = "external edit"))
             }
             val uri = Uri.fromFile(file)
