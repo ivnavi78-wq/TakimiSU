@@ -35,7 +35,9 @@ class ChapterCache(
     private val context: Context,
     private val json: Json,
     // SY -->
-    readerPreferences: ReaderPreferences,
+    // KMK -->
+    private val readerPreferences: ReaderPreferences,
+    // KMK <--
     // SY <--
 ) {
 
@@ -116,9 +118,18 @@ class ChapterCache(
 
     // KMK -->
     /** Warm the selected replacement on IO before the bridge is installed. Clear or a newer loader wins. */
-    internal suspend fun verifyReplacement(chapter: Chapter, fetch: suspend () -> List<Page>): Boolean {
+    internal suspend fun verifyReplacement(
+        chapter: Chapter,
+        resolveByIndex: suspend (Page) -> String,
+        fetch: suspend () -> List<Page>,
+    ): Boolean {
+        // The HTTP loader renumbers the pages and drops transient URIs. Only accept what it can use.
+        val start = if (!chapter.read || readerPreferences.preserveReadingPosition().get()) chapter.lastPageRead else 0L
+        fun startIndex(pages: List<Page>) = start.coerceIn(0L, pages.lastIndex.toLong()).toInt()
+        fun usable(page: Page) = if (page.imageUrl.isNullOrEmpty()) page.url.isNotBlank() else !page.imageUrl.isNullOrBlank()
         try {
-            if (getPageListFromCache(chapter).isNotEmpty()) return true
+            val cached = getPageListFromCache(chapter)
+            if (usable(cached[startIndex(cached)])) return true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -128,8 +139,19 @@ class ChapterCache(
         try {
             val pages = fetch()
             if (pages.isEmpty()) return false
+            val index = startIndex(pages)
+            val page = pages[index]
+            val ready = if (usable(page)) {
+                pages
+            } else {
+                // An extension may resolve even a completely blank Page by index.
+                // Resolve just the starting page, saving the result for the reader.
+                val first = Page(index, page.url)
+                if (page.url.isBlank()) first.imageUrl = resolveByIndex(first).takeIf { it.isNotBlank() } ?: return false
+                pages.toMutableList().also { it[index] = first }
+            }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            return pageListSessions.finish(session) { putPageListToCache(chapter, pages) }
+            return pageListSessions.finish(session) { putPageListToCache(chapter, ready) }
         } finally {
             pageListSessions.finish(session)
         }
