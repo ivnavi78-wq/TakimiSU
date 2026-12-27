@@ -28,7 +28,10 @@ import mockwebserver3.SocketEffect
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -427,9 +430,28 @@ class SyncHttpIntegrationTest {
     @Test
     fun `cancelling a blocked body releases the socket after headers without waiting for read timeout`() = runBlocking {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
-            val client = OkHttpClient.Builder().readTimeout(12, TimeUnit.SECONDS).build()
+            // KMK --> The connection guard runs before sending. Wait until the first byte has been consumed
+            // and the client is asking for the remaining 99 bytes, past the loop's cancellation checkpoint.
+            val waitingForBody = CompletableDeferred<Unit>()
+            val client = OkHttpClient.Builder()
+                .readTimeout(12, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val response = chain.proceed(chain.request())
+                    val body = response.body
+                    val source = object : ForwardingSource(body.source()) {
+                        private var consumed = false
+
+                        override fun read(sink: Buffer, byteCount: Long): Long {
+                            if (consumed) waitingForBody.complete(Unit)
+                            return super.read(sink, byteCount).also { consumed = it > 0 }
+                        }
+                    }
+                    response.newBuilder().body(source.buffer().asResponseBody(body.contentType(), body.contentLength())).build()
+                }
+                .build()
             val request = Request.Builder().url("http://127.0.0.1:${server.localPort}/fixture").build()
-            val receivedHeaders = CompletableDeferred<Unit>()
+            val call = client.newCall(request)
+            // KMK <--
             val socketClosed = async(Dispatchers.IO) {
                 server.soTimeout = 6000
                 server.accept().use { socket ->
@@ -442,15 +464,17 @@ class SyncHttpIntegrationTest {
                     reader.read()
                 }
             }
-            val exchange = async(Dispatchers.IO) {
-                SyncHttpPolicy.pull(client.newCall(request), proto) { receivedHeaders.complete(Unit) }
-            }
+            // KMK -->
+            val exchange = async(Dispatchers.IO) { SyncHttpPolicy.pull(call, proto) {} }
             withTimeout(4000) {
-                receivedHeaders.await()
+                waitingForBody.await()
+                assertFalse(exchange.isCompleted)
                 exchange.cancelAndJoin()
+                assertTrue(call.isCanceled())
                 assertEquals(-1, socketClosed.await())
             }
             assertTrue(exchange.isCancelled)
+            // KMK <--
         }
     }
 
