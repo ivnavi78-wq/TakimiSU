@@ -244,8 +244,15 @@ class DownloadCache(
             if (sourceDir == null) {
                 val source = sourceManager.get(manga.source) ?: return
                 val sourceUniFile = provider.findSourceDir(source) ?: return
-                sourceDir = SourceDirectory(sourceUniFile)
-                rootDownloadsDir.sourceDirs += manga.source to sourceDir
+                // KMK --> Match the directory grouping used by renewCache on the first download too.
+                val shared = rootDownloadsDir.sourceDirs.values.firstOrNull { it.dir?.uri == sourceUniFile.uri }
+                    ?: SourceDirectory(sourceUniFile)
+                val name = provider.getSourceDirName(source)
+                val owners = getSources().filter { provider.getSourceDirName(it).equals(name, ignoreCase = true) }
+                    .associate { it.id to shared }
+                rootDownloadsDir.sourceDirs = rootDownloadsDir.sourceDirs + owners + (manga.source to shared)
+                sourceDir = shared
+                // KMK <--
             }
 
             // Retrieve the cached manga directory or cache a new one

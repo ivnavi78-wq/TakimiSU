@@ -27,7 +27,6 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -44,11 +43,8 @@ class CloudflareInterceptor(
 
     // Requests to a host share its lock while a challenge is solved under it alone, so concurrent requests wait for
     // one WebView instead of each opening their own
-    private val hostLocks = ConcurrentHashMap<String, ReentrantReadWriteLock>()
-
     // KMK -->
-    // How many times a challenge was solved, or failed, for each host. Only changed under the host's write lock.
-    private val solveAttempts = ConcurrentHashMap<String, Int>()
+    private val hostLocks = ActiveHostLocks()
     // KMK <--
 
     private val listenerScript = """
@@ -66,17 +62,18 @@ class CloudflareInterceptor(
         return response.header("cf-mitigated") == "challenge" && response.header("Server") in SERVER_CHECK
     }
 
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        val lock = hostLocks.computeIfAbsent(request.url.host) { ReentrantReadWriteLock() }
+    // KMK -->
+    override fun intercept(chain: Interceptor.Chain): Response =
+        hostLocks.withHost(chain.request().url.host) { interceptForHost(chain, it) }
 
-        // KMK -->
-        val host = request.url.host
+    private fun interceptForHost(chain: Interceptor.Chain, state: ActiveHostLocks.State): Response {
+        val request = chain.request()
+        val lock = state.lock
         val (response, clearance, attempt) = withCancellableLock(lock.readLock(), chain.call()::isCanceled) {
             val response = chain.proceed(request)
             try {
                 if (!shouldIntercept(response)) return response
-                Triple(response, clearance(request.url), solveAttempts[host])
+                Triple(response, clearance(request.url), state.attempts)
             } catch (e: Exception) {
                 response.close()
                 if (e is IOException) throw e
@@ -100,7 +97,7 @@ class CloudflareInterceptor(
                     // KMK -->
                     // Another request tried to solve it while this one waited and failed, so opening another WebView for
                     // the same challenge would only fail again after keeping every request to the host waiting
-                    if (solveAttempts[host] != attempt) {
+                    if (state.attempts != attempt) {
                         response.close()
                         throw IOException(context.stringResource(MR.strings.information_cloudflare_bypass_failure))
                     }
@@ -116,7 +113,7 @@ class CloudflareInterceptor(
                     try {
                         solve(request, response, clearance, chain.call())
                     } finally {
-                        solveAttempts.merge(host, 1, Int::plus)
+                        state.attempts++
                     }
                     // KMK <--
                 }

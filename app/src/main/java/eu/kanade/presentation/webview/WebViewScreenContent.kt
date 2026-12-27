@@ -112,7 +112,16 @@ fun WebViewScreenContent(
     // KMK <--
 
     DisposableEffect(Unit) {
-        onDispose { isActive = false }
+        // KMK --> Popups leave their parents mounted in the stack, including after renderer death.
+        onDispose {
+            isActive = false
+            windowStack.items.forEach { window ->
+                val view = window.webView
+                window.webView = null
+                view?.destroy()
+            }
+        }
+        // KMK <--
     }
 
     val headersHost = remember { url.toUri().host }
@@ -180,7 +189,7 @@ fun WebViewScreenContent(
                 // KMK -->
                 // The WebViews of popup windows stay alive with this client and share the renderer, so each one
                 // reports its death; close the screen only once
-                if (isRendererGone) return true
+                if (!isActive || isRendererGone) return true
                 isRendererGone = true
                 // KMK <--
                 // Not handling it kills the app along with the page
@@ -204,7 +213,9 @@ fun WebViewScreenContent(
                 resultMsg: Message,
             ): Boolean {
                 // if it wasn't initiated by a user gesture, we should ignore it like a normal browser would
-                if (isUserGesture) {
+                // KMK -->
+                if (isUserGesture && isActive && !isRendererGone) {
+                    // KMK <--
                     windowStack.push(WebViewWindow(resultMsg, WebViewNavigator(coroutineScope)))
                     return true
                 }
@@ -386,7 +397,10 @@ fun WebViewScreenContent(
                     webView.setUserAgent(userAgent ?: defaultUserAgentProvider())
                     // KMK <--
                 },
-                onDispose = { webView ->
+                onDispose = dispose@{ webView ->
+                    // KMK --> The screen may already have released its entire stack.
+                    if (!isActive && currentWindow.webView == null) return@dispose
+                    // KMK <--
                     val window = windowStack.items.find { it.webView == webView }
                     if (window == null) {
                         // If we couldn't find any window on the stack that owns this WebView, it means that we can

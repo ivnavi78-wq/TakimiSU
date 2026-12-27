@@ -52,6 +52,8 @@ import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import eu.kanade.tachiyomi.util.system.toast
+import exh.log.xLogD
+import exh.log.xLogE
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
@@ -60,10 +62,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import logcat.LogPriority
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -117,10 +117,12 @@ class DiscordLoginScreen : Screen() {
             object : AccompanistWebViewClient() {
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     // Not handling it kills the app along with the page
-                    logcat(LogPriority.ERROR) {
+                    // KMK -->
+                    xLogE(
                         "Discord login WebView renderer gone: crashed=${detail.didCrash()}, " +
-                            "priority=${detail.rendererPriorityAtExit()}"
-                    }
+                            "priority=${detail.rendererPriorityAtExit()}",
+                    )
+                    // KMK <--
                     context.toast(MR.strings.information_webview_crashed, Toast.LENGTH_LONG)
                     // KMK -->
                     closeScreen()
@@ -360,7 +362,7 @@ class DiscordLoginScreen : Screen() {
         url.toHttpUrlOrNull()?.let {
             val cleared = networkHelper.cookieJar.remove(it)
             // KMK -->
-            logcat { "Cleared $cleared Discord cookies" }
+            xLogD("Cleared $cleared Discord cookies")
             // KMK <--
         }
     }
