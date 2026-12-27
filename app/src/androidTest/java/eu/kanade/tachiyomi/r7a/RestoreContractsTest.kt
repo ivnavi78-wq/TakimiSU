@@ -569,6 +569,7 @@ class RestoreContractsTest {
         check(editsRoot.mkdirs())
         seedBeforeCommit(existing = true)
         seedBeforeCommit(existing = false)
+        EditOwnershipChecks(context, editsRoot).seed()
         val repo = edits()
         repo.set(CustomMangaInfo(1, "first"))
         val edit = checkNotNull(repo.getRevisionStrict(1))
@@ -589,6 +590,8 @@ class RestoreContractsTest {
 
     @Test
     fun recoverDurableEdits() = runBlocking {
+        val checks = EditOwnershipChecks(context, editsRoot)
+        checks.recover()
         verifyJournalRecovery()
         replayBeforeCommit(existing = false)
         replayBeforeCommit(existing = true)
@@ -629,6 +632,8 @@ class RestoreContractsTest {
         checkUnreadableOwners(corrupt)
         checkRecoveryCandidates()
         checkFailedFileRestore()
+        import(BackupManga(source, "/edit-observer", "original"))
+        checks.openScreens(title("/edit-observer"))
     }
 
     private fun interruptedTitle(existing: Boolean) = BackupManga(

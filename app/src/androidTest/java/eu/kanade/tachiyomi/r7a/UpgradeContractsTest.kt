@@ -73,6 +73,7 @@ class UpgradeContractsTest {
         execSQL("PRAGMA foreign_keys=ON")
         check(number("PRAGMA foreign_keys") == 1L)
         check(number("SELECT count(*) FROM local_edit_receipt WHERE singleton=1 AND length(receipt)=32") == 1L)
+        check(number("SELECT count(*) FROM local_edit_owner WHERE singleton=1 AND length(database_id)=32") == 1L)
         check(number("SELECT count(*) FROM local_history_global_reset") == 0L)
         check(number("SELECT count(*) FROM local_history_manga_reset") == 0L)
         check(number("SELECT count(*) FROM local_history_chapter_reset") == 0L)

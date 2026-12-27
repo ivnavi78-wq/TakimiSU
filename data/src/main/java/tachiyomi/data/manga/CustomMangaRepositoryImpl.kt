@@ -20,13 +20,18 @@ import java.security.MessageDigest
 class CustomMangaRepositoryImpl(
     private val context: Context,
     private val enabled: Boolean = true,
+    // KMK -->
+    readOwner: (() -> String)? = null,
     readReceipt: (() -> String)? = null,
+    // KMK <--
 ) : CustomMangaRepository {
     // KMK --> Production initialization runs on IO, even if DI first asks from the main thread.
     private var editJson: AtomicFile? = null
     private var savedDigest: ByteArray? = null
     private var pending: EditRestoreJournal.Entry? = null
     private lateinit var journal: EditRestoreJournal
+    private var databaseId: String? = null
+    private var bound = false
 
     @Volatile
     private var storageReadable = false
@@ -43,10 +48,10 @@ class CustomMangaRepositoryImpl(
     private var reservedId = 0L
     private var allocationFloor = 0L
 
-    private val startup = if (readReceipt != null) {
-        CoroutineScope(Dispatchers.IO).async { initialize(readReceipt) }
+    private val startup = if (readReceipt != null || readOwner != null) {
+        CoroutineScope(Dispatchers.IO).async { initialize(readOwner, readReceipt) }
     } else {
-        initialize(null)
+        initialize(null, null)
         null
     }
 
@@ -54,20 +59,22 @@ class CustomMangaRepositoryImpl(
         startup?.await()
     }
 
-    private fun initialize(readReceipt: (() -> String)?) {
+    private fun initialize(readOwner: (() -> String)?, readReceipt: (() -> String)?) {
         if (!enabled) return
         try {
             val base = File(checkNotNull(context.getExternalFilesDir(null)), "edits.json")
             editJson = AtomicFile(base)
             journal = EditRestoreJournal(base)
+            databaseId = readOwner?.invoke()?.also { require(it.matches(Regex("[a-f0-9]{32}"))) }
             val entry = synchronized(lock) {
                 check(base !in active)
+                bound = journal.hasOwner(databaseId)
                 journal.read()
             }
             // Never wait for SQLite while holding the document lock.
             val receipt = entry?.let { checkNotNull(readReceipt).invoke() }
             synchronized(lock) {
-                check(base !in active && journal.read() == entry)
+                check(base !in active && journal.hasOwner(databaseId) == bound && journal.read() == entry)
                 if (entry != null) {
                     check(receipt == entry.before || receipt == entry.after)
                     journal.protectInterruptedFirstWrite(entry, checkNotNull(receipt))
@@ -75,6 +82,9 @@ class CustomMangaRepositoryImpl(
                 storageReadable = true
                 customMangaMap = fetchCustomData()
                 check(storageReadable)
+                // Only adopt a successfully decoded legacy file. A pending import must also have
+                // proved its receipt above. Leave an empty installation untouched until first write.
+                if (savedDigest != null) bindOwner()
                 customMangaMap.keys.forEach(::reserve)
                 if (entry != null) {
                     pending = entry
@@ -85,6 +95,20 @@ class CustomMangaRepositoryImpl(
             }
         } catch (_: Exception) {
             storageReadable = false
+        }
+    }
+
+    private fun bindOwner() {
+        try {
+            check(journal.hasOwner(databaseId) == bound)
+            if (bound) return
+            val owner = databaseId ?: return
+            requireOriginal(checkNotNull(editJson).baseFile)
+            journal.bind(owner)
+            bound = true
+        } catch (failure: Exception) {
+            storageReadable = false
+            throw failure
         }
     }
 
@@ -113,7 +137,7 @@ class CustomMangaRepositoryImpl(
         }
     }
 
-    override fun get(mangaId: Long) = if (ready) published[mangaId]?.takeIf { it.hasEdits } else null
+    override fun get(mangaId: Long) = if (ready && storageReadable) published[mangaId]?.takeIf { it.hasEdits } else null
 
     private fun snapshot(info: CustomMangaInfo) = EditRestoreJournal.Snapshot(info.toJson(), info.modifiedAtMillis)
 
@@ -127,6 +151,7 @@ class CustomMangaRepositoryImpl(
         val base = checkNotNull(editJson).baseFile
         check(base !in active && pending == null)
         requireOriginal(base)
+        bindOwner()
         val entry = EditRestoreJournal.Entry(
             before,
             after,
@@ -270,6 +295,7 @@ class CustomMangaRepositoryImpl(
     // not overwrite a file replaced by a recovery tool or another repository instance.
     private fun requireOriginal(base: File) {
         try {
+            check(journal.hasOwner(databaseId) == bound)
             check(!File(base.path + ".bak").exists())
             val expected = savedDigest
             if (expected == null) {
@@ -348,6 +374,7 @@ class CustomMangaRepositoryImpl(
         val file = checkNotNull(editJson)
         val base = file.baseFile
         check(journal.read() == pending)
+        bindOwner()
         // startWrite can recover .bak or truncate a pending .new. Never do either here.
         check(!File(base.path + ".new").exists() && !File(base.path + ".bak").exists())
         val stream = file.startWrite()

@@ -105,7 +105,8 @@ fun main(args: Array<String>) {
             legacyCases(folder, args[2].toLong())
         }
         "prepare" -> {
-            val repo = CustomMangaRepositoryImpl(context)
+            val repo = CustomMangaRepositoryImpl(context, readOwner = { args[4] }) { args[2] }
+            runBlocking { repo.awaitReady() }
             val old = checkNotNull(repo.getStrict(1))
             check(old.title == "old")
             val next = CustomMangaInfo(1, "new", modifiedAtMillis = 5000L)
@@ -115,12 +116,17 @@ fun main(args: Array<String>) {
         }
         "open" -> {
             var calls = 0
-            val repo = CustomMangaRepositoryImpl(context) {
+            val repo = CustomMangaRepositoryImpl(context, readOwner = { args[3] }) {
                 calls++
                 args[2]
             }
             runBlocking { repo.awaitReady() }
             val bound = repo.highestReservedId()
+            if (bound == null) {
+                check(repo.get(1) == null && runCatching { repo.getStrict(1) }.isFailure)
+                check(runCatching { repo.set(CustomMangaInfo(1, "wrong library")) }.isFailure)
+                check(repo.nextMangaId(1) { 1 } == null)
+            }
             val edit = if (bound == null) "blocked" else repo.getStrict(1)?.title
             println("receipt_calls=$calls reserved=$bound title=$edit")
         }

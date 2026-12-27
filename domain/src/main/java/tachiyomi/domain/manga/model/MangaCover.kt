@@ -15,14 +15,19 @@ data class MangaCover(
     val ogUrl: String?,
     // SY <--
     val lastModified: Long,
+    // KMK -->
+    private var editSnapshot: EditSnapshot? = null,
+    // KMK <--
 ) {
     // SY -->
-    private val customThumbnailUrl = if (isMangaFavorite) {
-        getCustomMangaInfo.get(mangaId)?.thumbnailUrl
-    } else {
-        null
+    // KMK --> A list row must read its title and cover from the same revision.
+    init {
+        editSnapshot = if (isMangaFavorite) getCustomMangaInfo.get(mangaId)?.let(::EditSnapshot) else null
     }
-    val url: String? = customThumbnailUrl ?: ogUrl
+
+    internal fun customTitleFor(owner: Long) = editSnapshot?.info?.takeIf { it.id == owner }?.title
+    val url: String? = editSnapshot?.info?.thumbnailUrl ?: ogUrl
+    // KMK <--
     // SY <--
 
     // KMK -->
@@ -105,7 +110,9 @@ fun Manga.asMangaCover(): MangaCover {
         mangaId = id,
         sourceId = source,
         isMangaFavorite = favorite,
-        ogUrl = thumbnailUrl,
+        // KMK --> Keep the fallback independent of the manual cover, including after a clear.
+        ogUrl = ogThumbnailUrl,
+        // KMK <--
         lastModified = coverLastModified,
     )
 }

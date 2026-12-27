@@ -17,3 +17,9 @@ data class CustomMangaInfo(
             description != null || genre != null || status != null
 }
 // KMK <--
+
+// KMK --> Include private fields in state equality without printing them in data class diagnostics.
+data class EditSnapshot(internal val info: CustomMangaInfo) {
+    override fun toString() = "EditSnapshot"
+}
+// KMK <--

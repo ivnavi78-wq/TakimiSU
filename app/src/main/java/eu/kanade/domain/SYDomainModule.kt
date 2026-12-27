@@ -163,9 +163,12 @@ class SYDomainModule : InjektModule {
         addSingletonFactory<CustomMangaRepository> {
             val database = get<Database>()
             val application = get<Application>()
-            CustomMangaRepositoryImpl(application, enabled = Application.getProcessName() == application.packageName) {
-                database.editReceiptQueries.readReceipt().executeAsOne()
-            }
+            CustomMangaRepositoryImpl(
+                application,
+                enabled = Application.getProcessName() == application.packageName,
+                readOwner = { database.editReceiptQueries.readOwner().executeAsOne() },
+                readReceipt = { database.editReceiptQueries.readReceipt().executeAsOne() },
+            )
         }
         // KMK <--
         addFactory { GetCustomMangaInfo(get()) }

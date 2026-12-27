@@ -101,11 +101,12 @@ class BulkFavoriteScreenModel(
 
     fun reverseSelection(mangas: List<Manga>) {
         mutableState.update { state ->
-            val newSelection = mangas.filterNot { manga ->
-                state.selection.contains(manga)
-            }
+            // KMK --> A manual edit can refresh the same selected title while this screen is open.
+            val selectedIds = state.selection.mapTo(hashSetOf()) { it.id }
+            val newSelection = mangas.filterNot { it.id in selectedIds }
                 .fastDistinctBy { it.id }
                 .toPersistentList()
+            // KMK <--
             state.copy(
                 selection = newSelection,
                 selectionMode = newSelection.isNotEmpty(),

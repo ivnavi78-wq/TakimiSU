@@ -808,7 +808,7 @@ class MangaScreenModel(
             screenModelScope.saveCustomEdits(context, setCustomMangaInfo, listOf(change)) {
                 updateSuccessState { current ->
                     if (current.manga.id == change.id) {
-                        current.copy(manga = current.manga.copy(lastUpdate = current.manga.lastUpdate + 1))
+                        current.copy(manga = current.manga.copy())
                     } else {
                         current
                     }

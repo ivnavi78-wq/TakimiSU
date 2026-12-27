@@ -1,0 +1,9 @@
+-- KMK -->
+-- Unlike the per-transaction receipt, this identity must survive every restore.
+CREATE TABLE local_edit_owner(
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    database_id TEXT NOT NULL
+);
+
+INSERT INTO local_edit_owner(singleton, database_id) VALUES(1, lower(hex(randomblob(16))));
+-- KMK <--

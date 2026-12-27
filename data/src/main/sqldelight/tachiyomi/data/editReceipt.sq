@@ -9,6 +9,19 @@ INSERT INTO local_edit_receipt(singleton, receipt) VALUES(1, lower(hex(randomblo
 -- KMK <--
 
 -- KMK -->
+-- Unlike the per-transaction receipt, this identity must survive every restore.
+CREATE TABLE local_edit_owner(
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    database_id TEXT NOT NULL
+);
+
+INSERT INTO local_edit_owner(singleton, database_id) VALUES(1, lower(hex(randomblob(16))));
+-- KMK <--
+
+-- KMK -->
+readOwner:
+SELECT database_id FROM local_edit_owner WHERE singleton = 1;
+
 readReceipt:
 SELECT receipt FROM local_edit_receipt WHERE singleton = 1;
 

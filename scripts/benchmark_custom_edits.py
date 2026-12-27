@@ -75,7 +75,13 @@ def probe(cp, folder, action, *args):
 def initialize(db, mode, title):
     assert db.execute("PRAGMA journal_mode=" + mode).fetchone()[0] == mode
     db.executescript(schema("mangas", "getMangaById"))
-    db.executescript((SQL.parent / "migrations/52.sqm").read_text(encoding="utf-8"))
+    if title == "original":
+        db.executescript((SQL.parent / "migrations/52.sqm").read_text(encoding="utf-8"))
+        old = db.execute(query("editReceipt", "readReceipt")).fetchone()
+        db.executescript((SQL.parent / "migrations/53.sqm").read_text(encoding="utf-8"))
+        assert db.execute(query("editReceipt", "readReceipt")).fetchone() == old
+    else:
+        db.executescript(schema("editReceipt", "readOwner"))
     db.execute(query("mangas", "insert"), parameters(1, title))
     db.commit()
     return db.execute(query("editReceipt", "readReceipt")).fetchone()[0]
@@ -90,6 +96,9 @@ def check_recovery(cp, parent, mode, commit):
           closing(sqlite3.connect(folder / "other.db")) as other):
         before = initialize(db, mode, "original")
         foreign = initialize(other, mode, "unrelated")
+        owner = db.execute(query("editReceipt", "readOwner")).fetchone()[0]
+        alien = other.execute(query("editReceipt", "readOwner")).fetchone()[0]
+        assert owner != alien and len(owner) == len(alien) == 32
         other.execute("UPDATE mangas SET source=7, url='/foreign/1' WHERE _id=1")
         other.commit()
         assert other.execute("SELECT source, url FROM mangas WHERE _id=1").fetchone() == (7, "/foreign/1")
@@ -97,20 +106,40 @@ def check_recovery(cp, parent, mode, commit):
         after = db.execute("SELECT lower(hex(randomblob(16)))").fetchone()[0]
         # This process owns SQLite. The separate JVM exits immediately after staging the edit.
         assert db.execute(query("editReceipt", "advance"), {"expected": before, "replacement": after}).rowcount == 1
-        probe(cp, folder, "prepare", before, after)
+        probe(cp, folder, "prepare", before, after, owner)
         db.commit() if commit else db.rollback()
         receipt = db.execute(query("editReceipt", "readReceipt")).fetchone()[0]
         assert receipt == (after if commit else before)
         assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
         journal = folder / "edits.json.restore"
-        pending = edit.read_bytes(), journal.read_bytes()
-        assert probe(cp, folder, "open", foreign) == "receipt_calls=1 reserved=null title=blocked"
-        assert pending == (edit.read_bytes(), journal.read_bytes())
+        binding = folder / "edits.json.owner"
+        assert db.execute(query("editReceipt", "readOwner")).fetchone()[0] == binding.read_text() == owner
+        pending = edit.read_bytes(), journal.read_bytes(), binding.read_bytes()
+        blocked = "receipt_calls=0 reserved=null title=blocked"
+        # Vary just one credential at a time. Neither mismatch may consume the journal.
+        assert probe(cp, folder, "open", foreign, owner) == "receipt_calls=1 reserved=null title=blocked"
+        assert probe(cp, folder, "open", receipt, alien) == blocked
+        assert pending == (edit.read_bytes(), journal.read_bytes(), binding.read_bytes())
         expected = "new" if commit else "old"
-        assert probe(cp, folder, "open", receipt) == f"receipt_calls=1 reserved=1 title={expected}"
+        assert probe(cp, folder, "open", receipt, owner) == f"receipt_calls=1 reserved=1 title={expected}"
         assert not journal.exists()
-        # Observe the legacy limitation separately. Do not assert that a stale assignment must persist.
-        unrelated = probe(cp, folder, "open", foreign)
+        recovered = edit.read_bytes(), binding.read_bytes()
+        unrelated = probe(cp, folder, "open", foreign, alien)
+        assert unrelated == blocked and recovered == (edit.read_bytes(), binding.read_bytes())
+        stable = f"receipt_calls=0 reserved=1 title={expected}"
+        assert probe(cp, folder, "open", receipt, owner) == stable
+        if not commit:
+            staged = binding.with_suffix(".owner.new")
+            binding.rename(staged)
+            assert probe(cp, folder, "open", receipt, alien) == blocked
+            assert staged.read_text() == owner and not binding.exists()
+            assert probe(cp, folder, "open", receipt, owner) == stable
+            # An incomplete owner file is evidence, never a fresh legacy installation.
+            binding.write_text(owner[:11])
+            assert probe(cp, folder, "open", receipt, owner) == blocked
+            assert binding.read_text() == owner[:11] and edit.read_bytes() == recovered[0]
+            binding.write_bytes(recovered[1])
+            assert probe(cp, folder, "open", receipt, owner) == stable
         print(f"mode={mode} commit={commit} pending_foreign=blocked recovered={expected} "
               f"foreign_without_journal=[{unrelated}]")
 

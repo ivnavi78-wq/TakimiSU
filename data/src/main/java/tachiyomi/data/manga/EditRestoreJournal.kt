@@ -16,6 +16,34 @@ internal class EditRestoreJournal(private val base: File) {
     private val file = AtomicFile(File(base.path + ".restore"))
     private val staged = File(file.baseFile.path + ".new")
     private val legacy = File(file.baseFile.path + ".bak")
+    private val owner = AtomicFile(File(base.path + ".owner"))
+
+    // Keep the binding separate so older readers still understand the entire edits.json document.
+    // This file is created exactly once. Never replace a binding from a different library.
+    fun hasOwner(databaseId: String?): Boolean {
+        val path = owner.baseFile
+        val candidate = File(path.path + ".new")
+        val names = checkNotNull(path.parentFile?.list())
+        check(path.name + ".bak" !in names)
+        if (candidate.name in names) {
+            // A crash between sync and rename is recoverable only with a complete matching identity.
+            check(path.name !in names && candidate.matchesOwner(databaseId))
+            check(candidate.renameTo(path))
+        } else if (path.name !in names) {
+            return false
+        }
+        check(path.matchesOwner(databaseId)) { "Custom metadata belongs to another library" }
+        return true
+    }
+
+    private fun File.matchesOwner(databaseId: String?) =
+        databaseId != null && isFile && length() == 32L && readBytes().contentEquals(databaseId.encodeToByteArray())
+
+    fun bind(databaseId: String) {
+        if (hasOwner(databaseId)) return
+        write(owner, databaseId.encodeToByteArray())
+        check(hasOwner(databaseId))
+    }
 
     @Serializable
     data class Snapshot(val fields: CustomMangaRepositoryImpl.MangaJson, val clock: Long) {
@@ -78,7 +106,11 @@ internal class EditRestoreJournal(private val base: File) {
         entry.validate()
         check(read() == null)
         val payload = Json.encodeToString(entry)
-        val bytes = Json.encodeToString(Document(payload, checksum(payload))).encodeToByteArray()
+        write(file, Json.encodeToString(Document(payload, checksum(payload))).encodeToByteArray())
+        check(read() == entry)
+    }
+
+    private fun write(file: AtomicFile, bytes: ByteArray) {
         val stream = file.startWrite()
         try {
             stream.write(bytes)
@@ -89,7 +121,6 @@ internal class EditRestoreJournal(private val base: File) {
         }
         file.finishWrite(stream)
         check(file.baseFile.readBytes().contentEquals(bytes))
-        check(read() == entry)
     }
 
     fun finish(entry: Entry) {

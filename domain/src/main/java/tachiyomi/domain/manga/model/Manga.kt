@@ -46,15 +46,20 @@ data class Manga(
     val version: Long,
     val notes: String,
     val memo: JsonObject,
+    // KMK --> Transient, but included in equality so edit-only changes reach StateFlow and Compose.
+    @Transient private var editSnapshot: EditSnapshot? = null,
+    // KMK <--
 ) : JavaSerializable {
 
     // SY -->
-    /* KMK --> */ @Transient /* KMK <-- */
-    internal val customMangaInfo = if (favorite) {
-        getCustomMangaInfo.get(id)
-    } else {
-        null
+    // KMK --> copy() forwards constructor fields even when the owner or favorite flag changed.
+    // Always resolve a fresh snapshot once, then keep it immutable for the lifetime of this value.
+    init {
+        editSnapshot = if (favorite) getCustomMangaInfo.get(id)?.let(::EditSnapshot) else null
     }
+
+    private val customMangaInfo get() = editSnapshot?.info
+    // KMK <--
 
     val title: String
         get() = customMangaInfo?.title ?: ogTitle
