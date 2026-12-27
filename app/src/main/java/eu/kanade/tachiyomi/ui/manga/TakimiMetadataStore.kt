@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.data.backup.restore.commitMetadata
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +37,10 @@ object TakimiMetadataStore {
     private var loaded = false
 
     private val lock = Any()
+
+    // KMK -->
+    internal fun <T> withRestoreLock(block: () -> T): T = synchronized(lock, block)
+    // KMK <--
 
     fun ensureLoaded(preferenceStore: PreferenceStore = Injekt.get()) {
         if (loaded) return
@@ -162,12 +167,13 @@ object TakimiMetadataStore {
             if (!loaded || ids.any { (it.toLongOrNull() ?: 0L) <= 0L }) return false
             val merged = _pinnedIds.value + ids.map { it.toLong() }
             val pref = preferenceStore.getStringSet(PINNED_PREF_KEY, emptySet())
-            if (pref !is AndroidPreference<Set<String>> || !pref.setCommitted(merged.map { it.toString() }.toSet())) {
-                loaded = false
-                return false
+            // KMK -->
+            val ok = preferenceStore.commitMetadata(pref, merged.map { it.toString() }.toSet()) {
+                _pinnedIds.value = merged
             }
-            _pinnedIds.value = merged
-            return true
+            if (!ok) loaded = false
+            return ok
+            // KMK <--
         }
     }
 
@@ -194,12 +200,13 @@ object TakimiMetadataStore {
             map.forEach { (k, v) -> merged[k.toLong()] = v }
             val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
             val pref = preferenceStore.getString(RATINGS_PREF_KEY, "{}")
-            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
-                loaded = false
-                return false
+            // KMK -->
+            val ok = preferenceStore.commitMetadata(pref, serialized) {
+                _ratingsMap.value = merged
             }
-            _ratingsMap.value = merged
-            return true
+            if (!ok) loaded = false
+            return ok
+            // KMK <--
         }
     }
     fun exportRadarQueries(preferenceStore: PreferenceStore = Injekt.get()): Map<String, String> {
@@ -225,12 +232,13 @@ object TakimiMetadataStore {
             map.forEach { (k, v) -> merged[k.toLong()] = v.trim() }
             val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
             val pref = preferenceStore.getString(RADAR_QUERIES_PREF_KEY, "{}")
-            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
-                loaded = false
-                return false
+            // KMK -->
+            val ok = preferenceStore.commitMetadata(pref, serialized) {
+                _radarQueriesMap.value = merged
             }
-            _radarQueriesMap.value = merged
-            return true
+            if (!ok) loaded = false
+            return ok
+            // KMK <--
         }
     }
     fun migrateMangaId(fromId: Long, toId: Long, replace: Boolean, preferenceStore: PreferenceStore = Injekt.get()): Boolean {

@@ -10,6 +10,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
+import eu.kanade.tachiyomi.data.backup.restore.commitMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +91,10 @@ object TakimiScanEnhancer {
     private val mangaSpeedsMapState = MutableStateFlow<Map<Long, Float>>(emptyMap())
 
     private val stateLock = Any()
+
+    // KMK -->
+    internal fun <T> withRestoreLock(block: () -> T): T = synchronized(stateLock, block)
+    // KMK <--
 
     @Volatile
     private var loaded = false
@@ -342,13 +347,14 @@ object TakimiScanEnhancer {
             map.forEach { (k, v) -> merged[k.toLong()] = ScanGpuPreset.entries.first { it.code == v } }
             val serialized = json.encodeToString(merged.mapKeys { it.key.toString() }.mapValues { it.value.code })
             val pref = preferenceStore.getString(SCAN_PRESETS_MAP_KEY, "{}")
-            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
-                loaded = false
-                return false
+            // KMK -->
+            val ok = preferenceStore.commitMetadata(pref, serialized) {
+                presetsMapState.value = merged
+                _activeGpuPreset.value = merged[currentMangaId] ?: _defaultGpuPreset.value
             }
-            presetsMapState.value = merged
-            _activeGpuPreset.value = merged[currentMangaId] ?: _defaultGpuPreset.value
-            return true
+            if (!ok) loaded = false
+            return ok
+            // KMK <--
         }
     }
     fun exportSpeeds(preferenceStore: PreferenceStore = Injekt.get()): Map<String, Float> {
@@ -374,12 +380,13 @@ object TakimiScanEnhancer {
             map.forEach { (k, v) -> merged[k.toLong()] = v }
             val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
             val pref = preferenceStore.getString(MANGA_AUTOSCROLL_SPEEDS_KEY, "{}")
-            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
-                loaded = false
-                return false
+            // KMK -->
+            val ok = preferenceStore.commitMetadata(pref, serialized) {
+                mangaSpeedsMapState.value = merged
             }
-            mangaSpeedsMapState.value = merged
-            return true
+            if (!ok) loaded = false
+            return ok
+            // KMK <--
         }
     }
     fun buildColorMatrix(preset: ScanGpuPreset): ColorMatrix? = when (preset) {

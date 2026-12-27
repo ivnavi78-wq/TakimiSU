@@ -1,0 +1,40 @@
+package eu.kanade.tachiyomi.data.backup.restore
+
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.TakimiPortableTachibkSnapshot
+import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.library.service.LibraryPreferences
+
+// KMK -->
+// Explicitly deselecting categories differs from a legacy file without a category table.
+// In the latter case the built-in uncategorized shelf is still a valid reference.
+private val categoryKeys = LibraryPreferences.categoryPreferenceKeys + DownloadPreferences.categoryPreferenceKeys +
+    setOf(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY)
+
+internal fun List<BackupPreference>.forRestore(options: RestoreOptions): List<BackupPreference> =
+    if (options.categories) this else filterNot { it.key in categoryKeys }
+
+internal fun TakimiPortableTachibkSnapshot.forRestore(options: RestoreOptions): TakimiPortableTachibkSnapshot {
+    if (options.categories) return this
+    return copy(
+        mangaMeta = mangaMeta.mapNotNull {
+            if (!it.freezeExempt && !it.categoryManualLocked) return@mapNotNull it
+            // A category-only entry should not produce a missing-title error.
+            if (it.note.isNullOrBlank() && !it.pinned && it.rating == 0 && it.radarQuery.isNullOrBlank() &&
+                it.scanPreset.isNullOrBlank() && it.autoScrollSpeed == null &&
+                it.scanlatorPin.isNullOrBlank() && !it.radarIgnored
+            ) {
+                return@mapNotNull null
+            }
+            it.copy(freezeExempt = false, categoryManualLocked = false)
+        },
+        categoryRules = emptyList(),
+        radarBatchCategoryNames = emptyList(),
+        frozenCategoryName = "",
+        frozenRecords = emptyList(),
+        unconfirmedFrozenCount = 0,
+    )
+}
+// KMK <--

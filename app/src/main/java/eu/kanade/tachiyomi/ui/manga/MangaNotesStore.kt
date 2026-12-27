@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.data.backup.restore.commitMetadata
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +16,10 @@ object MangaNotesStore {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Any()
+
+    // KMK -->
+    internal fun <T> withRestoreLock(block: () -> T): T = synchronized(lock, block)
+    // KMK <--
     private val _notesMap = MutableStateFlow<Map<Long, String>>(emptyMap())
     val notesMap: StateFlow<Map<Long, String>> = _notesMap.asStateFlow()
 
@@ -77,12 +82,13 @@ object MangaNotesStore {
             map.forEach { (k, v) -> merged[k.toLong()] = v.trim() }
             val serialized = json.encodeToString(merged.mapKeys { it.key.toString() })
             val pref = preferenceStore.getString(NOTES_PREF_KEY, "{}")
-            if (pref !is AndroidPreference<String> || !pref.setCommitted(serialized)) {
-                loaded = false
-                return false
+            // KMK -->
+            val ok = preferenceStore.commitMetadata(pref, serialized) {
+                _notesMap.value = merged
             }
-            _notesMap.value = merged
-            return true
+            if (!ok) loaded = false
+            return ok
+            // KMK <--
         }
     }
 

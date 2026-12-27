@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga
 
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
+import eu.kanade.tachiyomi.data.backup.restore.RestorePreferenceBatch
 import eu.kanade.tachiyomi.ui.library.CategoryAutoRule
 import eu.kanade.tachiyomi.ui.library.FrozenMangaRecord
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
@@ -20,7 +21,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
-import tachiyomi.core.common.preference.AndroidPreference
+import tachiyomi.core.common.preference.AndroidPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
@@ -312,7 +313,7 @@ object TakimiBackupManager {
             }
 
             // Переносимый формат v3 (или выгруженный portable-снимок v2 с полем mangaMeta)
-            if (schemaVersion >= 3 || (schemaVersion == 2 && isPortableEnvelope(root))) {
+            if (schemaVersion >= 3 || (schemaVersion == 2 && PortableEnvelope.hasPortableFields(root))) {
                 val snapshot = runCatching {
                     parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
                 }.getOrElse {
@@ -332,13 +333,6 @@ object TakimiBackupManager {
             RestoreMutationGate.mutex.unlock()
         }
     }
-
-    private fun isPortableEnvelope(root: JsonObject): Boolean =
-        listOf(
-            "mangaMeta", "pageBookmarks", "bridges", "categoryRules", "frozenRecords", "bannerHashes",
-            "bannerEntries", "marathonQueue", "dismissedDuplicatePairs", "radarBatchCategoryNames",
-            "frozenCategoryName",
-        ).any { it in root }
 
     /** Build the portable payload without putting transient export data into SharedPreferences. */
     suspend fun encodePortableSnapshotForTachibk(
@@ -407,6 +401,9 @@ object TakimiBackupManager {
         val root = parseJson.parseToJsonElement(raw) as? JsonObject ?: error("Invalid portable backup root")
         PortableSnapshotPolicy.validateApp(root)
         require(PortableSnapshotPolicy.schemaVersion(root, CURRENT_SCHEMA_VERSION) in 2..CURRENT_SCHEMA_VERSION)
+        // KMK --> A plain v2 config cannot be projected onto IDs in a different library.
+        PortableEnvelope.requireTransferable(root)
+        // KMK <--
         return parseJson.decodeFromJsonElement<TakimiPortableTachibkSnapshot>(root).also(PortableSnapshotPolicy::validate)
     }
 
@@ -920,43 +917,46 @@ object TakimiBackupManager {
             if (item.categoryManualLocked) categoryLockedIds += newId
         }
 
-        val currentAdapters = adapters
-        if (notesMap.isNotEmpty() && !currentAdapters.importNotes(notesMap, preferenceStore)) {
-            warn("portable_notes", "не удалось сохранить заметки")
-        }
-        if (pinnedSet.isNotEmpty() && !currentAdapters.importPinnedIds(pinnedSet, preferenceStore)) {
-            warn("portable_pins", "не удалось сохранить закрепления")
-        }
-        if (ratingsMap.isNotEmpty() && !currentAdapters.importRatings(ratingsMap, preferenceStore)) {
-            warn("portable_ratings", "не удалось сохранить оценки")
-        }
-        if (queriesMap.isNotEmpty() && !currentAdapters.importRadarQueries(queriesMap, preferenceStore)) {
-            warn("portable_radar_queries", "не удалось сохранить запросы Радара")
-        }
-        if (presetsMap.isNotEmpty() && !currentAdapters.importScanPresets(presetsMap, preferenceStore)) {
-            warn("portable_scan_presets", "не удалось сохранить пресеты сканов")
-        }
-        if (speedsMap.isNotEmpty() && !currentAdapters.importAutoScrollSpeeds(speedsMap, preferenceStore)) {
-            warn("portable_auto_scroll", "не удалось сохранить скорости автопрокрутки")
-        }
+        // KMK --> The six ID maps share the default preferences file. Commit them together.
+        val caller = currentCoroutineContext()
+        val metadataSaved = restoreMetadata(
+            TakimiBackupV2(
+                notes = notesMap,
+                pinnedMangaIds = pinnedSet,
+                ratings = ratingsMap,
+                customRadarQueries = queriesMap,
+                scanPresets = presetsMap,
+                mangaAutoScrollSpeeds = speedsMap,
+            ),
+            preferenceStore,
+            checkActive = { caller.ensureActive() },
+            warn = { code, message -> warn(code, message) },
+        )
+        // KMK <--
         if (scanlatorPins.isNotEmpty() && !TakimiScanlatorPinStore.importPinsChecked(scanlatorPins)) {
             warn("portable_scanlator_pins", "не удалось сохранить закрепления переводчиков")
         }
         if (radarIgnoredIds.isNotEmpty()) {
             val pref = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet())
-            if (!commitBackupPreference(pref, pref.get() + radarIgnoredIds)) {
+            if (!preferenceStore.commitBackupPreference(pref, pref.get() + radarIgnoredIds)) {
                 warn("portable_radar_ignored", "не удалось сохранить исключения Радара")
             }
         }
         if (freezeExemptIds.isNotEmpty() && !TakimiLibraryAudit.importExemptIdsChecked(freezeExemptIds)) {
             warn("portable_freeze_exempt", "не удалось сохранить исключения заморозки")
         }
-        if (!TakimiCategoryRuleEngine.importManualLockedIds(categoryLockedIds)) warn("portable_manual_locks", "ручные блокировки не сохранены")
-        if (matchedCount > 0) stats += "тайтлов: $matchedCount"
+        if (metadataSaved && matchedCount > 0) stats += "тайтлов: $matchedCount"
 
         // Категории: автоправила и пакетный скан Радара по имени категории
-        val categories = Injekt.get<GetCategories>().await()
-            .filterNot(Category::isSystemCategory)
+        // KMK --> Skip the category query entirely when no selected record depends on it.
+        val categories = if (snapshot.categoryRules.isNotEmpty() || snapshot.radarBatchCategoryNames.isNotEmpty() ||
+            snapshot.frozenCategoryName.isNotBlank() || snapshot.frozenRecords.isNotEmpty()
+        ) {
+            Injekt.get<GetCategories>().await().filterNot(Category::isSystemCategory)
+        } else {
+            emptyList()
+        }
+        // KMK <--
         val catIdByLowerName = categories.groupBy { it.name.trim().lowercase() }
             .filterKeys { it.isNotBlank() }
             .mapNotNull { (name, matches) -> matches.singleOrNull()?.let { name to it.id } }
@@ -967,11 +967,14 @@ object TakimiBackupManager {
                 val newCatId = catIdByLowerName[item.categoryName.trim().lowercase()] ?: return@mapNotNull null
                 item.rule.copy(categoryId = newCatId)
             }
-        if (remappedRules.isNotEmpty() && TakimiCategoryRuleEngine.importRules(remappedRules)) {
-            stats += "правил: ${remappedRules.size}"
+        // KMK -->
+        if (!TakimiCategoryRuleEngine.importRules(remappedRules, categoryLockedIds)) {
+            if (remappedRules.isNotEmpty()) warn("portable_rules", "конфликт или ошибка сохранения правил")
+            if (categoryLockedIds.isNotEmpty()) warn("portable_manual_locks", "ручные блокировки не сохранены")
         } else if (remappedRules.isNotEmpty()) {
-            warn("portable_rules", "конфликт или ошибка сохранения правил")
+            stats += "правил: ${remappedRules.size}"
         }
+        // KMK <--
         if (remappedRules.size != snapshot.categoryRules.size) warn("portable_rules_categories", "не все категории правил найдены однозначно")
 
         if (snapshot.radarBatchCategoryNames.isNotEmpty()) {
@@ -980,7 +983,7 @@ object TakimiBackupManager {
                 .toSet()
             if (remappedBatchCatIds.size != snapshot.radarBatchCategoryNames.size) {
                 warn("portable_radar_categories", "не все категории пакетного Радара сопоставлены")
-            } else if (!commitBackupPreference(
+            } else if (!preferenceStore.commitBackupPreference(
                     preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet()),
                     remappedBatchCatIds,
                 )
@@ -992,7 +995,7 @@ object TakimiBackupManager {
             val newFrozenCatId = catIdByLowerName[snapshot.frozenCategoryName.trim().lowercase()]
             if (newFrozenCatId == null) {
                 warn("portable_freeze_category", "категория заморозки не сопоставлена")
-            } else if (!commitBackupPreference(
+            } else if (!preferenceStore.commitBackupPreference(
                     preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L),
                     newFrozenCatId,
                 )
@@ -1234,9 +1237,81 @@ object TakimiBackupManager {
         )
     }
 
-    private fun <T> commitBackupPreference(pref: Preference<T>, value: T): Boolean {
-        return pref is AndroidPreference<T> && pref.setCommitted(value)
+    // KMK -->
+    private fun restoreMetadata(
+        data: TakimiBackupV2,
+        store: PreferenceStore,
+        checkActive: () -> Unit = {},
+        warn: (String, String) -> Unit,
+    ): Boolean {
+        if (data.notes.isEmpty() && data.pinnedMangaIds.isEmpty() && data.ratings.isEmpty() &&
+            data.customRadarQueries.isEmpty() && data.scanPresets.isEmpty() && data.mangaAutoScrollSpeeds.isEmpty()
+        ) {
+            return true
+        }
+        val current = adapters
+        fun failed(key: String, name: String): Boolean {
+            warn(key, "не удалось сохранить метаданные тайтлов ($name)")
+            return false
+        }
+        fun stageAndCommit(): Boolean {
+            if (store !is AndroidPreferenceStore) return failed("portable_metadata_store", "хранилище")
+            val batch = RestorePreferenceBatch(store)
+            try {
+                checkActive()
+                if (data.notes.isNotEmpty() && !current.importNotes(data.notes, batch)) {
+                    return failed("portable_notes", "заметки")
+                }
+                if (data.pinnedMangaIds.isNotEmpty() && !current.importPinnedIds(data.pinnedMangaIds, batch)) {
+                    return failed("portable_pins", "закрепления")
+                }
+                if (data.ratings.isNotEmpty() && !current.importRatings(data.ratings, batch)) {
+                    return failed("portable_ratings", "оценки")
+                }
+                if (data.customRadarQueries.isNotEmpty() && !current.importRadarQueries(data.customRadarQueries, batch)) {
+                    return failed("portable_radar_queries", "запросы Радара")
+                }
+                if (data.scanPresets.isNotEmpty() && !current.importScanPresets(data.scanPresets, batch)) {
+                    return failed("portable_scan_presets", "пресеты сканов")
+                }
+                if (data.mangaAutoScrollSpeeds.isNotEmpty() && !current.importAutoScrollSpeeds(data.mangaAutoScrollSpeeds, batch)) {
+                    return failed("portable_auto_scroll", "скорости автопрокрутки")
+                }
+                checkActive()
+                if (batch.commit()) return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Continue with independent file-backed stores and include the failure in diagnostics.
+            }
+            return if (batch.rollbackFailed) {
+                failed("portable_metadata_rollback", "ошибка отката")
+            } else {
+                failed("portable_metadata_commit", "ошибка записи")
+            }
+        }
+        // Same order on both import paths. No suspending work under these locks.
+        return MangaNotesStore.withRestoreLock {
+            TakimiMetadataStore.withRestoreLock {
+                TakimiScanEnhancer.withRestoreLock { stageAndCommit() }
+            }
+        }
     }
+    // KMK <--
+
+    // KMK -->
+    private fun <T> PreferenceStore.commitBackupPreference(pref: Preference<T>, value: T): Boolean {
+        if (this !is AndroidPreferenceStore) return false
+        return try {
+            val batch = RestorePreferenceBatch(this)
+            batch.stage(pref, value) && batch.commit()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+    // KMK <--
 
     private fun applyPrefs(
         prefs: TakimiPrefBundle,
@@ -1253,6 +1328,9 @@ object TakimiBackupManager {
                 stringSetKeys.keys.forEach { put(it, "set") }
             }
         }
+        // KMK --> Preference bundles also use one editor, so a disk failure cannot leave a prefix applied.
+        val batch = (preferenceStore as? AndroidPreferenceStore)?.let(::RestorePreferenceBatch)
+        // KMK <--
         val liveValues = preferenceStore.getAll()
         var prefCount = 0
         var rejected = 0
@@ -1277,20 +1355,35 @@ object TakimiBackupManager {
                 rejected++
                 return
             }
-            if (commitBackupPreference(getPreference(), value)) prefCount++ else failed++
+            if (batch?.stage(getPreference(), value) == true) prefCount++ else failed++
         }
         prefs.booleans.forEach { (k, v) -> apply(k, v, "boolean") { preferenceStore.getBoolean(k, v) } }
         prefs.ints.forEach { (k, v) -> apply(k, v, "int") { preferenceStore.getInt(k, v) } }
         prefs.floats.forEach { (k, v) -> apply(k, v, "float") { preferenceStore.getFloat(k, v) } }
-        prefs.strings.forEach { (k, v) -> apply(k, v, "string") { preferenceStore.getString(k, v) } }
-        prefs.stringSets.forEach { (k, v) -> apply(k, v, "set") { preferenceStore.getStringSet(k, v) } }
-        val restoredNewShelves = prefs.strings[SMART_SHELVES_JSON_PREF_KEY].orEmpty()
+        // KMK --> Resolve the legacy shelf alias before staging the current key exactly once.
         val legacyShelves = prefs.strings[SourceRadar.SMART_SHELVES_BACKUP_KEY].orEmpty()
-        if (restoredNewShelves.isBlank() && legacyShelves.isNotBlank()) {
-            apply(SMART_SHELVES_JSON_PREF_KEY, legacyShelves, "string") {
-                preferenceStore.getString(SMART_SHELVES_JSON_PREF_KEY, "")
+        val strings = if (prefs.strings[SMART_SHELVES_JSON_PREF_KEY].isNullOrBlank() && legacyShelves.isNotBlank()) {
+            prefs.strings + (SMART_SHELVES_JSON_PREF_KEY to legacyShelves)
+        } else {
+            prefs.strings
+        }
+        strings.forEach { (k, v) -> apply(k, v, "string") { preferenceStore.getString(k, v) } }
+        prefs.stringSets.forEach { (k, v) -> apply(k, v, "set") { preferenceStore.getStringSet(k, v) } }
+        if (batch != null && prefCount > 0) {
+            val saved = try {
+                batch.commit()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (!saved) {
+                failed += prefCount
+                prefCount = 0
+                if (batch.rollbackFailed) warnings += "не удалось откатить настройки"
             }
         }
+        // KMK <--
         if (rejected > 0) warnings += "несовместимых или неизвестных настроек: $rejected"
         if (failed > 0) warnings += "не удалось записать настроек: $failed"
         return prefCount
@@ -1346,7 +1439,7 @@ object TakimiBackupManager {
         }
 
         if (schemaVersion >= 2) {
-            if (schemaVersion != 2 || isPortableEnvelope(root)) {
+            if (schemaVersion != 2 || PortableEnvelope.hasPortableFields(root)) {
                 return TakimiBackupImportResult(false, "Для этого формата нужен переносимый импорт")
             }
             val parsed = runCatching {
@@ -1411,45 +1504,14 @@ object TakimiBackupManager {
         val prefCount = applyPrefs(backup.prefs, preferenceStore, skipNonPortable = false, warnings = warnings)
         if (prefCount > 0) stats += "настроек: $prefCount"
 
-        val currentAdapters = adapters
-        if (backup.notes.isNotEmpty()) {
-            if (!currentAdapters.importNotes(backup.notes, preferenceStore)) {
-                warnings += "не удалось сохранить заметки"
-            } else {
-                stats += "заметок: ${backup.notes.size}"
-            }
+        // KMK --> Local-ID v2 uses the same transaction as remapped v2/v3 metadata.
+        if (restoreMetadata(backup, preferenceStore, warn = { _, message -> warnings += message })) {
+            if (backup.notes.isNotEmpty()) stats += "заметок: ${backup.notes.size}"
+            if (backup.pinnedMangaIds.isNotEmpty()) stats += "закрепов: ${backup.pinnedMangaIds.size}"
+            if (backup.ratings.isNotEmpty()) stats += "оценок: ${backup.ratings.size}"
+            if (backup.scanPresets.isNotEmpty()) stats += "пресетов сканов: ${backup.scanPresets.size}"
         }
-        if (backup.pinnedMangaIds.isNotEmpty()) {
-            if (!currentAdapters.importPinnedIds(backup.pinnedMangaIds, preferenceStore)) {
-                warnings += "не удалось сохранить закрепления"
-            } else {
-                stats += "закрепов: ${backup.pinnedMangaIds.size}"
-            }
-        }
-        if (backup.ratings.isNotEmpty()) {
-            if (!currentAdapters.importRatings(backup.ratings, preferenceStore)) {
-                warnings += "не удалось сохранить оценки"
-            } else {
-                stats += "оценок: ${backup.ratings.size}"
-            }
-        }
-        if (backup.customRadarQueries.isNotEmpty()) {
-            if (!currentAdapters.importRadarQueries(backup.customRadarQueries, preferenceStore)) {
-                warnings += "не удалось сохранить запросы Радара"
-            }
-        }
-        if (backup.scanPresets.isNotEmpty()) {
-            if (!currentAdapters.importScanPresets(backup.scanPresets, preferenceStore)) {
-                warnings += "не удалось сохранить пресеты сканов"
-            } else {
-                stats += "пресетов сканов: ${backup.scanPresets.size}"
-            }
-        }
-        if (backup.mangaAutoScrollSpeeds.isNotEmpty()) {
-            if (!currentAdapters.importAutoScrollSpeeds(backup.mangaAutoScrollSpeeds, preferenceStore)) {
-                warnings += "не удалось сохранить скорости автопрокрутки"
-            }
-        }
+        // KMK <--
         if (backup.chapterBridges.isNotEmpty()) {
             if (!TakimiChapterBridgeStore.importLinks(backup.chapterBridges)) {
                 refreshInMemoryPrefs(preferenceStore)

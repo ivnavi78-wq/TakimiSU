@@ -320,8 +320,10 @@ object TakimiCategoryRuleEngine {
         _rulesByCategoryId.value.values.toList()
     }
 
-    fun importRules(rules: List<CategoryAutoRule>): Boolean {
-        if (rules.isEmpty()) return true
+    // KMK --> Rules and manual locks live in one file. Check both before publishing either.
+    fun importRules(rules: List<CategoryAutoRule>, manualLocks: Set<Long> = emptySet()): Boolean {
+        if (rules.isEmpty() && manualLocks.isEmpty()) return true
+        if (manualLocks.any { it <= 0L }) return false
         synchronized(lock) {
             if (!loaded || rules.map { it.categoryId }.distinct().size != rules.size) return false
             val merged = _rulesByCategoryId.value.toMutableMap()
@@ -331,9 +333,12 @@ object TakimiCategoryRuleEngine {
                 if (old != null && old != rule) return false
                 merged[rule.categoryId] = rule
             }
-            return updateStateLocked(merged, _manualLockedIds.value)
+            val locks = _manualLockedIds.value + manualLocks
+            if (merged == _rulesByCategoryId.value && locks == _manualLockedIds.value) return true
+            return updateStateLocked(merged, locks)
         }
     }
+    // KMK <--
 
     private fun evaluateCandidate(
         candidate: CategoryMangaCandidate,

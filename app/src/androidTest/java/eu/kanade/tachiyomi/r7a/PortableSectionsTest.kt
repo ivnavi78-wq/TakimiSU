@@ -1,0 +1,177 @@
+package eu.kanade.tachiyomi.r7a
+
+import android.content.SharedPreferences
+import androidx.preference.PreferenceManager
+import androidx.test.platform.app.InstrumentationRegistry
+import eu.kanade.tachiyomi.data.backup.BackupNotifier
+import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
+import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
+import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.source.sourcePreferences
+import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
+import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
+import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+import eu.kanade.tachiyomi.ui.manga.PortableMangaMeta
+import eu.kanade.tachiyomi.ui.manga.SourceRadar
+import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
+import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+import eu.kanade.tachiyomi.ui.manga.TakimiPortableTachibkSnapshot
+import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import tachiyomi.core.common.preference.AndroidPreferenceStore
+import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
+import tachiyomi.domain.manga.model.Manga
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+// KMK -->
+/** Disposable installation only. Exercises the real shared store and the native .tachibk restore boundary. */
+class PortableSectionsTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+
+    @Test
+    fun categoryIsolationAndRollback() = runBlocking {
+        val source = 7522134L
+        val url = "/portable/220"
+        MangaRestorer(false).restore(BackupManga(source, url, "existing"), emptyList())
+        val owner = checkNotNull(Injekt.get<GetMangaByUrlAndSourceId>().await(url, source))
+        check(prefs.edit().putInt("default_category", 51).putStringSet("library_update_categories", setOf("51")).commit())
+        val payload = """
+            {
+              "schemaVersion":2,
+              "mangaMeta":[
+                {"sourceId":$source,"url":"$url","note":"v2","freezeExempt":true,"categoryManualLocked":true}
+              ],
+              "categoryRules":[{"categoryName":"Legacy","rule":{"categoryId":77,"minRating":5}}],
+              "radarBatchCategoryNames":["Legacy"],
+              "frozenCategoryName":"Legacy",
+              "unconfirmedFrozenCount":3
+            }
+        """.trimIndent()
+        val sourceKey = "source_$source"
+        val backup = Backup(
+            backupManga = emptyList(),
+            backupCategories = listOf(BackupCategory("Legacy", order = 1, id = 77)),
+            backupPreferences = listOf(
+                BackupPreference("default_category", IntPreferenceValue(0)),
+                BackupPreference("library_update_categories", StringSetPreferenceValue(setOf("0", "77"))),
+                BackupPreference(TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY, StringPreferenceValue(payload)),
+            ),
+            backupSourcePreferences = listOf(
+                BackupSourcePreferences(sourceKey, listOf(BackupPreference("default_category", IntPreferenceValue(202)))),
+            ),
+        )
+        val restorer = BackupRestorer(context, BackupNotifier(context), false)
+        val options = RestoreOptions(false, false, true, false, true, false)
+        check(restorer.restore(backup, options, notifyCompletion = false) == 0)
+        check(sourcePreferences(sourceKey).getInt("default_category", -1) == 202)
+        check(restorer.omittedFrozen == 0)
+        check(Injekt.get<GetCategories>().await().none { it.name == "Legacy" })
+        check(prefs.getInt("default_category", -1) == 51)
+        check(prefs.getStringSet("library_update_categories", null) == setOf("51"))
+        check(owner.id !in TakimiCategoryRuleEngine.exportManualLockedIdsStrict())
+        check(owner.id !in TakimiLibraryAudit.exemptIds.value)
+        check(MangaNotesStore.notesMap.value[owner.id] == "v2")
+
+        check(restorer.restore(backup, options.copy(categories = true), notifyCompletion = false) == 0)
+        val category = Injekt.get<GetCategories>().await().single { it.name == "Legacy" }
+        check(restorer.omittedFrozen == 3)
+        check(prefs.getInt("default_category", -1) == 0)
+        check(prefs.getStringSet("library_update_categories", null) == setOf("0", "51", category.id.toString()))
+        check(owner.id in TakimiCategoryRuleEngine.exportManualLockedIdsStrict())
+        check(owner.id in TakimiLibraryAudit.exemptIds.value)
+        val rule = TakimiCategoryRuleEngine.exportRulesStrict().single { it.categoryId == category.id }
+        check(rule.minRating == 5)
+        TakimiCategoryRuleEngine.unlockManual(owner.id)
+        check(!TakimiCategoryRuleEngine.importRules(listOf(rule.copy(minRating = 9)), setOf(owner.id)))
+        check(owner.id !in TakimiCategoryRuleEngine.exportManualLockedIdsStrict())
+        check(TakimiCategoryRuleEngine.exportRulesStrict().single { it.categoryId == category.id } == rule)
+        check(prefs.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1) == category.id)
+        check(prefs.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, null) == setOf(category.id.toString()))
+        verifyBatchFailure(owner)
+    }
+
+    private suspend fun verifyBatchFailure(owner: Manga) {
+        val metadata = PortableMangaMeta(
+            owner.source,
+            owner.url,
+            note = "import",
+            rating = 9,
+            pinned = true,
+            radarQuery = "fixture",
+            scanPreset = "vivid",
+            autoScrollSpeed = 1.5f,
+        )
+        val snapshot = TakimiPortableTachibkSnapshot(mangaMeta = listOf(metadata))
+        val before = prefs.all
+        val keys = listOf(
+            TakimiMetadataStore.PINNED_PREF_KEY,
+            TakimiMetadataStore.RATINGS_PREF_KEY,
+            TakimiMetadataStore.RADAR_QUERIES_PREF_KEY,
+            TakimiScanEnhancer.SCAN_PRESETS_MAP_KEY,
+            TakimiScanEnhancer.MANGA_AUTOSCROLL_SPEEDS_KEY,
+        )
+        // The final adapter refuses the data. Earlier validated maps must not have been published.
+        val invalid = snapshot.copy(mangaMeta = listOf(metadata.copy(autoScrollSpeed = 15f)))
+        val rejected = TakimiBackupManager.restorePortableSnapshot(invalid, listOf(owner))
+        check(rejected.restoreFailures == mapOf("portable_auto_scroll" to 1))
+        check(MangaNotesStore.notesMap.value[owner.id] == "v2")
+        check(keys.all { prefs.all[it] == before[it] })
+
+        // A disk failure can be reported after Android has already published in-memory changes.
+        val faulty = FailAfterWrite(prefs) { MangaNotesStore.setNote(owner.id, "newer") }
+        val result = TakimiBackupManager.restorePortableSnapshot(snapshot, listOf(owner), AndroidPreferenceStore(context, faulty))
+        check(result.restoreFailures == mapOf("portable_metadata_commit" to 1))
+        check(keys.all { prefs.all[it] == before[it] })
+        check(MangaNotesStore.notesMap.value[owner.id] == "newer")
+        check("newer" in prefs.getString(MangaNotesStore.NOTES_PREF_KEY, "").orEmpty())
+        check(TakimiMetadataStore.getRating(owner.id) == 0 && !TakimiMetadataStore.isPinned(owner.id))
+
+        val retry = snapshot.copy(mangaMeta = listOf(metadata.copy(note = null)))
+        repeat(2) { check(TakimiBackupManager.restorePortableSnapshot(retry, listOf(owner)).success) }
+        check(MangaNotesStore.notesMap.value[owner.id] == "newer")
+        check(TakimiMetadataStore.getRating(owner.id) == 9 && TakimiMetadataStore.isPinned(owner.id))
+        check(TakimiMetadataStore.getRadarQuery(owner.id) == "fixture")
+        check(TakimiScanEnhancer.exportPresetsStrict()[owner.id.toString()] == "vivid")
+        check(TakimiScanEnhancer.exportSpeedsStrict()[owner.id.toString()] == 1.5f)
+
+        // Local v2 JSON is still supported on the original database. Native restore must not use its numeric IDs.
+        val local = """{"schemaVersion":2,"notes":{"${owner.id}":"local-v2"},"ratings":{"${owner.id}":8}}"""
+        check(runCatching { TakimiBackupManager.decodePortableSnapshot(local) }.exceptionOrNull() is IllegalArgumentException)
+        check(TakimiBackupManager.importFromJson(local).success)
+        check(MangaNotesStore.notesMap.value[owner.id] == "local-v2")
+        check(TakimiMetadataStore.getRating(owner.id) == 8)
+    }
+
+    private class FailAfterWrite(
+        private val target: SharedPreferences,
+        private val afterWrite: () -> Unit,
+    ) : SharedPreferences by target {
+        private var fail = true
+
+        override fun edit(): SharedPreferences.Editor {
+            val actual = target.edit()
+            if (!fail) return actual
+            fail = false
+            return object : SharedPreferences.Editor by actual {
+                override fun commit(): Boolean {
+                    check(actual.commit())
+                    afterWrite()
+                    return false
+                }
+            }
+        }
+    }
+}
+// KMK <--

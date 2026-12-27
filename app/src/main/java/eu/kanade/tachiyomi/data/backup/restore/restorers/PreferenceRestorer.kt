@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
 import android.content.Context
-import android.content.SharedPreferences
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncSecretStore
@@ -16,6 +15,7 @@ import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.LongPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
+import eu.kanade.tachiyomi.data.backup.restore.RestorePreferenceBatch
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.source.sourcePreferences
@@ -25,7 +25,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.guava.await
 import logcat.LogPriority
-import tachiyomi.core.common.preference.AndroidPreference
 import tachiyomi.core.common.preference.AndroidPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -103,25 +102,39 @@ class PreferenceRestorer(
         // KMK <--
         val prefs = preferenceStore.getAll()
         // KMK --> Stage one editor per file. A successful in-memory apply can be lost at worker exit.
-        val writes = mutableListOf<SharedPreferences.Editor.() -> Unit>()
+        val batch = (preferenceStore as? AndroidPreferenceStore)?.let(::RestorePreferenceBatch)
         fun <T> Preference<T>.stage(value: T) {
-            if (this is AndroidPreference<T> && preferenceStore is AndroidPreferenceStore) {
-                writes.add(write(key(), value))
+            if (batch != null) {
+                check(batch.stage(this, value))
             } else {
                 set(value)
             }
         }
-        val categoryKeys = LibraryPreferences.categoryPreferenceKeys + DownloadPreferences.categoryPreferenceKeys
+        // Source preference files have their own key namespaces.
+        val categoryKeys = if (restoreAppSecrets) {
+            LibraryPreferences.categoryPreferenceKeys + DownloadPreferences.categoryPreferenceKeys
+        } else {
+            emptySet()
+        }
         // KMK <--
         var failures = 0
         toRestore.forEach { (key, value) ->
             currentCoroutineContext().ensureActive()
             try {
                 if (restoreAppSecrets && key in connectionKeys) return@forEach
+                // KMK --> Reject malformed legacy category values before an untyped local ID can be stored.
+                if (key in categoryKeys) {
+                    if (key == LibraryPreferences.DEFAULT_CATEGORY_PREF_KEY) {
+                        require(value is IntPreferenceValue)
+                    } else {
+                        require(value is StringSetPreferenceValue)
+                    }
+                }
+                // KMK <--
                 when (value) {
                     is IntPreferenceValue -> {
                         if (prefs[key] is Int?) {
-                            val newValue = if (key == LibraryPreferences.DEFAULT_CATEGORY_PREF_KEY) {
+                            val newValue = if (restoreAppSecrets && key == LibraryPreferences.DEFAULT_CATEGORY_PREF_KEY) {
                                 if (value.value == -1) -1 else categoryId(value.value.toString())?.toIntOrNull()
                             } else {
                                 value.value
@@ -160,7 +173,11 @@ class PreferenceRestorer(
                                     if (ids.isNotEmpty()) pref.stage(pref.get() + ids)
                                 }
                                 SourcePreferences.PINNED_SOURCES_PREF_KEY -> {
-                                    if (value.value.isNotEmpty()) pref.stage(EXHMigrations.migrateSourceIds(value.value))
+                                    if (!restoreAppSecrets) {
+                                        pref.stage(value.value)
+                                    } else if (value.value.isNotEmpty()) {
+                                        pref.stage(EXHMigrations.migrateSourceIds(value.value))
+                                    }
                                 }
                                 else -> pref.stage(value.value)
                             }
@@ -191,13 +208,13 @@ class PreferenceRestorer(
                 logcat(LogPriority.WARN) { "Failed to restore sync configuration" }
             }
         }
-        if (writes.isNotEmpty() && preferenceStore is AndroidPreferenceStore) {
+        if (batch != null && batch.size > 0) {
             try {
-                if (!preferenceStore.commitRestoredPreferences(writes)) failures += writes.size
+                if (!batch.commit()) failures += batch.size
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                failures += writes.size
+                failures += batch.size
                 logcat(LogPriority.WARN) { "Failed to commit restored settings" }
             }
         }
