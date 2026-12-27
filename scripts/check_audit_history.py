@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import subprocess
+import re
 
 from report_audit_progress import ROOT, load
 
@@ -44,11 +45,46 @@ def pending(packages, priority):
     return [p["id"] for p in packages if p["stage"] != "R10" and p["priority"] == priority and not p["coverage"]["C"]]
 
 
+def validate_remaining(packages, markdown):
+    """A missing package or a stale list is not an acceptance decision."""
+    expected = {p["id"]: (p["stage"], p["priority"]) for p in packages if not p["coverage"]["C"]}
+    actual, totals = {}, {}
+    priority = None
+    for line in markdown.splitlines():
+        heading = re.fullmatch(r"## (P[0-9]+) · (\d+)", line)
+        if heading:
+            priority = heading[1]
+            if priority in totals:
+                raise ValueError(f"Duplicate priority {priority}")
+            totals[priority] = int(heading[2])
+        if not line.startswith("| R"):
+            continue
+        cells = [value.strip() for value in line.strip("|").split("|")]
+        if len(cells) != 4 or not all(cells) or priority is None:
+            raise ValueError(f"Missing risk decision or next check: {line}")
+        stage, identity, _, _ = cells
+        if identity in actual:
+            raise ValueError(f"Duplicate pending package {identity}")
+        actual[identity] = stage, priority
+    if actual != expected:
+        wrong = sorted(k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k))
+        raise ValueError(f"Open packages differ from the acceptance ledger: {wrong}")
+    counts = Counter(priority for _, priority in actual.values())
+    if counts != Counter(totals):
+        raise ValueError(f"Stale priority totals: {totals} vs {counts}")
+    summary = f"Открыто {len(actual)} из {len(packages)} пакетов."
+    if summary not in markdown.splitlines():
+        raise ValueError(f"Expected summary: {summary}")
+    return len(actual)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--require-acceptance", action="store_true", help="Fail if core acceptance remains open")
     args = parser.parse_args()
     packages = load()["packages"]
+    size = validate_remaining(packages, (ROOT / "audit/remaining.md").read_text(encoding="utf-8"))
+    print(f"Verified {size} remaining package decisions including conditional R10")
     rows = inventory()
     history = [sha[:9] for sha in git("rev-list", "--reverse", f"{BASE}..{END}")]
     tracked = git("ls-files", "app/src/main/", ".github/workflows/")

@@ -1,7 +1,7 @@
 import unittest
 from collections import Counter
 
-from check_audit_history import pending, validate
+from check_audit_history import pending, validate, validate_remaining
 
 
 class AuditHistoryTest(unittest.TestCase):
@@ -36,6 +36,21 @@ class AuditHistoryTest(unittest.TestCase):
                  for i, stage, done in (("pending", "R5", 0), ("complete", "R1", 1), ("conditional", "R10", 0))]
         self.assertEqual(["pending"], pending(items, "P0"))
         self.assertEqual([], pending(items, "P1"))
+
+    def test_remaining_table_includes_only_open_items_and_their_decisions(self):
+        packages = [
+            dict(id="BK-01", priority="P0", stage="R1", coverage={"C": 0}),
+            dict(id="BK-02", priority="P0", stage="R1", coverage={"C": 1}),
+            dict(id="GPU-01", priority="P2", stage="R10", coverage={"C": 0}),
+        ]
+        row = "| R1 | BK-01 | Defer | Replay |"
+        doc = f"Открыто 2 из 3 пакетов.\n## P0 · 1\n{row}\n## P2 · 1\n| R10 | GPU-01 | Wait | Measure |"
+        self.assertEqual(2, validate_remaining(packages, doc))
+        for original, wrong in ((row, ""), (row, row + "\n" + row), ("BK-01", "BK-02"),
+                                ("R10", "R1"), ("P2 · 1", "P2 · 2"), ("P0", "P1"),
+                                ("Defer", ""), ("Measure", ""), ("2 из 3", "1 из 3")):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                validate_remaining(packages, doc.replace(original, wrong))
 
 
 if __name__ == "__main__":
