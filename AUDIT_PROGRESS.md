@@ -1,5 +1,11 @@
 # TakimiSU — единый реестр прогресса аудита
 
+## Радар, Мост и восстановление · кандидат №219 · 27 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)
+
+По этапам **88,4%** всего и **88,6%** без R10. Принято **35 из 85** пакетов. Осталось 50, включая 15 с приоритетом P0. Изменения этапа BK-01 не изменили округлённую оценку. [Реестр](AUDIT_PROGRESS_V2.json) хранит исходную разбивку.
+
 ## Радар и восстановление · кандидат №216 · 27 декабря 2026 года
 
 [Результаты и ограничения](audit/acceptance-216.md) · [Build №134](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209611) · [Android №67](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209508) · [Открытые пакеты](audit/remaining.md)
