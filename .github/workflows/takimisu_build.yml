@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Verify Radar cache coverage, branch refreshes, stalled providers and dense archives.
+# Verify the restore journal, database ownership, selected sections and interrupted backup publication.
 # Check installed permissions on all five signed APKs, including merged library manifests.
 # Exercise paginated sources, shared suggestion searches and rapid reader fallback.
 # Cover both ReManga APIs, guest 404s, and foreground searches during a background scan.
@@ -306,7 +306,7 @@ jobs:
             image: system-images;android-37.0;google_apis_ps16k;x86_64
             page: 16384
     env:
-      R7A_BASE: '202'
+      R7A_BASE: '219'
       R7A_API: ${{ matrix.api }}
       R7A_IMAGE: ${{ matrix.image }}
       R7A_PAGE: ${{ matrix.page }}
@@ -325,7 +325,7 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           gh release download "takimi-dev-$R7A_BASE" -p TakimiSU-dev-x86_64.apk -O "$RUNNER_TEMP/$R7A_BASE.apk"
-          echo "bbc880c5b83070a78854e0ac69f073131b1730e6b754d03d7f624696c4d7a79a  $RUNNER_TEMP/$R7A_BASE.apk" | sha256sum -c -
+          echo "0cecc8000584eb3c11c45ed71b7a22a8b68fe2f1f6033806274198c9042ca51c  $RUNNER_TEMP/$R7A_BASE.apk" | sha256sum -c -
           code=$((82 + GITHUB_RUN_NUMBER))
           echo "R7A_CANDIDATE=$code" >> "$GITHUB_ENV"
           cp candidate/app-x86_64-devRelease.apk "$RUNNER_TEMP/$code.apk"

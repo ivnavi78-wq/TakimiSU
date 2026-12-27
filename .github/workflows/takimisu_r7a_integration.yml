@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/takimisu_r7a_integration.yml'
       - 'scripts/r7a_start_emulator.sh'
+      - 'scripts/r7a_restore_replay.sh'
       - 'scripts/r7a_extension_fixtures.sh'
       - 'scripts/r7a_debug_metadata.sh'
       - 'scripts/r7a_sync_fixture.py'
@@ -131,6 +132,35 @@ jobs:
           name: r7a-parallel-sync-api-36-page-4096-${{ matrix.clients }}
           path: evidence
           retention-days: 14
+  restore-replay:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[restore-replay]')
+    needs: assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      R7A_IMAGE: system-images;android-37.0;google_apis_ps16k;x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: r7a-instrumentation
+          path: apks
+      - name: Boot disposable Android 17 for restore recovery
+        run: |
+          mkdir -p evidence
+          bash scripts/r7a_start_emulator.sh
+      - name: Kill and recover the same worker at each committed section
+        run: bash scripts/r7a_restore_replay.sh
+      - if: failure()
+        run: adb logcat -d -t 1200 > evidence/failure.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: restore-replay
+          path: evidence/
+          retention-days: 7
   large-library:
     if: github.event_name == 'push' && github.ref == 'refs/heads/fix/build187-feedback' && contains(github.event.head_commit.message, '[library-scale]')
     needs: assemble
@@ -277,15 +307,17 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl --silent --show-error --fail --retry 3 --retry-connrefused http://127.0.0.1:18673/waiting | grep -qx no
           adb reverse tcp:18673 tcp:18673
-          for method in seedQueue verifyQueueInNewProcess searchEntryPoints decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit waitsForConfirmation rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers seedJsonStores recoverJsonStores verifyJsonStores aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation recommendationRefresh debugTools compactReaderControls idleReaderStatus webtoonSeam demandAndInvalidation switchStorageRoots reopenStorageRoot sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic verifyDocuments documentProviderFailures portableBookmarks mergeNotesAndBookmarks approvedChapterTransfer seedMigrationCheckpoints recoverMigrationCheckpoints seedFeatureAudit resumeFeatureAudit compareScanRendering; do
+          for method in seedQueue verifyQueueInNewProcess searchEntryPoints decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit waitsForConfirmation rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers seedJsonStores recoverJsonStores verifyJsonStores aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation recommendationRefresh debugTools compactReaderControls idleReaderStatus webtoonSeam demandAndInvalidation switchStorageRoots reopenStorageRoot sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic verifyDocuments documentProviderFailures providerCommitAndRotation categoryIsolationAndRollback portableBookmarks mergeNotesAndBookmarks approvedChapterTransfer seedMigrationCheckpoints recoverMigrationCheckpoints seedFeatureAudit resumeFeatureAudit compareScanRendering; do
             adb shell am force-stop "$package"
             case "$method" in
-              verifyDocuments|portableBookmarks|mergeNotesAndBookmarks|approvedChapterTransfer|seedMigrationCheckpoints|seedFeatureAudit|compareScanRendering|seedNativeRotation|seedJsonStores|aliasAndBridge|competingShelfChanges|consentAndPrivateBackup|recommendationRefresh|debugTools|compactReaderControls|idleReaderStatus|webtoonSeam|demandAndInvalidation|switchStorageRoots|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
+              verifyDocuments|providerCommitAndRotation|categoryIsolationAndRollback|portableBookmarks|mergeNotesAndBookmarks|approvedChapterTransfer|seedMigrationCheckpoints|seedFeatureAudit|compareScanRendering|seedNativeRotation|seedJsonStores|aliasAndBridge|competingShelfChanges|consentAndPrivateBackup|recommendationRefresh|debugTools|compactReaderControls|idleReaderStatus|webtoonSeam|demandAndInvalidation|switchStorageRoots|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
                 adb shell pm clear "$package"
                 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
                 ;;
             esac
             case "$method" in
+              providerCommitAndRotation) suite=eu.kanade.tachiyomi.r7a.BackupPublicationTest ;;
+              categoryIsolationAndRollback) suite=eu.kanade.tachiyomi.r7a.PortableSectionsTest ;;
               seedFeatureAudit|resumeFeatureAudit) suite=eu.kanade.tachiyomi.r7a.FeatureAuditTest ;;
               compareScanRendering) suite=eu.kanade.tachiyomi.r7a.ScanRenderingTest ;;
               verifyDocuments|documentProviderFailures|portableBookmarks|mergeNotesAndBookmarks|approvedChapterTransfer|seedMigrationCheckpoints|recoverMigrationCheckpoints) suite=eu.kanade.tachiyomi.r7a.TransferContractsTest ;;
