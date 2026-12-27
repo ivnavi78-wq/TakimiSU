@@ -159,7 +159,32 @@ class TransferContractsTest {
         // KMK <--
     }
 
-    // KMK --> Cancel only once the worker holds the gate and is blocked on provider readback.
+    // KMK --> Observe cancellation inside a separate DocumentsProvider process.
+    private suspend fun cancelDuringOpen() = coroutineScope {
+        val resolver = context.contentResolver
+        val projection = arrayOf(android.provider.DocumentsContract.Document.COLUMN_SUMMARY)
+        fun state(id: String) = resolver.query(document(id), projection, null, null, null)?.use {
+            check(it.moveToFirst())
+            it.getString(0)
+        }
+        val timeout = runCatching {
+            resolver.openBackupInput(document("blocked-open"), {}, idleMillis = 750).use { it.read() }
+        }.exceptionOrNull()
+        check(timeout is java.io.InterruptedIOException && state("blocked-open") == "cancelled")
+        val store = RestoreInputStore(context)
+        val id = java.util.UUID.randomUUID()
+        val reader = launch(Dispatchers.IO) { store.stage(id, document("cancel-open")) }
+        withTimeout(5_000) {
+            while (state("cancel-open") != "waiting") delay(50)
+            reader.cancelAndJoin()
+        }
+        check(reader.isCancelled && state("cancel-open") == "cancelled" && !store.file(id).exists())
+        // The transfer outlasts the idle limit, but each chunk arrives in time.
+        val paced = resolver.openBackupInput(document("paced"), {}, idleMillis = 1_000).use { it.readBytes() }
+        check(paced.contentEquals(ByteArray(8) { it.toByte() }))
+    }
+
+    // Cancel only once the worker holds the gate and is blocked on provider readback.
     private suspend fun cancelDuringVerification() {
         val uri = document("native-cancel")
         val work = WorkManager.getInstance(context)
@@ -196,6 +221,7 @@ class TransferContractsTest {
                 check(runCatching { creator.backup(document(id), BackupOptions()) }.exceptionOrNull() is IOException)
             }
             // The grant is real and the provider lives in another process.
+            cancelDuringOpen()
             val timeout = runCatching {
                 resolver.openBackupInput(document("stalled"), {}, idleMillis = 250).use { it.read() }
             }.exceptionOrNull()

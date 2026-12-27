@@ -1,7 +1,11 @@
 package eu.kanade.tachiyomi.data.backup
 
+import android.content.ContentProviderClient
 import android.content.ContentResolver
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
+import android.os.CancellationSignal
+import android.os.RemoteException
 import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
@@ -16,7 +20,7 @@ import java.io.InterruptedIOException
 // KMK -->
 /**
  * A cloud provider can return a pipe and then stop writing without closing it.
- * Check readiness before blocking on that pipe. Regular files keep the direct read path.
+ * Check readiness before blocking on that pipe. Opening the document can itself stall.
  */
 internal fun ContentResolver.openBackupInput(
     uri: Uri,
@@ -27,19 +31,66 @@ internal fun ContentResolver.openBackupInput(
     if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
         return openInputStream(uri) ?: throw IOException("Backup input unavailable")
     }
-    val asset = openAssetFileDescriptor(uri, "r") ?: throw IOException("Backup input unavailable")
+    val guard = BackupReadGuard(idleMillis, checkCancelled)
+    val signal = CancellationSignal()
+    var client: ContentProviderClient? = null
+    var asset: AssetFileDescriptor? = null
     try {
-        val descriptor = asset.fileDescriptor
+        val opened = guard.during(signal::cancel) {
+            // The resolver's typed "*/*" path can drop the cancellation signal in DocumentsProvider.
+            // Keep a provider reference until the stream closes, including for a remote pipe.
+            val path = uri.pathSegments
+            val document = (path.size == 2 && path[0] == "document") ||
+                (path.size == 4 && path[0] == "tree" && path[2] == "document")
+            val result = if (document) {
+                val provider = acquireUnstableContentProviderClient(uri) ?: throw IOException("Backup provider unavailable")
+                client = provider
+                provider.openAssetFile(uri, "r", signal)
+            } else {
+                openAssetFileDescriptor(uri, "r", signal)
+            }
+            asset = result
+            result ?: throw IOException("Backup input unavailable")
+        }
+        val descriptor = opened.fileDescriptor
         val mode = Os.fstat(descriptor).st_mode
-        val stream = asset.createInputStream()
-        return if (OsConstants.S_ISFIFO(mode) || OsConstants.S_ISSOCK(mode)) {
-            BackupPipe(stream, descriptor, checkCancelled, idleMillis)
-        } else {
-            stream
+        val stream = opened.createInputStream()
+        val pipe = OsConstants.S_ISFIFO(mode) || OsConstants.S_ISSOCK(mode)
+        val input = if (pipe) BackupPipe(stream, descriptor, checkCancelled, idleMillis) else stream
+        if (pipe) guard.close()
+        return object : FilterInputStream(input) {
+            private val interrupt = stream::close
+
+            override fun read(): Int = if (pipe) input.read() else guard.during(interrupt) { input.read() }
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                if (pipe || length == 0) {
+                    input.read(buffer, offset, length)
+                } else {
+                    guard.during(interrupt) {
+                        input.read(buffer, offset, length)
+                    }
+                }
+
+            override fun close() {
+                guard.close()
+                try {
+                    super.close()
+                } finally {
+                    client?.close()
+                }
+            }
         }
     } catch (error: Throwable) {
-        asset.close()
-        if (error is ErrnoException) throw IOException(error)
+        guard.close()
+        try {
+            asset?.close()
+        } catch (close: IOException) {
+            error.addSuppressed(close)
+        } finally {
+            client?.close()
+        }
+        if (error is ErrnoException || error is RemoteException) throw IOException(error)
         throw error
     }
 }

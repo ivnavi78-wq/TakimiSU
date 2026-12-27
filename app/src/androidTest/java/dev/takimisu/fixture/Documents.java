@@ -20,9 +20,42 @@ public final class Documents extends DocumentsProvider {
     // KMK -->
     static final java.util.List<String> OUTPUTS = java.util.List.of(
         "verified", "short", "corrupt", "extra", "unavailable", "open-failed", "native", "native-short", "native-swapped-short", "stalled", "failed-pipe",
-        "close", "native-close", "native-replaced", "native-denied", "native-cancel", "previous", "interrupted"
+        "blocked-open", "cancel-open", "paced", "close", "native-close", "native-replaced", "native-denied", "native-cancel", "previous", "interrupted"
     );
     private volatile boolean verificationStarted;
+    private volatile String opening;
+
+    private ParcelFileDescriptor waitForCancellation(CancellationSignal signal) throws FileNotFoundException {
+        if (signal == null) throw new FileNotFoundException("Missing CancellationSignal");
+        CountDownLatch stopped = new CountDownLatch(1);
+        opening = "waiting";
+        signal.setOnCancelListener(stopped::countDown);
+        try {
+            opening = stopped.await(8, TimeUnit.SECONDS) ? "cancelled" : "expired";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            opening = "interrupted";
+        }
+        throw new FileNotFoundException("Fixture interrupted during open");
+    }
+
+    private ParcelFileDescriptor pacedPipe() throws IOException {
+        ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
+        new Thread(() -> {
+            try (FileOutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
+                for (int i = 0; i < 8; i++) {
+                    Thread.sleep(200);
+                    out.write(i);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (IOException ignored) {
+                // The caller verifies every byte and the final EOF.
+            }
+        }, "paced-backup").start();
+        return pipe[0];
+    }
+
     private final java.util.Map<String, CountDownLatch> pending = new java.util.HashMap<>();
 
     // The provider consumes the upload but persists one byte less. No read mutates this file.
@@ -89,7 +122,8 @@ public final class Documents extends DocumentsProvider {
             switch (column) {
                 case "root_id": row.add("r7a"); break;
                 case Document.COLUMN_SUMMARY:
-                    row.add("native-cancel".equals(id) && verificationStarted ? "verifying" : null);
+                    if (id.endsWith("-open")) row.add(opening);
+                    else row.add("native-cancel".equals(id) && verificationStarted ? "verifying" : null);
                     break;
                 case "document_id": row.add(directory ? "root" : id); break;
                 case "title":
@@ -130,6 +164,14 @@ public final class Documents extends DocumentsProvider {
             if (signal != null) signal.throwIfCanceled();
             File file = new File(getContext().getCacheDir(), id);
             if ("r".equals(mode)) {
+                if (id.endsWith("-open")) return waitForCancellation(signal);
+                if ("paced".equals(id)) {
+                    try {
+                        return pacedPipe();
+                    } catch (IOException e) {
+                        throw new FileNotFoundException("Paced pipe unavailable");
+                    }
+                }
                 CountDownLatch commit = pending.remove(id);
                 if (commit != null) {
                     try {
