@@ -16,7 +16,7 @@ fi
 adb install --no-incremental --no-streaming -g "$tests"
 timeout 180 adb shell am instrument -w -r -e section invalid -e class "$suite#refuseInvalidRequests" "$runner" | tee evidence/invalid.txt
 grep -Eq '^OK \(1 test\)' evidence/invalid.txt
-for section in categories library feeds app_settings source_settings extension_stores portable_apply schedule changed_input; do
+for section in categories library feeds app_settings source_settings extension_stores portable_apply schedule completion changed_input changed_owner partial; do
     echo "Restart at $section"
     adb shell pm clear "$package" | grep -q Success
     adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
@@ -42,4 +42,4 @@ for section in categories library feeds app_settings source_settings extension_s
     grep -Eq '^OK \(1 test\)' "evidence/$section-recover.txt"
     echo "$section PASS" | tee -a evidence/replay.txt
 done
-test "$(wc -l < evidence/replay.txt)" = 9
+test "$(wc -l < evidence/replay.txt)" = 12

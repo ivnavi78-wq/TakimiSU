@@ -23,6 +23,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreCheckpoint
@@ -65,18 +66,20 @@ class RestoreReplayTest {
     private val key = "restore_replay_sentinel"
     private val prefs = Injekt.get<PreferenceStore>()
     private val site = "https://replay.invalid"
-    private val late = section in setOf("app_settings", "source_settings", "extension_stores", "portable_apply", "schedule")
+    private val late = section in setOf("app_settings", "source_settings", "extension_stores", "portable_apply", "schedule", "completion", "partial")
 
     private fun archive(): ByteArray {
         val search = BackupSavedSearch(key, source = source)
-        val payload = """{"schemaVersion":2,"mangaMeta":[{"sourceId":$source,"url":"/replay","note":"portable"}]}"""
+        val payload = if (section == "partial") "{" else """{"schemaVersion":2,"mangaMeta":[{"sourceId":$source,"url":"/replay","note":"portable"}]}"""
         val meta = Backup(
             emptyList(),
-            backupCategories = listOf(BackupCategory(key, 9)),
+            backupCategories = listOf(BackupCategory(key, order = 9, id = 9), BackupCategory("extra", order = 10, id = 10, flags = 1)),
             backupSavedSearches = listOf(search),
             backupFeeds = listOf(BackupFeed(source, true, search)),
             backupPreferences = listOf(
                 BackupPreference(key, StringPreferenceValue("app")),
+                BackupPreference("pref_library_update_interval_key", IntPreferenceValue(24)),
+                BackupPreference("backup_interval", IntPreferenceValue(12)),
                 BackupPreference(TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY, StringPreferenceValue(payload)),
             ),
             backupSourcePreferences = listOf(
@@ -136,7 +139,11 @@ class RestoreReplayTest {
             .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
             .setInputData(workDataOf("location_uri" to Uri.fromFile(input).toString(), "options" to RestoreOptions().asBooleanArray()))
             .build()
-        val boundary = if (section == "changed_input") "library" else section
+        val boundary = when (section) {
+            "changed_input", "changed_owner" -> "library"
+            "partial" -> "app_settings"
+            else -> section
+        }
         RestoreCheckpoint.afterCommit = { id, name ->
             if (id == request.id && name == boundary) {
                 if (late) {
@@ -145,7 +152,20 @@ class RestoreReplayTest {
                     check(setting is AndroidPreference<String> && setting.setCommitted("edited"))
                 }
                 check(store.progress(id).baseFile.isFile)
-                check(notifications.activeNotifications.none { it.id == Notifications.ID_RESTORE_COMPLETE })
+                if (section == "completion") {
+                    withTimeout(10_000) {
+                        while (notifications.activeNotifications.none { it.id == Notifications.ID_RESTORE_COMPLETE }) delay(50)
+                        notifications.cancel(Notifications.ID_RESTORE_COMPLETE)
+                        while (notifications.activeNotifications.any { it.id == Notifications.ID_RESTORE_COMPLETE }) delay(50)
+                    }
+                } else {
+                    check(notifications.activeNotifications.none { it.id == Notifications.ID_RESTORE_COMPLETE })
+                }
+                if (section == "changed_owner") {
+                    Injekt.get<DatabaseHandler>().await(true) {
+                        Injekt.get<SqlDriver>().execute(null, "UPDATE local_edit_owner SET database_id=lower(hex(randomblob(16)))", 0).value
+                    }
+                }
                 val replacement = Backup(listOf(BackupManga(source, "/wrong", "wrong")))
                 input.writeBytes(parser.encodeToByteArray(Backup.serializer(), replacement))
                 if (section == "changed_input") store.file(id).writeBytes(input.readBytes())
@@ -171,22 +191,28 @@ class RestoreReplayTest {
         val (work, pid, boundary) = marker.readText().split(" ")
         check(boundary == section && Process.myPid() != pid.toInt())
         val id = UUID.fromString(work)
-        val failed = section == "changed_input"
+        val rejected = section == "changed_input" || section == "changed_owner"
+        val failed = rejected || section == "partial"
         // Do not enqueue anything here. WorkManager must recover the original work itself.
         val result = withTimeout(100_000) { manager.getWorkInfoByIdFlow(id).first { it?.state?.isFinished == true } }
         check(result?.state == if (failed) WorkInfo.State.FAILED else WorkInfo.State.SUCCEEDED) { "Unexpected result $result" }
         check(manager.getWorkInfosForUniqueWork("BackupRestore").await().single().id == id)
         val expected = context.stringResource(if (failed) MR.strings.restoring_backup_error else MR.strings.restore_completed)
         withTimeout(15_000) {
-            while (notifications.activeNotifications.none { it.id == Notifications.ID_RESTORE_COMPLETE } ||
+            while ((section != "completion" && notifications.activeNotifications.none { it.id == Notifications.ID_RESTORE_COMPLETE }) ||
                 notifications.activeNotifications.any { it.id == Notifications.ID_RESTORE_PROGRESS }
             ) {
                 delay(100)
             }
             while (store.file(id).exists() || store.progress(id).baseFile.exists()) delay(100)
         }
-        val notice = notifications.activeNotifications.single { it.id == Notifications.ID_RESTORE_COMPLETE }
-        check(notice.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() == expected)
+        if (section == "completion") {
+            check(notifications.activeNotifications.none { it.id == Notifications.ID_RESTORE_COMPLETE })
+        } else {
+            val notice = notifications.activeNotifications.single { it.id == Notifications.ID_RESTORE_COMPLETE }
+            check(notice.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() == expected)
+        }
+        check(prefs.getAll()["categorized_display"] == true)
         check(scalar("SELECT count(*) FROM mangas WHERE source=$source") == 1L)
         val owner = scalar("SELECT _id FROM mangas WHERE source=$source AND url='/replay'")
         check(scalar("SELECT count(*) FROM categories WHERE name='$key'") == 1L)
@@ -194,12 +220,12 @@ class RestoreReplayTest {
         check(scalar("SELECT count(*) FROM chapters WHERE manga_id=$owner AND bookmark=1") == 1L)
         val history = "FROM history JOIN chapters ON history.chapter_id=chapters._id WHERE chapters.manga_id=$owner"
         check(scalar("SELECT count(*) $history") == 1L && scalar("SELECT history.time_read $history") == 321L)
-        val rows = if (failed) 0L else 1L
+        val rows = if (rejected) 0L else 1L
         check(scalar("SELECT count(*) FROM saved_search WHERE source=$source") == rows)
         check(scalar("SELECT count(*) FROM feed_saved_search WHERE source=$source") == rows)
         check(scalar("SELECT count(*) FROM extension_store WHERE index_url='$site/repo.json'") == rows)
         check(
-            prefs.getAll()[key] == if (failed) {
+            prefs.getAll()[key] == if (rejected) {
                 null
             } else if (late) {
                 "edited"
@@ -207,7 +233,12 @@ class RestoreReplayTest {
                 "app"
             },
         )
-        check(sourcePreferences("source_$source").getString(key, null) == if (failed) null else "source")
+        check(sourcePreferences("source_$source").getString(key, null) == if (rejected) null else "source")
+        if (!rejected) {
+            for (name in listOf("LibraryUpdate-auto", "BackupCreator")) {
+                check(manager.getWorkInfosForUniqueWork(name).await().count { !it.state.isFinished } == 1) { "Missing schedule: $name" }
+            }
+        }
         MangaNotesStore.ensureLoaded()
         check(MangaNotesStore.notesMap.value[owner] == if (failed) null else "portable")
     }

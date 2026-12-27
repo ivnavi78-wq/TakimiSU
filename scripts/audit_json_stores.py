@@ -9,7 +9,10 @@ import subprocess
 import sys
 
 REVISION = "HEAD"
-EXCLUDED = {"edits.json": "DB-11", "edits.json.restore": "DB-11", "takimisu_migration_journal.json": "migration-journal"}
+EXCLUDED = {
+    "edits.json": "DB-11", "edits.json.restore": "DB-11", "edits.json.owner": "DB-11",
+    "takimisu_migration_journal.json": "migration-journal", "<uuid>.progress": "BK-03",
+}
 NOT_STORES = {"takimisu_backup_v3.json", "takimisu-diagnostics.json", "client_secrets.json"}
 NON_JSON_ATOMIC = {"DownloadCache", "LibraryUpdateSelectionStore", "MemAutoFlushingLookupTable"}
 EXPECTED = {
@@ -64,6 +67,14 @@ def main():
             names = sorted(set(re.findall(r'"([\w-]+\.json)"', text)))
             if owner == "EditRestoreJournal" and atomic and 'base.path + ".restore"' in text:
                 names.append("edits.json.restore")
+            if owner == "EditRestoreJournal" and atomic and 'base.path + ".owner"' in text:
+                names.append("edits.json.owner")
+            if owner == "RestoreInputStore" and 'AtomicFile(File(directory, "$id.progress"))' in text:
+                names.append("<uuid>.progress")
+            if owner == "RestoreCheckpoint" and not all(k in text for k in (
+                "file.openRead()", "file.writeVerified(", "Json.decodeFromString", "Json.encodeToString",
+            )):
+                warnings.append("Проверить восстановление контрольных точек " + path)
             if atomic and not names and owner not in NON_JSON_ATOMIC:
                 warnings.append("Проверить AtomicFile без явного имени JSON " + path)
             for name in names:
