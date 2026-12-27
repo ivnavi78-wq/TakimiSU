@@ -6,7 +6,6 @@ import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import eu.kanade.tachiyomi.data.library.ChapterBranchRefresh
 import eu.kanade.tachiyomi.data.library.LibraryFetchBudget
 import eu.kanade.tachiyomi.data.library.LibraryFetchDeadline
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings
@@ -17,11 +16,12 @@ import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.MangaUpdateAccess
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
+import eu.kanade.tachiyomi.network.chapterBranchRefresh
+import eu.kanade.tachiyomi.network.withSerializedUpdate
 import eu.kanade.tachiyomi.source.CatalogueUpdatePlan
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import kotlinx.coroutines.currentCoroutineContext
@@ -214,15 +214,7 @@ class UpdateMangaFromRemote(
                 }
                 // KMK <--
                 // KMK --> Library waits for the URL outside its deadline. Donor probes also bound that wait.
-                val branch = if (fetchChapters && remanga) {
-                    when (source.javaClass.superclass?.name) {
-                        MangaUpdateAccess.KEI_SOURCE -> ChapterBranchRefresh(detailsRequested = fetchDetails)
-                        HttpSource::class.java.name -> ChapterBranchRefresh(legacy = true, detailsRequested = fetchDetails)
-                        else -> null
-                    }
-                } else {
-                    null
-                }
+                val branch = source.chapterBranchRefresh(fetchDetails, fetchChapters)
                 suspend fun lockedFetch() = MangaUpdateAccess.run(source, manga.url) {
                     phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
                         suspend fun fetchWithBranchCheck(priority: SourceRequestPriority): SMangaUpdate {
@@ -337,8 +329,8 @@ class UpdateMangaFromRemote(
         fetchDetails: Boolean,
         fetchChapters: Boolean,
         throttleFunc: suspend () -> Unit,
-    ): SMangaUpdate = MangaUpdateAccess.run(source, manga.url) {
-        fetchRemoteUnlocked(source, manga, chapters, fetchDetails, fetchChapters, throttleFunc)
+    ): SMangaUpdate = source.withSerializedUpdate(manga.url, fetchDetails, fetchChapters, SourceRequestPriority.USER_ACTION) { details ->
+        fetchRemoteUnlocked(source, manga, chapters, details, fetchChapters, throttleFunc)
     }
 
     private suspend fun fetchRemoteUnlocked(

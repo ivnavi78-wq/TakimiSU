@@ -22,12 +22,20 @@ internal class ChapterBranchRefresh(
         missing.set(stage)
     }
 
-    // 1.4.116 uses a plain Exception for this endpoint. Never infer a retry from
-    // a wrapped error or a message that also mentions a login or another status.
+    // 1.4.116 uses a plain Exception for this endpoint. Reject extension wrappers,
+    // login hints and other codes. Coroutine debugging can copy that exact exception
+    // at a dispatcher boundary, retaining the original as its only cause.
+    private fun legacyChapter404(error: Exception): Boolean {
+        if (error.javaClass != Exception::class.java || error.message != "HTTP error 404") return false
+        val original = error.cause ?: return true
+        return original.javaClass == Exception::class.java && original.cause == null &&
+            original.message == error.message && error.stackTrace.any { it.className == "_COROUTINE._BOUNDARY" }
+    }
+
     private fun isChapterList404(error: Exception): Boolean {
         if (missing.getAndSet(null) != NotFoundStage.CHAPTERS) return false
         return if (legacy) {
-            error.javaClass == Exception::class.java && error.cause == null && error.message == "HTTP error 404"
+            legacyChapter404(error)
         } else {
             error is HttpException && error.code == 404
         }
