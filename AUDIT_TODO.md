@@ -1,5 +1,11 @@
 # TakimiSU — открытые задачи аудита
 
+## Радар и восстановление · кандидат №216 · 27 декабря 2026 года
+
+[Результаты и ограничения](audit/acceptance-216.md) · [Build №134](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209611) · [Android №67](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52063209508) · [Открытые пакеты](audit/remaining.md)
+
+Дальнейшие проверки указаны [по каждому пакету](audit/remaining.md). В приоритете прежние тайтлы ReManga с 404, поздние «Предложения», фактическое чтение и сохранность данных при переносе. Отдельно остаются реальные провайдеры, устройства и итоговая приёмка.
+
 ## ReManga и Радар · кандидат №213 · 27 декабря 2026 года
 
 [Разбор и проверки](audit/source-timeouts-and-radar.md) · [Build №131](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391005) · [Android №64](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52020391003) · [Что осталось](audit/remaining.md)
