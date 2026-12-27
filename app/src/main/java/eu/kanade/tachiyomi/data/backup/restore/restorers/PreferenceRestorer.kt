@@ -64,6 +64,13 @@ class PreferenceRestorer(
         var failures = 0
         preferences.forEach {
             currentCoroutineContext().ensureActive()
+            // KMK --> An extension backup may only name a ConfigurableSource preference file.
+            val id = it.sourceKey.removePrefix("source_").toLongOrNull()
+            if (id == null || it.sourceKey != "source_$id") {
+                failures++
+                return@forEach
+            }
+            // KMK <--
             val sourcePrefs = AndroidPreferenceStore(context, sourcePreferences(it.sourceKey))
             failures += restorePreferences(it.prefs, sourcePrefs)
         }
@@ -81,12 +88,18 @@ class PreferenceRestorer(
         val categoriesByName = allCategories.filterNot(Category::isSystemCategory).groupBy { it.name }
             .mapNotNull { (name, rows) -> rows.singleOrNull()?.let { name to it } }.toMap()
         val backupCategoriesById = BackupCategorySnapshotPolicy.preferenceOwners(backupCategories.orEmpty())
-        if (restoreAppSecrets && toRestore.any {
-                it.key == "sync_service" || it.key.startsWith("connection_webdav_") || it.key.startsWith("connection_sync_")
-            }
-        ) {
-            syncPreferences().invalidateQueuedSync()
+        fun categoryId(id: String): String? {
+            if (id == Category.UNCATEGORIZED_ID.toString()) return id
+            return backupCategoriesById[id]?.let { categoriesByName[it.name]?.id?.toString() }
         }
+        val connectionKeys = SyncSecretStore.portableKeys + setOf(
+            "sync_service",
+            "connection_webdav_url",
+            "connection_webdav_username",
+            "connection_webdav_folder",
+            "connection_sync_client_host",
+        )
+        val connection = if (restoreAppSecrets) toRestore.filter { it.key in connectionKeys } else emptyList()
         // KMK <--
         val prefs = preferenceStore.getAll()
         // KMK --> Stage one editor per file. A successful in-memory apply can be lost at worker exit.
@@ -104,17 +117,12 @@ class PreferenceRestorer(
         toRestore.forEach { (key, value) ->
             currentCoroutineContext().ensureActive()
             try {
-                if (restoreAppSecrets && key in SyncSecretStore.portableKeys) {
-                    require(value is StringPreferenceValue)
-                    syncPreferences().restoreConnectionSecret(key, value.value)
-                    return@forEach
-                }
+                if (restoreAppSecrets && key in connectionKeys) return@forEach
                 when (value) {
                     is IntPreferenceValue -> {
                         if (prefs[key] is Int?) {
                             val newValue = if (key == LibraryPreferences.DEFAULT_CATEGORY_PREF_KEY) {
-                                backupCategoriesById[value.value.toString()]
-                                    ?.let { categoriesByName[it.name]?.id?.toInt() }
+                                if (value.value == -1) -1 else categoryId(value.value.toString())?.toIntOrNull()
                             } else {
                                 value.value
                             }
@@ -148,9 +156,7 @@ class PreferenceRestorer(
                             val pref = preferenceStore.getStringSet(key)
                             when (key) {
                                 in categoryKeys -> {
-                                    val ids = value.value.mapNotNull {
-                                        backupCategoriesById[it]?.name?.let { name -> categoriesByName[name]?.id?.toString() }
-                                    }
+                                    val ids = value.value.mapNotNull(::categoryId)
                                     if (ids.isNotEmpty()) pref.stage(pref.get() + ids)
                                 }
                                 SourcePreferences.PINNED_SOURCES_PREF_KEY -> {
@@ -171,6 +177,20 @@ class PreferenceRestorer(
         }
         // KMK -->
         currentCoroutineContext().ensureActive()
+        if (connection.isNotEmpty()) {
+            try {
+                val fields = connection.associate { it.key to it.value }
+                require(fields.size == connection.size)
+                val service = fields["sync_service"]?.let { (it as IntPreferenceValue).value }
+                val values = (fields - "sync_service").mapValues { (_, value) -> (value as StringPreferenceValue).value }
+                syncPreferences().restoreConnection(values, service)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failures += connection.size
+                logcat(LogPriority.WARN) { "Failed to restore sync configuration" }
+            }
+        }
         if (writes.isNotEmpty() && preferenceStore is AndroidPreferenceStore) {
             try {
                 if (!preferenceStore.commitRestoredPreferences(writes)) failures += writes.size

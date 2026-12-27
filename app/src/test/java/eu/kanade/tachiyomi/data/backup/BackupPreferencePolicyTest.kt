@@ -169,8 +169,12 @@ class BackupPreferencePolicyTest {
                 }
             }
         }
-        for (key in listOf("privateSettings", Preference.privateKey("sync_privateSettings"))) {
-            assertFalse(BackupPreferencePolicy.allowApp(key, true, forSync = true), key)
+        for (name in listOf("privateSettings", "sync_privateSettings")) {
+            for (key in listOf(name, Preference.privateKey(name))) {
+                assertFalse(BackupPreferencePolicy.allowApp(key, true, forSync = true), key)
+                assertFalse(BackupPreferencePolicy.allowApp(key, true), key)
+                assertFalse(BackupPreferencePolicy.allowApp(key, false), key)
+            }
         }
         for (key in listOf("eh_ipb_member_id", "eh_ipb_pass_hash", "eh_igneous", "eh_sessionCookie", "eh_settingsKey", "eh_hathPerksCookie")) {
             for (sync in listOf(false, true)) {

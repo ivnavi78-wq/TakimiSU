@@ -71,7 +71,8 @@ internal object BackupPreferencePolicy {
         if (rawKey.startsWith("google_drive_") || rawKey.startsWith("track_pkce_code_verifier_")) return false
         if (isConnectionCredential(rawKey) || rawKey in legacyPrivateAppKeys) return includePrivate && !forSync
         // Before SyncPrefKeyMigration the private sync toggle was called privateSettings.
-        if (forSync && (rawKey == "privateSettings" || isSyncConfiguration(rawKey))) return false
+        if (rawKey == "privateSettings" || rawKey == "sync_privateSettings") return false
+        if (forSync && isSyncConfiguration(rawKey)) return false
         if (rawKey in legacyPrivateSettings || rawKey.startsWith("pref_mangasync_") || rawKey.startsWith("track_token_")) return includePrivate
         // KMK <--
         if (rawKey == "sync_etag" || rawKey == "takimisu_portable_tachibk_v2" ||

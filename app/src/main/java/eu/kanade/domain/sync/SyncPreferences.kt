@@ -81,11 +81,12 @@ class SyncPreferences(
     internal fun exportConnectionSecrets(): Map<String, String> =
         listOf(clientAPIKey(), webDavPassword()).filter { it.isSet() }.associate { it.key() to it.get() }
 
-    internal fun restoreConnectionSecret(key: String, value: String) {
-        when (key) {
-            SyncSecretStore.API_KEY -> clientAPIKey().set(value)
-            SyncSecretStore.DAV_PASSWORD -> webDavPassword().set(value)
-            else -> error("Unsupported sync credential")
+    internal fun restoreConnection(values: Map<String, String>, service: Int?) {
+        SyncConnectionGeneration.invalidate()
+        try {
+            checkNotNull(secretStore).restoreConnection(values, service, connectionRevision().key() to UUID.randomUUID().toString())
+        } finally {
+            SyncConnectionGeneration.invalidate()
         }
     }
     // KMK <--

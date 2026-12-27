@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.r7a
 
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
@@ -23,7 +24,9 @@ import eu.kanade.tachiyomi.data.backup.create.creators.PreferenceBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.library.LibraryUpdateSummary
 import eu.kanade.tachiyomi.data.library.PendingJobDiagnostics
@@ -101,6 +104,40 @@ class PrivacyAndSyncTest {
                 check(SyncSecretStore(context).read(key) == current && !preferences.contains(key))
             }
         }
+    }
+
+    private suspend fun verifyConnectionRestore() {
+        val failedSync = SyncPreferences(store, secretStore = SyncSecretStore(FailFirstCommit(preferences)))
+        val failed = PreferenceRestorer(context, syncPreferences = { failedSync })
+        val revision = sync.requestRevision()
+        val service = sync.syncService().get()
+        val previousUrl = sync.webDavUrl().get()
+        val incoming = listOf(
+            BackupPreference("connection_webdav_url", StringPreferenceValue("https://restore.invalid")),
+            BackupPreference(SyncSecretStore.DAV_PASSWORD, StringPreferenceValue("incoming")),
+            BackupPreference("sync_service", IntPreferenceValue(1)),
+        )
+        check(failed.restoreApp(incoming, null) == 3)
+        check(sync.webDavPassword().get() == "dav-fixture" && sync.webDavUrl().get() == previousUrl)
+        check(sync.syncService().get() == service && sync.requestRevision() == revision)
+        val restorer = PreferenceRestorer(context)
+        check(restorer.restoreApp(incoming.take(2), null) == 0)
+        check(sync.webDavPassword().get() == "incoming" && sync.webDavUrl().get() == "https://restore.invalid")
+        check(!preferences.contains(SyncSecretStore.DAV_PASSWORD) && sync.requestRevision() != revision)
+        check(restorer.restoreApp(incoming.take(1), null) == 0)
+        check(sync.webDavPassword().get().isEmpty())
+        sync.webDavUrl().set(previousUrl)
+        sync.webDavPassword().set("dav-fixture")
+        val local = context.getSharedPreferences("restore-filter-test", Context.MODE_PRIVATE)
+        val filters = PreferenceRestorer(context, preferenceStore = AndroidPreferenceStore(context, local))
+        val settings = listOf(
+            BackupPreference("default_category", IntPreferenceValue(0)),
+            BackupPreference("library_update_categories", StringSetPreferenceValue(setOf("0", "999999"))),
+        )
+        check(filters.restoreApp(settings, null) == 0)
+        check(local.getInt("default_category", -1) == 0)
+        check(local.getStringSet("library_update_categories", null) == setOf("0"))
+        check(local.edit().clear().commit())
     }
 
     /** Use the same preference files, creator, decoder, merge and wire format as a configurable extension. */
@@ -257,6 +294,7 @@ class PrivacyAndSyncTest {
         drive.write(DriveTokens("access-two", "refresh-two"))
         check(drive.read().access == "access-two")
         checkCredentialRollback()
+        verifyConnectionRestore()
         for (key in SyncSecretStore.portableKeys) {
             check(!preferences.contains(key) && preferences.contains(SyncSecretStore.protectedKey(key)))
         }

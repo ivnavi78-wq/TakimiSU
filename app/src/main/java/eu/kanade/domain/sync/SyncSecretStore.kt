@@ -72,6 +72,34 @@ class SyncSecretStore internal constructor(private val preferences: SharedPrefer
         }
     }
 
+    // KMK -->
+    /** Prepare all secrets first. An imported endpoint must never inherit this device's credential. */
+    @Synchronized
+    internal fun restoreConnection(values: Map<String, String>, service: Int?, revision: Pair<String, String>) {
+        val changes = mutableListOf<Pair<String, String?>>(revision)
+        fun prepare(secret: String, vararg fields: String) {
+            if (secret !in values && fields.none(values::containsKey)) return
+            // Missing fields in the originating profile use their defaults, including an empty secret.
+            for (field in fields) changes += field to values[field]
+            val value = values[secret].orEmpty()
+            val encrypted = if (value.isEmpty()) {
+                null
+            } else {
+                SyncCredentialCipher.seal(
+                    SyncAndroidKeyStore.key(alias(secret), allowCreate = true),
+                    value.toByteArray(Charsets.UTF_8),
+                    secret,
+                )
+            }
+            changes += protectedKey(secret) to encrypted
+            changes += secret to null
+        }
+        prepare(API_KEY, "connection_sync_client_host")
+        prepare(DAV_PASSWORD, "connection_webdav_url", "connection_webdav_username", "connection_webdav_folder")
+        preferences.commitCredentials(*changes.toTypedArray(), service = service)
+    }
+    // KMK <--
+
     @Synchronized
     internal fun migrate(key: String) {
         if (!preferences.contains(protectedKey(key)) && preferences.contains(key)) {

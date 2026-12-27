@@ -4,6 +4,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.SyncSecretStore
 import eu.kanade.tachiyomi.data.backup.create.creators.PreferenceBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
@@ -50,17 +51,26 @@ class SyncCredentialBackupTest {
         }
         val preferences = mockk<SyncPreferences>(relaxUnitFun = true)
         val restorer = PreferenceRestorer(mockk(), mockk(), store) { preferences }
-        val failures = restorer.restoreApp(
-            listOf(
-                BackupPreference(SyncSecretStore.API_KEY, StringPreferenceValue("fixture-api")),
-                BackupPreference(SyncSecretStore.DAV_PASSWORD, StringPreferenceValue("fixture-dav")),
-                BackupPreference(SyncSecretStore.API_KEY, IntPreferenceValue(7)),
-            ),
-            null,
+        val settings = listOf(
+            BackupPreference(SyncSecretStore.API_KEY, StringPreferenceValue("fixture-api")),
+            BackupPreference(SyncSecretStore.DAV_PASSWORD, StringPreferenceValue("fixture-dav")),
+            BackupPreference("sync_service", IntPreferenceValue(1)),
         )
-        assertEquals(1, failures)
-        verify(exactly = 1) { preferences.restoreConnectionSecret(SyncSecretStore.API_KEY, "fixture-api") }
-        verify(exactly = 1) { preferences.restoreConnectionSecret(SyncSecretStore.DAV_PASSWORD, "fixture-dav") }
+        val wrongType = BackupPreference(SyncSecretStore.API_KEY, IntPreferenceValue(7))
+        assertEquals(3, restorer.restoreApp(settings.drop(1) + wrongType, null))
+        assertEquals(4, restorer.restoreApp(settings + settings.first(), null))
+        verify(exactly = 0) { preferences.restoreConnection(any(), any()) }
+        assertEquals(0, restorer.restoreApp(settings, null))
+        verify(exactly = 1) {
+            preferences.restoreConnection(mapOf(SyncSecretStore.API_KEY to "fixture-api", SyncSecretStore.DAV_PASSWORD to "fixture-dav"), 1)
+        }
         verify(exactly = 0) { store.getString(any(), any()) }
+    }
+
+    @Test
+    fun `source backups reject noncanonical preference files before opening anything`() = runBlocking {
+        val restorer = PreferenceRestorer(mockk(), mockk(), mockk())
+        val keys = listOf("app.takimisu.dev_preferences", "2", "source_", "source_+2", "source_03", "source_1/other")
+        assertEquals(keys.size, restorer.restoreSource(keys.map { BackupSourcePreferences(it, emptyList()) }))
     }
 }

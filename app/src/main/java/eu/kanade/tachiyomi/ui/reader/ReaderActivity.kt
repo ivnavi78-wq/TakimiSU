@@ -1881,8 +1881,10 @@ class ReaderActivity : BaseActivity() {
                         setScreen(this@ReaderActivity)
                     }
                 }
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR) { "Error updating Discord RPC: ${e.message}" }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                logcat(LogPriority.ERROR) { "Error updating Discord RPC" }
             }
         }
     }

@@ -27,9 +27,10 @@ import javax.crypto.spec.GCMParameterSpec
 
 // KMK -->
 /** A false commit can already have replaced the in-memory preferences. Restore just the affected
- * strings before reporting the failure, so an uncommitted account cannot be used by the next sync.
+ * keys before reporting the failure, so an uncommitted account cannot be used by the next sync.
  * A second disk failure still fails the operation. It cannot guarantee storage durability. */
-internal fun SharedPreferences.commitCredentials(vararg changes: Pair<String, String?>) {
+internal fun SharedPreferences.commitCredentials(vararg changes: Pair<String, String?>, service: Int? = null) {
+    val oldService = if (service != null && contains("sync_service")) getInt("sync_service", 0) else null
     val previous = changes.map { (key, _) ->
         // Corrupt values can still be removed by an explicit reset.
         key to try {
@@ -40,6 +41,7 @@ internal fun SharedPreferences.commitCredentials(vararg changes: Pair<String, St
     }
     val next = edit()
     for ((key, value) in changes) next.putString(key, value)
+    if (service != null) next.putInt("sync_service", service)
     var committed = false
     try {
         committed = next.commit()
@@ -47,6 +49,9 @@ internal fun SharedPreferences.commitCredentials(vararg changes: Pair<String, St
         if (!committed) {
             val rollback = edit()
             for ((key, value) in previous) rollback.putString(key, value)
+            if (service != null) {
+                if (oldService == null) rollback.remove("sync_service") else rollback.putInt("sync_service", oldService)
+            }
             check(rollback.commit()) { "Unable to restore sync credentials" }
         }
     }
