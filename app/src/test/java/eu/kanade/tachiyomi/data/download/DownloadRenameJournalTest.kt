@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.download
 
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -10,6 +11,18 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
 class DownloadRenameJournalTest {
+    // KMK -->
+    @Test
+    fun requiresEveryByteOfTheRecordedArchive() = runTest {
+        val bytes = ByteArray(128 * 1024 + 1) { it.toByte() }
+        val hash = checkNotNull(archiveDigest(bytes.size.toLong()) { bytes.inputStream() })
+        val changed = bytes.copyOf().apply { this[size / 2]++ }
+        check(hash != archiveDigest(bytes.size.toLong()) { changed.inputStream() })
+        check(archiveDigest(bytes.size + 1L) { bytes.inputStream() } == null)
+        check(archiveDigest(bytes.size - 1L) { bytes.inputStream() } == null)
+        check(archiveDigest(0L) { error("no content") } == null)
+    }
+    // KMK <--
 
     private val entry = DownloadRenameJournal.Entry(
         mangaId = 1L,

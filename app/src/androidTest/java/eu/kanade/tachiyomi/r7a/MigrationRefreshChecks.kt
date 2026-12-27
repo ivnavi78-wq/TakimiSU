@@ -239,6 +239,17 @@ internal class MigrationRefreshChecks {
         check(original.readBytes().contentEquals(bytes) && !renamed.exists())
         prepare()
         chapters.update(ChapterUpdate(previous.id, name = next.name))
+        // KMK --> Providers can retain both size and timestamp on replacement.
+        val modified = original.lastModified()
+        val changed = bytes.copyOf().apply { this[size / 2] = (this[size / 2].toInt() xor 1).toByte() }
+        original.writeBytes(changed)
+        check(original.setLastModified(modified) && original.lastModified() == modified)
+        downloads.recoverChapterRenames(manga, source, listOf(previous))
+        check(original.readBytes().contentEquals(changed) && !renamed.exists())
+        check(downloads.findChapterForReading(manga, next, source) == null)
+        original.writeBytes(bytes)
+        check(original.setLastModified(modified))
+        // KMK <--
         downloads.recoverChapterRenames(manga, source, listOf(previous))
         check(!original.exists() && renamed.readBytes().contentEquals(bytes))
 

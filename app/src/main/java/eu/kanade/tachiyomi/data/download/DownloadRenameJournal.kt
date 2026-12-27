@@ -38,6 +38,7 @@ internal class DownloadRenameJournal(context: Context) {
         // KMK --> A persisted URI can point to a different archive after a user replacement.
         val archiveLength: Long? = null,
         val archiveModified: Long? = null,
+        val archiveSha256: String? = null,
         // KMK <--
     ) {
         // KMK --> A legacy intent without archive evidence cannot authorize a file move.

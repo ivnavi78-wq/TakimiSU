@@ -200,11 +200,12 @@ class DownloadManager(
             )
 
     // KMK --> Re-query a file's current revision. Directories use the existing inventory checks.
-    private fun DownloadRenameJournal.Entry.matchesRevision(file: UniFile): Boolean =
+    private suspend fun DownloadRenameJournal.Entry.matchesRevision(file: UniFile, verifyBytes: Boolean = true): Boolean =
         if (artifactIsDirectory) {
             file.isDirectory && !file.isFile
         } else {
-            file.isFile && !file.isDirectory && matchesArchive(file.length(), file.lastModified())
+            file.isFile && !file.isDirectory && matchesArchive(file.length(), file.lastModified()) &&
+                archiveSha256 != null && (!verifyBytes || archiveDigest(checkNotNull(archiveLength)) { file.openInputStream() } == archiveSha256)
         }
     // KMK <--
 
@@ -902,6 +903,11 @@ class DownloadManager(
                     blocked += previous.id
                     continue
                 }
+                val digest = length?.let { archiveDigest(it) { artifact.openInputStream() } }
+                if (!isDirectory && (digest == null || artifact.length() != length || artifact.lastModified() != modified)) {
+                    blocked += previous.id
+                    continue
+                }
                 // KMK <--
                 additions += DownloadRenameJournal.Entry(
                     mangaId = manga.id,
@@ -921,6 +927,7 @@ class DownloadManager(
                     artifactIsDirectory = isDirectory,
                     archiveLength = length,
                     archiveModified = modified,
+                    archiveSha256 = digest,
                     // KMK <--
                 )
             }
@@ -1045,7 +1052,7 @@ class DownloadManager(
             return@withIOContext false
         }
         // KMK -->
-        if (!entry.matchesRevision(old)) return@withIOContext false
+        if (!entry.matchesRevision(old, verifyBytes = oldName == newName)) return@withIOContext false
         // KMK <--
         if (oldName == newName) return@withIOContext true
         val otherNames = (before.asSequence() + chapters.asSequence())
@@ -1092,7 +1099,7 @@ class DownloadManager(
         val finalized = dir.findFile(newName)
         if (finalized == null || finalized.name != newName ||
             // KMK -->
-            !entry.matchesRevision(finalized) || dir.findFile(oldName) != null
+            !entry.matchesRevision(finalized, verifyBytes = false) || dir.findFile(oldName) != null
             // KMK <--
         ) {
             cache.invalidateCache()
