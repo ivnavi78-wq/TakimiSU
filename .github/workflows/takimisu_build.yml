@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Verify account restore and network cancellation before signing the candidate.
+# Verify overlapping suggestions, branch refreshes and stalled backup input before signing.
 # Check installed permissions on all five signed APKs, including merged library manifests.
 # Exercise paginated sources, shared suggestion searches and rapid reader fallback.
 # Cover both ReManga APIs, guest 404s, and foreground searches during a background scan.
