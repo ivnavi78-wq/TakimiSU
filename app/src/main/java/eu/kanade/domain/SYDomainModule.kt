@@ -15,6 +15,7 @@ import eu.kanade.domain.source.interactor.GetSourceCategories
 import eu.kanade.domain.source.interactor.RenameSourceCategory
 import eu.kanade.domain.source.interactor.SetSourceCategories
 import eu.kanade.domain.source.interactor.ToggleExcludeFromDataSaver
+import eu.kanade.tachiyomi.di.LibraryDatabaseProfile
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import exh.search.SearchEngine
 import tachiyomi.data.Database
@@ -163,9 +164,19 @@ class SYDomainModule : InjektModule {
         addSingletonFactory<CustomMangaRepository> {
             val database = get<Database>()
             val application = get<Application>()
+            val profile = get<LibraryDatabaseProfile>()
             CustomMangaRepositoryImpl(
                 application,
                 enabled = Application.getProcessName() == application.packageName,
+                secondaryProfile = {
+                    // The legacy edits file belongs to the profile active on upgrade. Switching
+                    // databases never gives another profile its document or its allocation floor.
+                    val prefs = application.getSharedPreferences("local_edit_profile", android.content.Context.MODE_PRIVATE)
+                    if (!prefs.contains("primary_encrypted")) {
+                        check(prefs.edit().putBoolean("primary_encrypted", profile.encrypted).commit())
+                    }
+                    prefs.getBoolean("primary_encrypted", false) != profile.encrypted
+                },
                 readOwner = { database.editReceiptQueries.readOwner().executeAsOne() },
                 readReceipt = { database.editReceiptQueries.readReceipt().executeAsOne() },
             )

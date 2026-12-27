@@ -29,10 +29,11 @@ internal class EditOwnershipChecks(private val context: Context, parent: File) {
         override fun getExternalFilesDir(type: String?): File = root
     }
 
-    private suspend fun open(owner: String? = null): CustomMangaRepositoryImpl {
+    private suspend fun open(owner: String? = null, alternate: Boolean = false): CustomMangaRepositoryImpl {
         val queries = Injekt.get<Database>().editReceiptQueries
         val repo = CustomMangaRepositoryImpl(
             isolated,
+            secondaryProfile = { alternate },
             readOwner = {
                 check(Looper.myLooper() != Looper.getMainLooper())
                 owner ?: queries.readOwner().executeAsOne()
@@ -58,6 +59,11 @@ internal class EditOwnershipChecks(private val context: Context, parent: File) {
         val bytes = document.readBytes()
         val identity = binding.readText()
         val other = (if (identity.first() == '0') "1" else "0") + identity.drop(1)
+        val second = open(other, alternate = true)
+        check(second.getStrict(13) == null)
+        second.set(CustomMangaInfo(13, "second library"))
+        check(open(other, alternate = true).getStrict(13)?.title == "second library")
+        check(open().getStrict(13)?.title == "private")
         val foreign = open(other)
         check(foreign.get(13) == null && runCatching { foreign.getStrict(13) }.isFailure)
         check(foreign.nextMangaId(1) { 1 } == null)

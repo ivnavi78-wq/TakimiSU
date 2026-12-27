@@ -5,5 +5,9 @@ CREATE TABLE local_edit_owner(
     database_id TEXT NOT NULL
 );
 
-INSERT INTO local_edit_owner(singleton, database_id) VALUES(1, lower(hex(randomblob(16))));
+-- A system rollback may restore the 219 database while leaving the external owner file intact.
+-- Seed once from that database's unique receipt. A previous restore may have written a hyphenated UUID.
+-- Never modify the receipt itself, since an interrupted import may still reference it.
+INSERT INTO local_edit_owner(singleton, database_id)
+SELECT singleton, lower(replace(receipt, '-', '')) FROM local_edit_receipt WHERE singleton = 1;
 -- KMK <--

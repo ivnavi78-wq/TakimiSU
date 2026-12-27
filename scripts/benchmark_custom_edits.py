@@ -87,6 +87,37 @@ def initialize(db, mode, title):
     return db.execute(query("editReceipt", "readReceipt")).fetchone()[0]
 
 
+def check_repeat_upgrade(cp, parent):
+    # The OS can restore a 219 SQLite snapshot independently of the external edits directory.
+    migration = (SQL.parent / "migrations/53.sqm").read_text(encoding="utf-8")
+    for kind in ("initial", "restored"):
+        folder = parent / f"repeat-{kind}"
+        folder.mkdir()
+        edit = folder / "edits.json"
+        original = b'{"mangas":[{"id":1,"title":"old"}]}'
+        edit.write_bytes(original)
+        binding = folder / "edits.json.owner"
+        with closing(sqlite3.connect(":memory:")) as old:
+            old.executescript((SQL.parent / "migrations/52.sqm").read_text(encoding="utf-8"))
+            if kind == "restored":
+                old.execute("UPDATE local_edit_receipt SET receipt='e6cadff4-c9b2-4d46-b664-8ef3a8cb798e'")
+            old.commit()
+            receipt = old.execute(query("editReceipt", "readReceipt")).fetchone()[0]
+            for attempt in range(2):
+                with closing(sqlite3.connect(folder / "library.db")) as db:
+                    old.backup(db)
+                    db.executescript(migration)
+                    owner = db.execute(query("editReceipt", "readOwner")).fetchone()[0]
+                    assert owner == receipt.replace("-", "").lower() and len(owner) == 32
+                    assert db.execute(query("editReceipt", "readReceipt")).fetchone() == (receipt,)
+                    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+                    if attempt:
+                        assert binding.read_text() == owner
+                    assert probe(cp, folder, "open", receipt, owner) == "receipt_calls=0 reserved=1 title=old"
+                    assert binding.read_text() == owner and edit.read_bytes() == original
+        print(f"repeat_upgrade={kind} stable_owner=true preserved_receipt=true")
+
+
 def check_recovery(cp, parent, mode, commit):
     folder = parent / f"{mode}-{commit}"
     folder.mkdir()
@@ -166,6 +197,7 @@ def main():
         sequence = legacy_high_watermark()
         assert sequence == 200
         print(probe(cp, bench, "bench", str(sequence)))
+        check_repeat_upgrade(cp, root)
         for mode in ("delete", "wal"):
             for commit in (False, True):
                 check_recovery(cp, root, mode, commit)

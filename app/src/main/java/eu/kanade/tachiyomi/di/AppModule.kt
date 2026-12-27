@@ -68,6 +68,10 @@ import java.lang.ref.WeakReference
 
 private val lock = Any()
 
+// KMK --> Freeze the selected DB profile together with its driver until process restart.
+internal data class LibraryDatabaseProfile(val encrypted: Boolean)
+// KMK <--
+
 class AppModule(val app: Application) : InjektModule {
     // SY -->
     private val securityPreferences: SecurityPreferences by injectLazy()
@@ -77,10 +81,15 @@ class AppModule(val app: Application) : InjektModule {
 
     override fun InjektRegistrar.registerInjectables() {
         addSingleton(app)
+        // KMK -->
+        addSingletonFactory { LibraryDatabaseProfile(securityPreferences.encryptDatabase().get()) }
+        // KMK <--
 
         addSingletonFactory<SqlDriver> {
             // SY -->
-            val encryptDatabase = securityPreferences.encryptDatabase().get()
+            // KMK -->
+            val encryptDatabase = get<LibraryDatabaseProfile>().encrypted
+            // KMK <--
             if (encryptDatabase) {
                 System.loadLibrary("sqlcipher")
             }

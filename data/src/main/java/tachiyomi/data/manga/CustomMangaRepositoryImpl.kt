@@ -21,6 +21,7 @@ class CustomMangaRepositoryImpl(
     private val context: Context,
     private val enabled: Boolean = true,
     // KMK -->
+    private val secondaryProfile: () -> Boolean = { false },
     readOwner: (() -> String)? = null,
     readReceipt: (() -> String)? = null,
     // KMK <--
@@ -62,7 +63,13 @@ class CustomMangaRepositoryImpl(
     private fun initialize(readOwner: (() -> String)?, readReceipt: (() -> String)?) {
         if (!enabled) return
         try {
-            val base = File(checkNotNull(context.getExternalFilesDir(null)), "edits.json")
+            val root = checkNotNull(context.getExternalFilesDir(null))
+            val directory = if (secondaryProfile()) {
+                File(root, "alternate-library").also { check(it.mkdirs() || it.isDirectory) }
+            } else {
+                root
+            }
+            val base = File(directory, "edits.json")
             editJson = AtomicFile(base)
             journal = EditRestoreJournal(base)
             databaseId = readOwner?.invoke()?.also { require(it.matches(Regex("[a-f0-9]{32}"))) }
