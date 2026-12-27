@@ -184,6 +184,15 @@ jobs:
           if ! grep -Fq 'PASS titles=1813 chapters=450000 history=1813' evidence/large-metrics.txt; then
             grep -F 'PASS titles=1813 chapters=450000 history=1813' evidence/large-final.txt >> evidence/large-metrics.txt
           fi
+      # Reuse this isolated emulator to expose Radar failures before the long device matrix finishes.
+      - name: Check Radar and donor recovery on a fresh database
+        if: success() && contains(github.event.head_commit.message, '[radar-check]')
+        run: |
+          set -euo pipefail
+          adb shell pm clear app.takimisu.dev
+          adb shell pm grant app.takimisu.dev android.permission.POST_NOTIFICATIONS
+          timeout 210 adb shell am instrument -w -r -e class eu.kanade.tachiyomi.r7a.RadarDemandTest#demandAndInvalidation app.takimisu.dev.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/radar-recheck.txt
+          grep -Eq '^OK \(1 test\)' evidence/radar-recheck.txt
       - name: Capture failure in the disposable archive fixture
         if: failure()
         run: adb logcat -d -t 500 > evidence/large-logcat.txt || true
