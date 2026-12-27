@@ -139,11 +139,46 @@ class NativeBackupReaderTest {
             assertArrayEquals(header, input.readByteArray())
         }
         val legacySource = byteArrayOf(-94, 6, 2, 8, 1)
-        val bytes = metadata + legacySource + byteArrayOf(0x78, 1) + List(100) { title(it) }.reduce { a, b -> a + b }
+        val bytes = metadata + legacySource + byteArrayOf(0x78, 1) + List(100) { title(it, "a".repeat(600)) }.reduce { a, b -> a + b }
         val expected = wire(ProtoBuf.decodeFromByteArray(Backup.serializer(), bytes))
         for (size in listOf(null, bytes.size.toLong())) {
-            val decoded = NativeBackupReader.decode(Buffer().write(bytes), ProtoBuf, stagedSize = size, heapBudgetBytes = 1024L)
+            val budget = 160_000L
+            check(bytes.size > budget / 3)
+            val decoded = NativeBackupReader.decode(Buffer().write(bytes), ProtoBuf, stagedSize = size, heapBudgetBytes = budget)
             assertArrayEquals(expected, wire(decoded))
+        }
+    }
+
+    @Test
+    fun countsDenseChaptersAcrossRecordsAndIgnoresTagBytesInOpaqueStrings() {
+        val chapter = BackupChapter("a", "b")
+        val a = wire(Backup(listOf(BackupManga(1, "a", chapters = List(100) { chapter }))))
+        val both = a + a
+        // Noncanonical top-level varint forces the compatible whole-tail decoder.
+        val legacy = byteArrayOf(0x8a.toByte(), 0) + both.copyOfRange(1, both.size)
+        for (staged in listOf(true, false)) {
+            fun read(bytes: ByteArray, budget: Long = 40_000) = NativeBackupReader.decode(
+                Buffer().write(bytes),
+                ProtoBuf,
+                stagedSize = if (staged) bytes.size.toLong() else null,
+                heapBudgetBytes = budget,
+            )
+            check(read(a).backupManga.single().chapters.size == 100)
+            for (payload in listOf(both, legacy)) {
+                assertThrows(BackupMemoryLimitException::class.java) { read(payload) }
+            }
+            assertThrows(BackupMemoryLimitException::class.java) { read(a, 16_000) }
+            assertArrayEquals(both, wire(read(both, 100_000)))
+            val text = title(1, "\u0082\u0001".repeat(200))
+            assertArrayEquals(text, wire(read(text, 4_000)))
+        }
+    }
+
+    @Test
+    fun cancellationAlsoInterruptsLargeRowInspection() {
+        val row = wire(Backup(listOf(BackupManga(1, "a", chapters = List(2048) { BackupChapter("a", "b") }))))
+        assertThrows(CancellationException::class.java) {
+            BackupObjectBudget(1_000_000).check(row) { throw CancellationException() }
         }
     }
 

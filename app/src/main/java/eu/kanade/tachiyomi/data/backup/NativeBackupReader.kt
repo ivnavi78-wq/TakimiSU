@@ -35,6 +35,7 @@ internal object NativeBackupReader {
         // Limit individual fields, so a large archive of ordinary rows can still stream.
         val fieldBudget = heapBudgetBytes / if (stagedSize == null) 4L else 3L
         if (fieldBudget <= 0L) throw BackupMemoryLimitException()
+        val objects = BackupObjectBudget(heapBudgetBytes)
         val fields = Fields()
         var remaining = stagedSize ?: maxBytes
         while (true) {
@@ -57,6 +58,7 @@ internal object NativeBackupReader {
                     if (remaining > fieldBudget) throw BackupMemoryLimitException()
                     BoundedBackupPayload.readStaged(source, remaining, checkCancelled)
                 }
+                objects.check(tail, checkCancelled)
                 val backup = parser.decodeFromByteArray(Backup.serializer(), tail)
                 checkCancelled()
                 return fields.finish(backup)
@@ -78,6 +80,7 @@ internal object NativeBackupReader {
             }
             remaining -= length
             checkCancelled()
+            objects.check(bytes, checkCancelled)
             fields.append(parser.decodeFromByteArray(Backup.serializer(), bytes))
         }
     }

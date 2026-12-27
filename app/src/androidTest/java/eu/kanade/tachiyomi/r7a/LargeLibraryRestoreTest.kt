@@ -82,6 +82,7 @@ class LargeLibraryRestoreTest {
         RestoreMutationGate.mutex.withLock {
             requireEmptyLibrary()
             stage("single_field_limit") { verifySingleFieldBudget() }
+            stage("chapter_object_limit") { verifyChapterObjectBudget() }
             val file = archive
             check(file.createNewFile())
             val start = SystemClock.elapsedRealtime()
@@ -192,6 +193,59 @@ class LargeLibraryRestoreTest {
             check(restorer.omittedFrozen == 0)
         }
     }
+
+    // KMK -->
+    /** Same 31,500,011-byte file, but very different numbers of nested objects. */
+    private fun verifyChapterObjectBudget() {
+        val parser = Injekt.get<ProtoBuf>()
+        val file = File.createTempFile("chapter-density-", ".proto", context.cacheDir)
+        try {
+            for ((count, width) in listOf(700_000 to 32, 250_000 to 113)) {
+                val row = byteArrayOf(0x82.toByte(), 1, (10 + width).toByte(), 10, 6) +
+                    "/00000".toByteArray() + byteArrayOf(18, width.toByte()) + ByteArray(width) { 65 }
+                file.outputStream().buffered().use { output ->
+                    output.write(10)
+                    var size = 5 + count * row.size
+                    while (size >= 128) {
+                        output.write((size and 127) or 128)
+                        size = size ushr 7
+                    }
+                    output.write(size)
+                    output.write(byteArrayOf(8, 1, 18, 1, 47))
+                    repeat(count) { index ->
+                        var value = index
+                        repeat(6) { digit ->
+                            row[10 - digit] = (48 + value % 10).toByte()
+                            value /= 10
+                        }
+                        output.write(row)
+                    }
+                }
+                check(file.length() == 31_500_011L)
+                for (staged in listOf(true, false)) {
+                    file.source().buffer().use { source ->
+                        fun decode() = NativeBackupReader.decode(
+                            source,
+                            parser,
+                            stagedSize = if (staged) file.length() else null,
+                            heapBudgetBytes = 128L * 1024 * 1024,
+                        )
+                        if (count == 700_000) {
+                            check(runCatching { decode() }.exceptionOrNull() is BackupMemoryLimitException)
+                        } else {
+                            val chapters = decode().backupManga.single().chapters
+                            check(chapters.size == count && chapters.first().url == "000000" && chapters.last().url == "249999")
+                            check(chapters.last().name == "A".repeat(width))
+                        }
+                    }
+                }
+            }
+            Log.i(TAG, "equal_bytes=31500011 accepted=250000 rejected=700000 staged_and_provider=true")
+        } finally {
+            file.delete()
+        }
+    }
+    // KMK <--
 
     /** An actual metadata-first gzip with one title whose notes fill the entire remaining budget. */
     private suspend fun verifySingleFieldBudget() {
