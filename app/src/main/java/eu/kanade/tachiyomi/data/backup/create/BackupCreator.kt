@@ -26,6 +26,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.openBackupInput
+import eu.kanade.tachiyomi.data.backup.openBackupOutput
 import eu.kanade.tachiyomi.data.backup.restore.portablePayload
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ReadingSessionRestorePolicy
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
@@ -90,30 +91,41 @@ class BackupCreator(
             } else {
                 null
             }
-            val fileUri = createVerifiedBackup(uri, autoDirectory, options)
+            // KMK -->
+            val (fileUri, verifiedIdentity) = createVerifiedBackup(uri, autoDirectory, options)
             val caller = currentCoroutineContext()
 
             if (autoDirectory != null) {
-                // KMK --> Rotate only verified archives of the same kind. Partial files never evict a complete one.
+                // Rotate only verified archives of the same kind. Partial files never evict a complete one.
                 val partial = unconfirmedFrozenCount > 0
                 if (!partial) backupPreferences.lastAutoBackupTimestamp().set(Instant.now().toEpochMilli())
                 val filenamePattern = if (partial) PARTIAL_FILENAME_REGEX else FILENAME_REGEX
                 // KMK <--
                 currentCoroutineContext().ensureActive()
+                // KMK --> Unknown SAF providers have no conditional delete or stable file identity.
+                if (verifiedIdentity == null) return fileUri.toString()
+                val rotation = BackupRotationTarget(context.contentResolver)
                 try {
-                    // KMK --> Re-list only if rotation would actually remove a previous archive. Never trust a cached
-                    // provider row across validation, or let a second URI for the same document count twice.
+                    val current = documentKey(fileUri)
                     fun inventory(): Map<BackupRetentionPolicy.Document, UniFile> {
                         val files = autoDirectory.listFiles { _, filename -> filenamePattern.matches(filename) }.orEmpty()
-                        return files.filter { it.isFile }.associateBy { file ->
+                        val inventory = mutableMapOf<BackupRetentionPolicy.Document, UniFile>()
+                        for (file in files) {
+                            caller.ensureActive()
+                            if (!file.isFile) continue
                             val name = checkNotNull(file.name)
                             check(filenamePattern.matches(name))
-                            BackupRetentionPolicy.Document(documentKey(file.uri), name, file.lastModified(), file.length())
+                            val id = documentKey(file.uri)
+                            val identity = rotation.identity(file.uri) ?: return emptyMap()
+                            if (id == current && identity != verifiedIdentity) return emptyMap()
+                            val document = BackupRetentionPolicy.Document(id, name, file.lastModified(), identity.bytes, identity)
+                            if (inventory.put(document, file) != null) return emptyMap()
                         }
+                        return inventory
                     }
                     val decoder = BackupDecoder(context, parser)
-                    val removable = BackupRetentionPolicy.verifiedRemovals(
-                        current = documentKey(fileUri),
+                    BackupRetentionPolicy.rotate(
+                        current = current,
                         keepExisting = if (partial) 1 else MAX_AUTO_BACKUPS - 1,
                         inventory = ::inventory,
                         checkCancelled = { caller.ensureActive() },
@@ -130,11 +142,10 @@ class BackupCreator(
                                 false
                             }
                         },
+                        remove = { document, previous ->
+                            rotation.remove(previous.uri, checkNotNull(document.identity), caller::ensureActive)
+                        },
                     )
-                    for (previous in removable) {
-                        caller.ensureActive()
-                        if (!previous.delete()) logcat(LogPriority.WARN) { "Unable to prune old backup" }
-                    }
                     // KMK <--
                 } catch (e: CancellationException) {
                     throw e
@@ -156,13 +167,17 @@ class BackupCreator(
     } else {
         uri.toString()
     }
-    // KMK <--
 
     // Keep the prepared payload and decoded readback out of the rotation call frame.
-    private suspend fun createVerifiedBackup(uri: Uri, autoDirectory: UniFile?, options: BackupOptions): Uri {
+    private suspend fun createVerifiedBackup(
+        uri: Uri,
+        autoDirectory: UniFile?,
+        options: BackupOptions,
+    ): Pair<Uri, BackupRetentionPolicy.Identity?> {
         var file: UniFile? = null
-        // KMK -->
         val archive = PreparedBackupArchive()
+        val rotation = BackupRotationTarget(context.contentResolver)
+        var localDestination: BackupRetentionPolicy.Identity? = null
         val caller = currentCoroutineContext()
         // KMK <--
         try {
@@ -197,12 +212,22 @@ class BackupCreator(
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.BACKUP_WRITE,
             ) {
                 // KMK -->
-                destination.openOutputStream().sink().buffer().use {
+                if (destination.uri.scheme == "file") localDestination = rotation.identity(destination.uri)
+                context.contentResolver.openBackupOutput(destination.uri, caller::ensureActive).sink().buffer().use {
                     archive.writeTo(it) { caller.ensureActive() }
                 }
                 // KMK <--
             }
             val fileUri = destination.uri
+            // KMK --> Bind subsequent rotation to the file about to be verified.
+            val identity = if (autoDirectory == null) {
+                null
+            } else {
+                runCatching {
+                    rotation.identity(fileUri)
+                }.getOrNull()
+            }
+            // KMK <--
 
             // Never prune previous good backups until the new file decodes to the exact prepared payload.
             eu.kanade.tachiyomi.data.library.TakimiTimings.measure(
@@ -223,8 +248,10 @@ class BackupCreator(
                 check(favorites == prepared.favoriteCount) { "Backup favorite count mismatch" }
                 // KMK <--
             }
+            // KMK -->
             unconfirmedFrozenCount = prepared.unconfirmedFrozenCount
-            return fileUri
+            return fileUri to identity
+            // KMK <--
         } catch (e: Exception) {
             // KMK --> A writable URI is not proof of ownership. Providers can replace a document
             // after close. Preserve anything ambiguous and report the original export failure.
@@ -237,12 +264,17 @@ class BackupCreator(
                 if (!path.startsWith(context.filesDir.canonicalFile) && !path.startsWith(context.cacheDir.canonicalFile)) {
                     return@runCatching
                 }
+                val original = localDestination ?: return@runCatching
+                val identity = rotation.identity(candidate.uri) ?: return@runCatching
+                if (identity.device != original.device || identity.inode != original.inode) return@runCatching
                 val truncated = archive.confirmedShortWrite(
                     open = { context.contentResolver.openBackupInput(candidate.uri, caller::ensureActive).source() },
                     checkCancelled = caller::ensureActive,
                 )
                 caller.ensureActive()
-                if (truncated && !candidate.delete()) logcat(LogPriority.WARN) { "Incomplete backup retained" }
+                if (truncated && !rotation.remove(candidate.uri, identity, caller::ensureActive)) {
+                    logcat(LogPriority.WARN) { "Incomplete backup retained" }
+                }
             }
             // KMK <--
             throw e

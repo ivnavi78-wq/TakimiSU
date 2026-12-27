@@ -23,7 +23,7 @@ internal suspend fun writeNewDocument(
     writeVerifiedDocument(
         payload,
         read = { resolver.openBackupInput(uri, caller::ensureActive) },
-        write = { resolver.openOutputStream(uri, "wt") ?: throw IOException("Document output unavailable") },
+        write = { resolver.openBackupOutput(uri, caller::ensureActive, mode = "wt") },
         checkActive = {
             caller.ensureActive()
             checkPermission()

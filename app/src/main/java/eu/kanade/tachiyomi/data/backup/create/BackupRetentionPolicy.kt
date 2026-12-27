@@ -3,7 +3,23 @@ package eu.kanade.tachiyomi.data.backup.create
 /** Only prune older owned candidates after enough newer copies have been decoded. */
 internal object BackupRetentionPolicy {
     // KMK --> The same document can be exposed as a plain URI and a tree URI.
-    data class Document(val id: String, val name: String, val modified: Long, val bytes: Long)
+    data class Identity(
+        val device: Long,
+        val inode: Long,
+        val bytes: Long,
+        val modifiedSeconds: Long,
+        val modifiedNanos: Long,
+        val changedSeconds: Long,
+        val changedNanos: Long,
+    )
+
+    data class Document(
+        val id: String,
+        val name: String,
+        val modified: Long,
+        val bytes: Long,
+        val identity: Identity? = null,
+    )
 
     /** Only an unambiguous, published and unchanged directory can authorize a deletion. */
     fun candidates(files: Collection<Document>, current: String): List<Document> {
@@ -15,23 +31,52 @@ internal object BackupRetentionPolicy {
             .sortedWith(compareByDescending<Document> { it.modified }.thenByDescending { it.name })
     }
 
-    fun <T> verifiedRemovals(
+    fun <T> rotate(
         current: String,
         keepExisting: Int,
         inventory: () -> Map<Document, T>,
         checkCancelled: () -> Unit,
         isValid: (T) -> Boolean,
-    ): List<T> {
+        remove: (Document, T) -> Boolean,
+    ) {
         checkCancelled()
         val before = inventory()
-        val planned = removable(candidates(before.keys, current), keepExisting, checkCancelled) {
-            isValid(before.getValue(it))
+        val files = candidates(before.keys, current)
+        val planned = removable(files, keepExisting, checkCancelled) { isValid(before.getValue(it)) }
+        if (planned.isEmpty()) return
+        val expected = before.keys.toMutableSet()
+        // Bound decoding even if a directory contains years of files. Leave unrecognised, broken
+        // and differently scoped archives alone, including those older than the retained copies.
+        for (document in planned.take(12)) {
+            checkCancelled()
+            if (!isValid(before.getValue(document))) continue
+            checkCancelled()
+            val fresh = inventory()
+            if (fresh.keys != expected) return
+            checkCancelled()
+            if (!remove(document, fresh.getValue(document))) return
+            expected.remove(document)
         }
-        if (planned.isEmpty()) return emptyList()
+    }
+
+    fun <T> removeIfUnchanged(
+        original: T,
+        expected: Identity,
+        checkCancelled: () -> Unit,
+        identity: (T) -> Identity?,
+        detach: (T) -> T?,
+        delete: (T) -> Boolean,
+    ): Boolean {
         checkCancelled()
-        val after = inventory()
-        if (before.keys != after.keys) return emptyList()
-        return planned.map(after::getValue)
+        if (identity(original) != expected) return false
+        checkCancelled()
+        val isolated = detach(original) ?: return false
+        if (isolated == original) return false
+        checkCancelled()
+        // Rename changes ctime. The file object, payload size and precise mtime must survive.
+        val moved = identity(isolated) ?: return false
+        if (moved != expected.copy(changedSeconds = moved.changedSeconds, changedNanos = moved.changedNanos)) return false
+        return delete(isolated)
     }
     // KMK <--
 

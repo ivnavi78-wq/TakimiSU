@@ -52,7 +52,8 @@ public final class Documents extends DocumentsProvider {
 
     static final java.util.List<String> OUTPUTS = java.util.List.of(
         "verified", "short", "corrupt", "extra", "unavailable", "open-failed", "native", "native-short", "native-swapped-short", "stalled", "failed-pipe",
-        "blocked-open", "cancel-open", "paced", "close", "native-close", "native-replaced", "native-denied", "native-cancel", "previous", "interrupted"
+        "blocked-open", "cancel-open", "paced", "close", "native-close", "native-replaced", "native-denied", "native-cancel", "previous", "interrupted",
+        "native-died", "blocked-write", "cancel-write", "full-pipe"
     );
     private volatile boolean verificationStarted;
     private volatile String opening;
@@ -103,6 +104,14 @@ public final class Documents extends DocumentsProvider {
             } catch (IOException ignored) {
                 // The test also asserts the exact persisted prefix through a second, independent read.
             } finally {
+                if ("native-died".equals(id)) {
+                    // The client has closed the pipe. Simulate losing the provider before the last
+                    // byte and the commit acknowledgement. Only the fixture APK may terminate here.
+                    String fixture = getContext().getPackageName();
+                    if (fixture.endsWith(".test") && fixture.equals(android.app.Application.getProcessName())) {
+                        android.os.Process.killProcess(android.os.Process.myPid());
+                    }
+                }
                 committed.countDown();
             }
         }, "short-upload").start();
@@ -154,7 +163,8 @@ public final class Documents extends DocumentsProvider {
             switch (column) {
                 case "root_id": row.add("r7a"); break;
                 case Document.COLUMN_SUMMARY:
-                    if (id.endsWith("-open")) row.add(opening);
+                    if (id.endsWith("-open") || id.endsWith("-write")) row.add(opening);
+                    else if ("native-died".equals(id)) row.add(Integer.toString(android.os.Process.myPid()));
                     else row.add("native-cancel".equals(id) && verificationStarted ? "verifying" : null);
                     break;
                 case "document_id": row.add(directory ? "root" : id); break;
@@ -269,7 +279,15 @@ public final class Documents extends DocumentsProvider {
             }
             try {
                 if ("native-cancel".equals(id)) verificationStarted = false;
-                if (id.endsWith("short")) return shortUpload(id, file);
+                if (id.endsWith("-write")) return waitForCancellation(signal);
+                if ("full-pipe".equals(id)) {
+                    ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                        try { pipe[0].close(); } catch (IOException ignored) {}
+                    }, 10000);
+                    return pipe[1];
+                }
+                if (id.endsWith("short") || "native-died".equals(id)) return shortUpload(id, file);
                 if (id.endsWith("close") || "native-replaced".equals(id)) return observedUpload(id, file, mode);
             } catch (IOException e) {
                 throw new FileNotFoundException("Could not open upload");
