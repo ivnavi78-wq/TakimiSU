@@ -5,6 +5,8 @@ import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
+import eu.kanade.tachiyomi.data.library.LibraryFetchBudget
+import eu.kanade.tachiyomi.data.library.LibraryFetchDeadline
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
 import eu.kanade.tachiyomi.source.Source
@@ -34,6 +36,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.MigrateMangaUseCase
+import mihon.domain.source.interactor.UpdateMangaFromRemote
 import org.junit.Test
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
@@ -407,6 +410,27 @@ class RadarDemandTest {
                 Manga.create().copy(source = match.sourceId, url = match.remoteUrl, ogTitle = match.remoteTitle),
                 updateInfo = false,
             )
+            // A stalled second probe must release the URL and leave both entries intact for a retry.
+            source.hold = true
+            try {
+                withTimeout(10_000L) {
+                    var failure: Exception? = null
+                    val probe = Injekt.get<UpdateMangaFromRemote>().probeDonorChapters(
+                        source,
+                        destination,
+                        onSourceFailure = { failure = it },
+                        budget = LibraryFetchBudget(totalMillis = 2_000L),
+                    )
+                    check(probe.exceptionOrNull() is LibraryFetchDeadline && failure === probe.exceptionOrNull())
+                    check(source.entered.isCompleted && source.exited.isCompleted && !source.resume.isCompleted)
+                    check(chapters.awaitStrict(destination.id, applyFilter = false).isEmpty())
+                    check(lookup.await(row.url, source.id)?.favorite == true)
+                    check(lookup.await(destination.url, source.id)?.favorite == false)
+                }
+            } finally {
+                source.hold = false
+                source.resume.complete(Unit)
+            }
             Injekt.get<MigrateMangaUseCase>().migrateVerifiedRadar(primary, destination, setOf(MigrationFlag.CHAPTER))
             check(lookup.await(row.url, source.id)?.favorite == false)
             val migrated = checkNotNull(lookup.await(match.remoteUrl, source.id))

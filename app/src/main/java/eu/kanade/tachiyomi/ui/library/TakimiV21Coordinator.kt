@@ -1560,13 +1560,9 @@ object TakimiV21Coordinator {
                     runBridgeCatching {
                         eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false, foreground = true) {
                             SourceRateLimiter.withPermitOrDefer(bridgeSourceId, SourceRequestPriority.USER_ACTION) {
-                                Injekt.get<UpdateMangaFromRemote>().invoke(
-                                    source = bridgeSource,
-                                    manga = donorManga,
-                                    fetchDetails = false,
-                                    fetchChapters = true,
-                                    manualFetch = true,
-                                ).getOrThrow()
+                                // KMK -->
+                                Injekt.get<UpdateMangaFromRemote>().probeDonorChapters(source = bridgeSource, manga = donorManga).getOrThrow()
+                                // KMK <--
                             }
                         }
                     }
@@ -1838,13 +1834,9 @@ object TakimiV21Coordinator {
                                     val refreshed = runBridgeCatching {
                                         eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false) {
                                             SourceRateLimiter.withPermitOrDefer(repairedSource.id, SourceRequestPriority.USER_ACTION) {
-                                                updateFromRemote(
-                                                    source = repairedSource,
-                                                    manga = repairedDonor,
-                                                    fetchDetails = false,
-                                                    fetchChapters = true,
-                                                    manualFetch = true,
-                                                ).getOrThrow()
+                                                // KMK -->
+                                                updateFromRemote.probeDonorChapters(source = repairedSource, manga = repairedDonor).getOrThrow()
+                                                // KMK <--
                                             }
                                         }
                                     }
@@ -2068,13 +2060,9 @@ object TakimiV21Coordinator {
                 val refreshed = runBridgeCatching {
                     eu.kanade.tachiyomi.data.library.LibraryUpdateJob.withRadarNetworkAccess(automatic = false, foreground = true) {
                         SourceRateLimiter.withPermitOrDefer(donorSource.id, SourceRequestPriority.USER_ACTION) {
-                            updateFromRemote(
-                                source = donorSource,
-                                manga = donorManga,
-                                fetchDetails = false,
-                                fetchChapters = true,
-                                manualFetch = true,
-                            ).getOrThrow()
+                            // KMK -->
+                            updateFromRemote.probeDonorChapters(source = donorSource, manga = donorManga).getOrThrow()
+                            // KMK <--
                         }
                     }
                 }

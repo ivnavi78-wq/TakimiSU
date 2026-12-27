@@ -143,11 +143,12 @@ class UpdateMangaFromRemote(
     }
     // KMK <--
 
-    /** Report only failures from the extension fetch, not from local persistence or chapter sync. */
-    suspend fun probeDonorChapters(
+    // KMK --> Bound the second fetch after Radar finds a donor. Never time out local chapter writes.
+    internal suspend fun probeDonorChapters(
         source: Source,
         manga: Manga,
-        onSourceFailure: (Exception) -> Unit,
+        onSourceFailure: (Exception) -> Unit = {},
+        budget: LibraryFetchBudget = LibraryFetchBudget(totalMillis = 60_000L, idleMillis = 20_000L),
     ): Result<RemoteMangaUpdate> = updateWithSource(
         source,
         manga,
@@ -157,7 +158,9 @@ class UpdateMangaFromRemote(
         Pair(0, 0),
         {},
         onSourceFailure,
+        donorBudget = budget,
     )
+    // KMK <--
 
     // KMK --> A removed, reassigned or newly excluded title is skipped without reporting a broken source.
     internal class StaleLibraryEntry : Exception()
@@ -193,6 +196,9 @@ class UpdateMangaFromRemote(
         phaseTimings: LibrarySourcePhaseTimings? = null,
         libraryRefresh: Boolean = false,
         automatic: Boolean = false,
+        // KMK -->
+        donorBudget: LibraryFetchBudget? = null,
+        // KMK <--
     ): Result<RemoteMangaUpdate> {
         return try {
             val chapters = phaseTimings.measurePhase(Phase.CHAPTER_SNAPSHOT) { readChapterSnapshot(manga.id) }
@@ -207,19 +213,18 @@ class UpdateMangaFromRemote(
                     return withContext(plan) { fetch() }
                 }
                 // KMK <--
-                // KMK --> Waiting for a foreground lookup is not time spent fetching the library title.
-                MangaUpdateAccess.run(source, manga.url) {
+                // KMK --> Library waits for the URL outside its deadline. Donor probes also bound that wait.
+                val branch = if (fetchChapters && remanga) {
+                    when (source.javaClass.superclass?.name) {
+                        MangaUpdateAccess.KEI_SOURCE -> ChapterBranchRefresh(detailsRequested = fetchDetails)
+                        HttpSource::class.java.name -> ChapterBranchRefresh(legacy = true, detailsRequested = fetchDetails)
+                        else -> null
+                    }
+                } else {
+                    null
+                }
+                suspend fun lockedFetch() = MangaUpdateAccess.run(source, manga.url) {
                     phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
-                        // KMK --> The timer belongs only to the network phase, never to database writes.
-                        val branch = if (fetchChapters && remanga) {
-                            when (source.javaClass.superclass?.name) {
-                                MangaUpdateAccess.KEI_SOURCE -> ChapterBranchRefresh(detailsRequested = fetchDetails)
-                                HttpSource::class.java.name -> ChapterBranchRefresh(legacy = true, detailsRequested = fetchDetails)
-                                else -> null
-                            }
-                        } else {
-                            null
-                        }
                         suspend fun fetchWithBranchCheck(priority: SourceRequestPriority): SMangaUpdate {
                             if (branch == null) return plannedFetch()
                             return branch.fetch(loadChapters = { plannedFetch() }) {
@@ -228,8 +233,8 @@ class UpdateMangaFromRemote(
                                 }
                             }
                         }
-                        // Manual card loads and donor probes have no library deadline, but the
-                        // same endpoint distinction applies. Never record a branch as a lost title.
+                        // Keep the donor watchdog and branch observer active across both ReManga requests.
+                        if (donorBudget != null) return@measurePhase fetchWithBranchCheck(SourceRequestPriority.USER_ACTION)
                         if (budget == null) {
                             if (branch == null) return@measurePhase plannedFetch()
                             return@measurePhase LibraryCallCancellation.duringFetch(onNotFound = branch::observe) {
@@ -256,8 +261,12 @@ class UpdateMangaFromRemote(
                         } finally {
                             sample?.finish(deadline, successful)
                         }
-                        // KMK <--
                     }
+                }
+                if (donorBudget != null) {
+                    donorBudget.run(onNotFound = { branch?.observe(it) }) { lockedFetch() }
+                } else {
+                    lockedFetch()
                 }
                 // KMK <--
             } catch (e: kotlinx.coroutines.CancellationException) {
