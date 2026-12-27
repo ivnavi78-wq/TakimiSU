@@ -302,18 +302,24 @@ class SourceRadar(
         suggestions: () -> List<SManga> = { emptyList() },
         relatedPage: (String) -> List<SManga>? = { null },
         suggestionsOnly: Boolean = false,
+        batchSourceCounts: Map<Long, Int>? = null,
+        onCurrentSourceChecked: (() -> Unit)? = null,
         onPartial: ((RadarScanResult) -> Unit)? = null,
     ): RadarScanResult? {
+        // The panel checks a read-only snapshot. A slow, unrelated catalogue must not hold its title lock.
+        if (suggestionsOnly) {
+            return scanUnlocked(manga, force, replacementMode, automatic, suggestions, relatedPage, true, null, null, onPartial)
+        }
         suspend fun scan(): RadarScanResult? = scanLocks.withLock<RadarScanResult?>(
             manga.id,
             foreground = force && !automatic && onPartial != null,
             superseded = null,
         ) {
             try {
-                scanUnlocked(manga, force, replacementMode, automatic, suggestions, relatedPage, suggestionsOnly, onPartial)
+                scanUnlocked(manga, force, replacementMode, automatic, suggestions, relatedPage, false, batchSourceCounts, onCurrentSourceChecked, onPartial)
             } catch (e: CancellationException) {
                 // Only the scan holding this title's lock may clear its progress.
-                if (!suggestionsOnly) setStatus(manga.id, null)
+                setStatus(manga.id, null)
                 throw e
             }
         }
@@ -333,6 +339,8 @@ class SourceRadar(
         suggestions: () -> List<SManga>,
         relatedPage: (String) -> List<SManga>?,
         suggestionsOnly: Boolean,
+        batchSourceCounts: Map<Long, Int>?,
+        onCurrentSourceChecked: (() -> Unit)?,
         onPartial: ((RadarScanResult) -> Unit)?,
     ): RadarScanResult? = withIOContext {
         fun reportStatus(id: Long, message: String?) {
@@ -350,11 +358,11 @@ class SourceRadar(
             detectedCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE
         // A manual request can find a replacement on the current site even without a saved HTTP error.
         // In particular, some extensions combine 404 and a login hint. This never authorizes auto-repair.
-        val inspectMissingLink = onPartial != null && detectedErrMsg != null &&
+        val inspectMissingLink = detectedErrMsg != null &&
             RadarErrorPolicy.classify(detectedErrMsg) == RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT
         // KMK --> A late suggestion can be checked without starting another search of the catalogues.
-        val allowSameSourceFix = suggestionsOnly || interactive || inspectMissingLink || detectedCategory == RadarErrorCategory.URL_OR_404
-        if (suggestionsOnly && !hasSuggestion(manga, suggestions())) return@withIOContext null
+        val allowSameSourceFix = suggestionsOnly || (force && !automatic) || inspectMissingLink || detectedCategory == RadarErrorCategory.URL_OR_404
+        if (suggestionsOnly && suggestionCandidates(manga, suggestions()).isEmpty()) return@withIOContext null
         // KMK <--
 
         // The UI and batch caller may supply scanlator-filtered or outdated chapters.
@@ -371,7 +379,7 @@ class SourceRadar(
                 digest.update(bytes)
             }
             // KMK -->
-            add("radar-identity-coverage-v8")
+            add("radar-identity-coverage-v9")
             add(allowSameSourceFix)
             if (suggestionsOnly) add("suggestions-only")
             add(inspectMissingLink)
@@ -515,7 +523,7 @@ class SourceRadar(
         val priorityTokens = getPrioritySourceTokens(preferenceStore)
 
         // Don't materialize the whole library for every button tap.
-        val librarySourceCounts = if (interactive || suggestionsOnly) {
+        val librarySourceCounts = batchSourceCounts ?: if (interactive || suggestionsOnly) {
             emptyMap()
         } else {
             runCatching {
@@ -639,12 +647,15 @@ class SourceRadar(
             .thenBy { candidate -> candidateSources.indexOfFirst { it.id == candidate.sourceId } }
         fun rankedMatch() = bestMatch?.copy(alternatives = foundAlternatives.toList())
 
+        var unresolved = 0
         fun visibleReview() = review?.takeIf {
             val winner = bestMatch
-            winner == null || (it.candidate.sourceId != winner.sourceId && it.candidate.remoteMaxChapter > winner.continuationEnd)
+            it.reason == RadarReviewReason.MULTIPLE_LINKS || winner == null ||
+                (it.candidate.sourceId != winner.sourceId && it.candidate.remoteMaxChapter > winner.continuationEnd)
         }
 
-        suspend fun probe(candidateSource: CatalogueSource): Pair<Exception?, RemoteChapterHit?> {
+        suspend fun probe(candidateSource: CatalogueSource): ProbeResult {
+            var choices: List<RemoteChapterHit>? = null
             var sourceError: Exception? = null
             var completedNormally = false
             val remoteHit = withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
@@ -727,7 +738,8 @@ class SourceRadar(
                         suggestions = if (candidateSource.id == manga.source) suggestions else null,
                         alreadyProbed = preferredHit?.manga?.url,
                         useful = ::useful,
-                    ) ?: preferredHit
+                        onAmbiguous = { choices = it },
+                    ) ?: preferredHit?.takeIf { choices == null }
                     completedNormally = true
                     res
                 } catch (e: CancellationException) {
@@ -746,11 +758,11 @@ class SourceRadar(
                 sourceError = RadarSourceTimeout()
                 // KMK <--
             }
-            return sourceError to remoteHit
+            return ProbeResult(sourceError, remoteHit, choices)
         }
 
-        suspend fun accept(candidateSource: CatalogueSource, outcome: Pair<Exception?, RemoteChapterHit?>) {
-            val (sourceError, remoteHit) = outcome
+        suspend fun accept(candidateSource: CatalogueSource, outcome: ProbeResult) {
+            val (sourceError, remoteHit, choices) = outcome
             currentCoroutineContext().ensureActive()
             checkedSources++
             if (sourceError != null) {
@@ -769,6 +781,40 @@ class SourceRadar(
             } else {
                 recordSourceSuccess(candidateSource.id)
             }
+            // KMK --> Do not turn two live addresses into an empty result or an automatic replacement.
+            if (choices != null) {
+                reasons["multiple_links"] = (reasons["multiple_links"] ?: 0) + 1
+                if (choices.isEmpty()) {
+                    unresolved++
+                    return
+                }
+                matchedSources++
+                val prior = review?.takeIf { it.reason == RadarReviewReason.MULTIPLE_LINKS }?.candidate?.alternatives.orEmpty()
+                val links = (
+                    prior + choices.map { hit ->
+                        RadarAlternative(
+                            candidateSource.id,
+                            candidateSource.name,
+                            hit.series.maximum,
+                            0,
+                            hit.manga.url,
+                            hit.manga.title,
+                            hit.manga.thumbnail_url,
+                        )
+                    }
+                    ).sortedWith(order)
+                val first = links.first()
+                review = RadarReview(
+                    RadarMatch(
+                        manga.id, first.sourceId, first.sourceName, searchTitle, currentMax,
+                        first.remoteMaxChapter, 0, System.currentTimeMillis(),
+                        first.remoteUrl, first.remoteTitle, first.remoteThumbnailUrl, links,
+                    ),
+                    RadarReviewReason.MULTIPLE_LINKS,
+                )
+                return
+            }
+            // KMK <--
             if (remoteHit == null) {
                 // KMK -->
                 reasons["unmatched"] = (reasons["unmatched"] ?: 0) + 1
@@ -824,7 +870,9 @@ class SourceRadar(
             if (reason != null) {
                 val label = reason.name.lowercase()
                 reasons[label] = (reasons[label] ?: 0) + 1
-                if (remoteMax > (review?.candidate?.remoteMaxChapter ?: 0.0) && remoteSManga.url.isNotBlank()) {
+                if (review?.reason != RadarReviewReason.MULTIPLE_LINKS &&
+                    remoteMax > (review?.candidate?.remoteMaxChapter ?: 0.0) && remoteSManga.url.isNotBlank()
+                ) {
                     review = RadarReview(candidate(candidateSource.name), reason)
                 }
             }
@@ -901,6 +949,7 @@ class SourceRadar(
                         currentCoroutineContext().ensureActive()
                         onPartial(RadarScanResult(rankedMatch(), visibleReview(), incomplete = true))
                     }
+                    if (source.id == manga.source) onCurrentSourceChecked?.invoke()
                     if (onPartial != null || bestMatch == null) {
                         reportStatus(manga.id, "Проверено $checkedSources/${candidateSources.size} ист. (совпадений: $matchedSources)...")
                     }
@@ -919,7 +968,7 @@ class SourceRadar(
         val unavailable = failedSources + deferredSources.size
         if (deferredSources.isNotEmpty()) reasons["deferred"] = deferredSources.size
         // KMK <--
-        if (bestMatch != null) {
+        if (bestMatch != null || review?.reason == RadarReviewReason.MULTIPLE_LINKS) {
             reportStatus(manga.id, null)
         } else {
             val localStr = if (currentMax % 1.0 == 0.0) currentMax.toInt().toString() else currentMax.toString()
@@ -945,6 +994,7 @@ class SourceRadar(
             }
             // KMK -->
             val headline = when {
+                unresolved > 0 -> Injekt.get<Application>().stringResource(KMR.strings.takimi_radar_too_many_links)
                 unavailable > 0 -> Injekt.get<Application>().stringResource(KMR.strings.takimi_radar_partial, unavailable)
                 !effectiveReplacement && !hasGaps && matchedSources > 0 && highestRemoteSeen <= currentMax ->
                     Injekt.get<Application>().stringResource(KMR.strings.takimi_radar_up_to_date)
@@ -966,12 +1016,16 @@ class SourceRadar(
             bestMatch,
             visibleReview(),
             reasons = reasons + mapOf("checked" to checkedSources, "matched" to matchedSources, "failed" to failedSources),
-            incomplete = unavailable > 0,
+            incomplete = unavailable > 0 || unresolved > 0,
         )
         // A check of already displayed cards must never replace a full scan or its negative cache.
         if (suggestionsOnly) return@withIOContext result
         // A partial or failed scan is not proof that no donor exists.
-        if ((bestMatch != null && unavailable == 0) || RadarCachePolicy.canCacheNegative(checkedSources, candidateSources.size, failedSources, deferredSources.size)) {
+        if (!result.incomplete && (
+                bestMatch != null ||
+                    RadarCachePolicy.canCacheNegative(checkedSources, candidateSources.size, failedSources, deferredSources.size)
+                )
+        ) {
             if (!saveCache(manga, result, initialSignature, initialEpoch, remember = !effectiveReplacement)) {
                 return@withIOContext null
             }
@@ -1066,12 +1120,12 @@ class SourceRadar(
         )
     }
 
-    private fun hasSuggestion(manga: Manga, cards: List<SManga>): Boolean {
+    internal fun suggestionCandidates(manga: Manga, cards: List<SManga>): List<SManga> {
         val titles = manga.workTitles()
-        return cards.any {
+        return cards.asSequence().filter {
             it.url.isNotBlank() && it.url != manga.url && !isLikelyWrongEdition(it.title, titles) &&
-                TakimiTitleEngine.bestMatch(candidateIdentityTitles(it), titles) != TakimiTitleEngine.Match.NONE
-        }
+                titleMatchScore(it, titles) >= 0.98
+        }.distinctBy { it.url }.take(4).toList()
     }
     // KMK <--
 
@@ -1106,6 +1160,12 @@ class SourceRadar(
     }
 
     // KMK -->
+    private data class ProbeResult(
+        val error: Exception?,
+        val hit: RemoteChapterHit?,
+        val choices: List<RemoteChapterHit>?,
+    )
+
     private data class RemoteChapterHit(
         val series: RadarChapterPolicy.Series,
         val manga: SManga,
@@ -1127,6 +1187,7 @@ class SourceRadar(
         inspectGuestLinks: Boolean = false,
         relatedPage: ((String) -> List<SManga>?)? = null,
         useful: (RemoteChapterHit) -> Boolean = { true },
+        onAmbiguous: (List<RemoteChapterHit>) -> Unit = {},
     ): RemoteChapterHit? {
         val referenceTitles = expectedTitles.filter { it.isNotBlank() }.distinct()
         val checked = hashSetOf<String>()
@@ -1152,6 +1213,7 @@ class SourceRadar(
             // details budget before the actual search. Never settle an exact tie by response order.
             if (fromSuggestions && exact.isEmpty()) return emptyList()
             if (exact.size > minOf(3, detailsBudget)) {
+                onAmbiguous(emptyList())
                 ambiguous = true
                 return emptyList()
             }
@@ -1196,10 +1258,16 @@ class SourceRadar(
             val live = cards.mapNotNull { chapters(it, query ?: it.title) }
             val matches = live.filter(useful)
             if (matches.size > 1) {
+                onAmbiguous(matches)
                 ambiguous = true
                 return null
             }
             if (matches.isNotEmpty()) return matches.single()
+            if (live.size > 1 && (inspectLinks || excludeUrl != null)) {
+                onAmbiguous(live)
+                ambiguous = true
+                return null
+            }
             val other = live.singleOrNull() ?: return null
             if (other.series.maximum > (fallback?.series?.maximum ?: 0.0)) fallback = other
             return null
@@ -1227,7 +1295,8 @@ class SourceRadar(
             resolve(confirm(page, fromSuggestions = false), query)?.let { return it }
             if (ambiguous) return null
         }
-        lastError?.let { throw it }
+        // A failed optional alias must not hide a usable link verified earlier in the same scan.
+        if (fallback == null) lastError?.let { throw it }
         return fallback
     }
 
@@ -1259,6 +1328,9 @@ class SourceRadar(
                         chapters = emptyList(),
                         fetchDetails = false,
                         fetchChapters = true,
+                        // KMK -->
+                        priority = priority,
+                        // KMK <--
                     ).chapters.map { it.name to it.chapter_number.toDouble() }
                 }
             }
@@ -2284,14 +2356,17 @@ class SourceRadar(
                     sourceManager = sourceManager,
                 )
 
-                val candidates = runCatching { getLibraryManga.await() }
+                val library = runCatching { getLibraryManga.await() }
                     .onFailure {
                         if (it is CancellationException || it !is Exception) throw it
                         currentCoroutineContext().ensureActive()
                     }
                     .getOrDefault(emptyList())
                     .distinctBy { it.manga.id }
-                    .filter { it.manga.id in idSet }
+                // KMK --> One source histogram per batch instead of one full library query per title.
+                val sourceCounts = library.groupingBy { it.manga.source }.eachCount()
+                // KMK <--
+                val candidates = library.filter { it.manga.id in idSet }
 
                 _batchState.value = RadarBatchState(
                     isRunning = true,
@@ -2308,11 +2383,12 @@ class SourceRadar(
                     for ((index, libManga) in candidates.withIndex()) {
                         // KMK -->
                         val match = runCatching {
-                            radar.scanIfNeeded(
+                            radar.scanWithDetails(
                                 manga = libManga.manga,
-                                // KMK <--
                                 force = true,
-                            )
+                                batchSourceCounts = sourceCounts,
+                            )?.match
+                            // KMK <--
                         }.onFailure {
                             if (it is CancellationException || it !is Exception) throw it
                             currentCoroutineContext().ensureActive()
@@ -2419,22 +2495,25 @@ class SourceRadar(
                     .mapNotNull { it.toLongOrNull() }
                     .toSet()
 
-                val candidates = runCatching { getLibraryManga.await() }
+                val library = runCatching { getLibraryManga.await() }
                     .onFailure {
                         if (it is CancellationException || it !is Exception) throw it
                         currentCoroutineContext().ensureActive()
                     }
                     .getOrDefault(emptyList())
                     .distinctBy { it.manga.id }
-                    .filter { libManga ->
-                        val inAllowedCategory = allowedCatIds.isEmpty() ||
-                            libManga.categories.any { it in allowedCatIds } ||
-                            (0L in allowedCatIds && libManga.categories.isEmpty())
-                        inAllowedCategory &&
-                            libManga.manga.source != 0L &&
-                            libManga.manga.source != MERGED_SOURCE_ID &&
-                            !radar.isMangaIgnored(libManga.manga.id)
-                    }
+                // KMK --> One source histogram per batch instead of one full library query per title.
+                val sourceCounts = library.groupingBy { it.manga.source }.eachCount()
+                // KMK <--
+                val candidates = library.filter { libManga ->
+                    val inAllowedCategory = allowedCatIds.isEmpty() ||
+                        libManga.categories.any { it in allowedCatIds } ||
+                        (0L in allowedCatIds && libManga.categories.isEmpty())
+                    inAllowedCategory &&
+                        libManga.manga.source != 0L &&
+                        libManga.manga.source != MERGED_SOURCE_ID &&
+                        !radar.isMangaIgnored(libManga.manga.id)
+                }
 
                 _batchState.value = RadarBatchState(
                     isRunning = true,
@@ -2459,12 +2538,13 @@ class SourceRadar(
                         }
                         // KMK -->
                         val match = runCatching {
-                            radar.scanIfNeeded(
+                            radar.scanWithDetails(
                                 manga = libManga.manga,
-                                // KMK <--
                                 force = false,
                                 automatic = automatic,
-                            )
+                                batchSourceCounts = sourceCounts,
+                            )?.match
+                            // KMK <--
                         }.onFailure {
                             if (it is CancellationException || it !is Exception) throw it
                             currentCoroutineContext().ensureActive()

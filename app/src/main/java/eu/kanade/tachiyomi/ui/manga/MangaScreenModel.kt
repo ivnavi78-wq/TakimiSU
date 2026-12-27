@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.util.fastAny
 import androidx.lifecycle.Lifecycle
@@ -86,7 +85,10 @@ import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
@@ -286,6 +288,9 @@ class MangaScreenModel(
     private var radarCheckJob: Job? = null
     private var radarManualRequest = false
     private var suggestionCheckJob: Job? = null
+    private var suggestionUrls = emptySet<String>()
+    private var currentSourceCheck: CompletableDeferred<Unit>? = null
+    private var radarDismissed = false
     private val sourceRadar by lazy {
         SourceRadar(
             preferenceStore = preferenceStore,
@@ -1293,18 +1298,21 @@ class MangaScreenModel(
                                 .let { networkToLocalManga(manga = it, updateInfo = false) }
                         }
 
-                        updateSuccessState { successState ->
-                            val relatedMangaCollection =
-                                successState.relatedMangaCollection
-                                    ?.toMutableStateList()
-                                    ?.apply { add(relatedManga) }
-                                    ?: listOf(relatedManga)
-                            successState.copy(relatedMangaCollection = relatedMangaCollection)
+                        updateSuccessState { live ->
+                            if (live.manga.id != state.manga.id || live.manga.source != state.manga.source ||
+                                live.manga.url != state.manga.url || live.source !== state.source
+                            ) {
+                                live
+                            } else {
+                                live.copy(relatedMangaCollection = live.relatedMangaCollection.orEmpty() + relatedManga)
+                            }
+                        }
+                        // Check a strong suggestion as soon as its row arrives. A slow keyword can finish later.
+                        if (sourceRadar.suggestionCandidates(state.manga, pair.second).isNotEmpty()) {
+                            checkPanelSuggestions(state.manga, onDemand)
                         }
                     }
                 }
-                // One bounded check after all workers finish, even if the card scan ended first.
-                checkFinishedSuggestions(state.manga)
             }
         } catch (e: CancellationException) {
             throw e
@@ -2121,31 +2129,48 @@ class MangaScreenModel(
             .map { it.toSManga() }
 
     @Synchronized
-    private fun checkFinishedSuggestions(expected: Manga) {
-        if (!expected.favorite || !sourceRadar.isAutoScanEnabled() || sourceRadar.isMangaIgnored(expected.id)) return
-        val previous = radarCheckJob
+    private fun checkPanelSuggestions(expected: Manga, onDemand: Boolean) {
+        if (radarDismissed || !expected.favorite || !sourceRadar.isAutoScanEnabled() || sourceRadar.isMangaIgnored(expected.id)) return
+        fun State.Success.belongsToCard(): Boolean =
+            manga.id == expected.id && manga.source == expected.source && manga.url == expected.url && manga.favorite
+        val live = successState?.takeIf { it.belongsToCard() } ?: return
+        val cards = sourceRadar.suggestionCandidates(live.manga, live.suggestionCards())
+        val urls = cards.mapTo(mutableSetOf()) { it.url }
+        if (urls.isEmpty() || urls == suggestionUrls) return
+        suggestionUrls = urls
         suggestionCheckJob?.cancel()
+        val overflow = cards.size > 3
+        updateSuccessState {
+            if (it.belongsToCard()) it.copy(panelMatch = null, panelReview = null, panelOverflow = overflow, radarCheckedEmpty = false) else it
+        }
+        if (overflow) return
+        val primary = currentSourceCheck
         suggestionCheckJob = screenModelScope.launchIO {
-            previous?.join()
-            if (previous?.isCancelled == true) return@launchIO
-            radarUiLock.withLock {
-                fun State.Success.acceptsSuggestion(): Boolean =
-                    this.manga.id == expected.id && this.manga.source == expected.source && this.manga.url == expected.url &&
-                        this.manga.favorite && radarMatch == null
-                val live = successState?.takeIf { it.acceptsSuggestion() } ?: return@withLock
-                val cards = live.suggestionCards()
-                if (cards.isEmpty()) return@withLock
-                val result = try {
-                    sourceRadar.scanWithDetails(live.manga, suggestions = { cards }, suggestionsOnly = true, onPartial = {})
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                } ?: return@withLock
-                if (result.match == null && (result.review == null || live.radarReview != null)) return@withLock
+            // The manual scan already probes this site. Recheck only previously unseen rows.
+            primary?.await()
+            val current = successState?.takeIf { it.belongsToCard() } ?: return@launchIO
+            val seen = current.catalogueMatch?.alternatives.orEmpty() + current.catalogueReview?.candidate?.alternatives.orEmpty()
+            if (urls.all { url -> seen.any { it.sourceId == current.manga.source && it.remoteUrl == url } }) return@launchIO
+            val result = try {
+                sourceRadar.scanWithDetails(
+                    current.manga,
+                    force = onDemand,
+                    suggestions = { cards },
+                    suggestionsOnly = true,
+                    onPartial = {},
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return@launchIO
+            if (result.match == null && result.review == null) return@launchIO
+            currentCoroutineContext().ensureActive()
+            synchronized(this@MangaScreenModel) {
+                if (radarDismissed || urls != suggestionUrls) return@synchronized
                 updateSuccessState {
-                    if (it.acceptsSuggestion()) {
-                        it.copy(radarMatch = result.match, radarReview = result.review, radarCheckedEmpty = false)
+                    if (it.belongsToCard() && it.source === current.source) {
+                        it.copy(panelMatch = result.match, panelReview = result.review, radarCheckedEmpty = false)
                     } else {
                         it
                     }
@@ -2156,6 +2181,8 @@ class MangaScreenModel(
 
     @Synchronized
     private fun stopRadarCheck() {
+        radarDismissed = true
+        suggestionUrls = emptySet()
         radarCheckJob?.cancel()
         suggestionCheckJob?.cancel()
     }
@@ -2166,18 +2193,24 @@ class MangaScreenModel(
         // KMK --> A new error may supersede the old automatic scan, never a user request.
         if (!force && radarCheckJob?.isActive == true && (!freshFailure || radarManualRequest)) return
         radarManualRequest = force
-        suggestionCheckJob?.cancel()
+        radarDismissed = false
+        if (force || freshFailure) {
+            suggestionUrls = emptySet()
+            suggestionCheckJob?.cancel()
+        }
         // KMK <--
         radarCheckJob?.cancel()
+        val primary = if (force) CompletableDeferred<Unit>() else null
+        currentSourceCheck = primary
         radarCheckJob = screenModelScope.launchIO {
-            radarUiLock.withLock { runRadarScan(manga, force) }
-        }
+            radarUiLock.withLock { runRadarScan(manga, force, primary) }
+        }.also { job -> job.invokeOnCompletion { primary?.complete(Unit) } }
     }
 
     // KMK -->
     fun dismissRadarMatch() {
         stopRadarCheck()
-        updateSuccessState { it.copy(radarMatch = null, radarReview = null, radarCheckedEmpty = false) }
+        updateSuccessState { it.copy(catalogueMatch = null, catalogueReview = null, panelMatch = null, panelReview = null, panelOverflow = false, radarCheckedEmpty = false) }
     }
 
     fun ignoreRadarManga() {
@@ -2226,7 +2259,7 @@ class MangaScreenModel(
             null
         }
         // KMK -->
-        updateSuccessState { it.copy(radarMatch = nextMatch, radarReview = null, radarCheckedEmpty = false) }
+        updateSuccessState { it.copy(catalogueMatch = nextMatch, catalogueReview = null, panelMatch = null, panelReview = null, panelOverflow = false, radarCheckedEmpty = false) }
         // KMK <--
     }
 
@@ -2328,7 +2361,7 @@ class MangaScreenModel(
         }
     }
 
-    private suspend fun runRadarScan(manga: Manga, force: Boolean) {
+    private suspend fun runRadarScan(manga: Manga, force: Boolean, primary: CompletableDeferred<Unit>?) {
         val timing = eu.kanade.tachiyomi.data.library.TakimiTimings.begin(
             if (force) {
                 eu.kanade.tachiyomi.data.library.TakimiTimings.Metric.RADAR_SCREEN_MANUAL
@@ -2351,8 +2384,11 @@ class MangaScreenModel(
                     it.copy(
                         isRadarChecking = true,
                         isManualRadarCheck = force,
-                        radarMatch = null,
-                        radarReview = null,
+                        catalogueMatch = null,
+                        catalogueReview = null,
+                        panelMatch = if (force) null else it.panelMatch,
+                        panelReview = if (force) null else it.panelReview,
+                        panelOverflow = !force && it.panelOverflow,
                         radarCheckedEmpty = false,
                     )
                 } else {
@@ -2369,9 +2405,10 @@ class MangaScreenModel(
                         ?.firstOrNull { it.keyword.sanitize().equals(query, ignoreCase = true) }
                         ?.mangaList?.map { it.toSManga() }
                 },
+                onCurrentSourceChecked = { primary?.complete(Unit) },
                 onPartial = { preview ->
                     updateSuccessState {
-                        if (sameIdentity(it)) it.copy(radarMatch = preview.match, radarReview = preview.review) else it
+                        if (sameIdentity(it)) it.copy(catalogueMatch = preview.match, catalogueReview = preview.review) else it
                     }
                 },
             )
@@ -2389,9 +2426,10 @@ class MangaScreenModel(
                 } else {
                     it.copy(
                         // KMK -->
-                        radarMatch = result?.match,
-                        radarReview = result?.review,
-                        radarCheckedEmpty = force && result?.match == null && result?.review == null,
+                        catalogueMatch = result?.match,
+                        catalogueReview = result?.review,
+                        radarCheckedEmpty = force && result != null && !result.incomplete &&
+                            result.match == null && result.review == null && it.panelMatch == null && it.panelReview == null,
                         // KMK <--
                     )
                 }
@@ -2466,9 +2504,12 @@ class MangaScreenModel(
             val seedColor: Color? = manga.asMangaCover().vibrantCoverColor?.let { Color(it) },
             // KMK <--
             // TakimiSU -->
-            val radarMatch: RadarMatch? = null,
             // KMK -->
-            val radarReview: RadarReview? = null,
+            val catalogueMatch: RadarMatch? = null,
+            val catalogueReview: RadarReview? = null,
+            val panelMatch: RadarMatch? = null,
+            val panelReview: RadarReview? = null,
+            val panelOverflow: Boolean = false,
             // KMK <--
             val isRadarChecking: Boolean = false,
             val isManualRadarCheck: Boolean = false,
@@ -2476,6 +2517,10 @@ class MangaScreenModel(
             // TakimiSU <--
         ) : State {
             // KMK -->
+            private val radarResults = RadarCardResults(catalogueMatch, catalogueReview).withPanel(panelMatch, panelReview, manga.source.takeIf { panelOverflow })
+            val radarMatch = radarResults.match
+            val radarReview = radarResults.review
+
             /**
              * a value of null will be treated as still loading, so if all searching were failed and won't update
              * 'relatedMangaCollection` then we should return empty list

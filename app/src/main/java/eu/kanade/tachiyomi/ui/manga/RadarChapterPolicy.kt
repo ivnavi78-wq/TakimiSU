@@ -4,7 +4,7 @@ import tachiyomi.domain.chapter.service.ChapterCoverage
 import tachiyomi.domain.chapter.service.ChapterIdentity
 
 // KMK -->
-enum class RadarReviewReason { NUMBERING, MISSING_BOUNDARY, MISSING_NEXT }
+enum class RadarReviewReason { NUMBERING, MISSING_BOUNDARY, MISSING_NEXT, MULTIPLE_LINKS }
 
 internal object RadarChapterPolicy {
     /** A read-only suggestion must not grant permission to repair a link or transfer progress. */

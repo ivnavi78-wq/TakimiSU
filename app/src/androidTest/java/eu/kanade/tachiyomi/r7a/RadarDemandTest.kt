@@ -254,6 +254,9 @@ class RadarDemandTest {
             }
             check(seen == listOf(source.id, fast.id))
             check(!slow.resume.isCompleted)
+            // KMK -->
+            verifyBridgeDonors(registry, original.first())
+            // KMK <--
         } finally {
             slow.resume.complete(Unit)
             source.volumeChapters = null
@@ -337,6 +340,8 @@ class RadarDemandTest {
                     }
                     val auto = radar.scanWithDetails(primary, force = false, suggestions = { listOf(stale) }, onPartial = {})
                     check(auto?.match?.remoteUrl == "/candidate" && auto.match?.aheadBy == 1 && !auto.cached)
+                    val batch = radar.scanWithDetails(primary, batchSourceCounts = mapOf(source.id to 1))
+                    check(batch?.match?.remoteUrl == "/candidate" && batch.match?.aheadBy == 1 && !batch.cached)
                     for (url in listOf("/outdated", "/missing-list")) {
                         val old = SManga.create().also {
                             it.url = url
@@ -366,6 +371,41 @@ class RadarDemandTest {
                 val result = radar.scanWithDetails(primary, force = true, suggestions = { listOf(other, suggestion) }, onPartial = {})
                 check(result?.match?.remoteUrl == suggestion.url.takeUnless { url == "/other-live" })
                 check(source.searches.get() == before)
+                if (url == "/other-live") {
+                    val review = checkNotNull(result?.review)
+                    check(review.reason == RadarReviewReason.MULTIPLE_LINKS)
+                    check(review.candidate.alternatives.map { it.remoteUrl }.toSet() == setOf(url, suggestion.url))
+                    check(primary.id !in SourceRadar.aheadMap.value && primary.id !in SourceRadar.matchMap.value)
+                }
+            }
+            val beforeCrowded = source.requests.get()
+            val crowded = (1..4).map { i ->
+                SManga.create().also {
+                    it.url = "/crowded/$i"
+                    it.title = suggestion.title
+                }
+            }
+            val pending = checkNotNull(radar.scanWithDetails(primary, force = true, suggestions = { crowded }, onPartial = {}))
+            check(pending.incomplete && pending.match == null && !pending.cached && source.requests.get() == beforeCrowded)
+            // The panel can confirm a fresh address while another catalogue is still waiting for chapters.
+            val slow = Donor(69).apply { hold = true }
+            registry.value = registry.value + (slow.id to slow)
+            try {
+                withTimeout(25_000L) {
+                    val checked = CompletableDeferred<Unit>()
+                    val scan = async {
+                        radar.scanWithDetails(primary, force = true, onCurrentSourceChecked = { checked.complete(Unit) }, onPartial = {})
+                    }
+                    slow.entered.await()
+                    checked.await()
+                    val beforePanel = source.searches.get()
+                    val panel = radar.scanWithDetails(primary, force = true, suggestionsOnly = true, suggestions = { listOf(suggestion) }, onPartial = {})
+                    check(panel?.match?.remoteUrl == suggestion.url && source.searches.get() == beforePanel && scan.isActive)
+                    scan.cancelAndJoin()
+                }
+            } finally {
+                slow.resume.complete(Unit)
+                registry.value = mapOf(source.id to source)
             }
             // The same word index as Suggestions is useful even if its panel is still loading.
             source.keywordOnly = true

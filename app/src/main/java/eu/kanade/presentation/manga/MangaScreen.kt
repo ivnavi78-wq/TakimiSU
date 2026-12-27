@@ -142,6 +142,7 @@ import eu.kanade.tachiyomi.ui.manga.RadarReviewReason
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
+import eu.kanade.tachiyomi.ui.manga.withAlternative
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import exh.metadata.MetadataUtil
 import exh.source.MERGED_SOURCE_ID
@@ -796,6 +797,7 @@ private fun MangaScreenSmallImpl(
                                 match = state.radarMatch,
                                 // KMK -->
                                 review = state.radarReview,
+                                panelOverflow = state.panelOverflow,
                                 isManualRadarCheck = state.isManualRadarCheck,
                                 // KMK <--
                                 isChecking = state.isRadarChecking,
@@ -1344,6 +1346,7 @@ private fun MangaScreenLargeImpl(
                                 match = state.radarMatch,
                                 // KMK -->
                                 review = state.radarReview,
+                                panelOverflow = state.panelOverflow,
                                 isManualRadarCheck = state.isManualRadarCheck,
                                 // KMK <--
                                 isChecking = state.isRadarChecking,
@@ -1722,17 +1725,6 @@ private fun onChapterItemClick(
 }
 
 // KMK -->
-private fun RadarMatch.withAlternative(alt: RadarAlternative) = copy(
-    sourceId = alt.sourceId,
-    sourceName = alt.sourceName,
-    remoteMaxChapter = alt.remoteMaxChapter,
-    aheadBy = alt.aheadBy,
-    remoteUrl = alt.remoteUrl,
-    remoteTitle = alt.remoteTitle,
-    remoteThumbnailUrl = alt.remoteThumbnailUrl,
-    coveredMissingChapters = alt.coveredMissingChapters,
-)
-
 private fun RadarMatch.forMissingChapters(gap: ChapterList.MissingCount): RadarMatch? {
     fun inRange(number: Int) = number > gap.lowerChapterNumber && number < gap.higherChapterNumber
     if (remoteUrl.isNotBlank() && coveredMissingChapters.any(::inRange)) return this
@@ -1758,9 +1750,42 @@ private fun RadarScanProgress(status: String?, found: Int) {
 }
 
 @Composable
-private fun RadarReviewText(review: RadarReview) {
+private fun RadarReviewText(review: RadarReview, onOpenSource: ((RadarMatch) -> Unit)?) {
     val candidate = review.candidate
     val numbers = remember { java.text.NumberFormat.getNumberInstance().apply { isGroupingUsed = false } }
+    val explanation = when (review.reason) {
+        RadarReviewReason.MULTIPLE_LINKS -> stringResource(KMR.strings.takimi_radar_multiple_links)
+        RadarReviewReason.NUMBERING -> stringResource(KMR.strings.takimi_radar_numbering)
+        RadarReviewReason.MISSING_BOUNDARY ->
+            stringResource(KMR.strings.takimi_radar_missing_boundary, candidate.currentMaxChapter.toInt())
+        RadarReviewReason.MISSING_NEXT ->
+            stringResource(KMR.strings.takimi_radar_missing_next, candidate.currentMaxChapter.toInt() + 1)
+    }
+    if (review.reason == RadarReviewReason.MULTIPLE_LINKS) {
+        Text(
+            text = explanation,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (onOpenSource != null) {
+            candidate.alternatives.forEachIndexed { index, alt ->
+                key(alt.sourceId, alt.remoteUrl) {
+                    TextButton(onClick = { onOpenSource(candidate.withAlternative(alt)) }) {
+                        Column {
+                            Text(stringResource(KMR.strings.takimi_radar_inspect_link, index + 1, alt.sourceName, numbers.format(alt.remoteMaxChapter)))
+                            Text(
+                                alt.remoteTitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     Text(
         text = stringResource(
             KMR.strings.takimi_radar_review,
@@ -1772,13 +1797,7 @@ private fun RadarReviewText(review: RadarReview) {
         color = MaterialTheme.colorScheme.primary,
     )
     Text(
-        text = when (review.reason) {
-            RadarReviewReason.NUMBERING -> stringResource(KMR.strings.takimi_radar_numbering)
-            RadarReviewReason.MISSING_BOUNDARY ->
-                stringResource(KMR.strings.takimi_radar_missing_boundary, candidate.currentMaxChapter.toInt())
-            RadarReviewReason.MISSING_NEXT ->
-                stringResource(KMR.strings.takimi_radar_missing_next, candidate.currentMaxChapter.toInt() + 1)
-        },
+        text = explanation,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -1792,6 +1811,7 @@ private fun SourceRadarSection(
     match: RadarMatch?,
     // KMK -->
     review: RadarReview?,
+    panelOverflow: Boolean,
     isManualRadarCheck: Boolean,
     // KMK <--
     isChecking: Boolean,
@@ -1809,7 +1829,13 @@ private fun SourceRadarSection(
     modifier: Modifier = Modifier,
 ) {
     val statusMap by SourceRadar.lastStatusMap.collectAsState()
-    val statusText = if (mangaId > 0L) statusMap[mangaId] else null
+    // KMK -->
+    val statusText = when {
+        !isChecking && panelOverflow -> stringResource(KMR.strings.takimi_radar_too_many_links)
+        !isChecking && (match != null || review?.reason == RadarReviewReason.MULTIPLE_LINKS) -> null
+        else -> statusMap[mangaId]
+    }
+    // KMK <--
 
     // KMK -->
     val actionLabel = when {
@@ -1971,8 +1997,8 @@ private fun SourceRadarSection(
                 }
                 if (review != null) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                    RadarReviewText(review)
-                    if (onOpenSource != null && review.candidate.remoteUrl.isNotBlank()) {
+                    RadarReviewText(review, onOpenSource)
+                    if (review.reason != RadarReviewReason.MULTIPLE_LINKS && onOpenSource != null && review.candidate.remoteUrl.isNotBlank()) {
                         TextButton(onClick = { onOpenSource(review.candidate) }) {
                             Text(stringResource(KMR.strings.takimi_radar_open_source))
                         }
@@ -1986,9 +2012,9 @@ private fun SourceRadarSection(
         Column(modifier = modifier.fillMaxWidth()) {
             var expanded by remember(mangaId, isChecking) { mutableStateOf(false) }
             if (isChecking) RadarScanProgress(statusText, 0)
-            if (review != null) RadarReviewText(review)
+            if (review != null) RadarReviewText(review, onOpenSource)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (review != null && onOpenSource != null && review.candidate.remoteUrl.isNotBlank()) {
+                if (review != null && review.reason != RadarReviewReason.MULTIPLE_LINKS && onOpenSource != null && review.candidate.remoteUrl.isNotBlank()) {
                     TextButton(onClick = { onOpenSource(review.candidate) }) {
                         Text(stringResource(KMR.strings.takimi_radar_open_source))
                     }

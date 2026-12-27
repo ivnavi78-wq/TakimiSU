@@ -319,6 +319,9 @@
     <string name="takimi_radar_stop_now">Остановить</string>
     <string name="takimi_radar_bridge">Мост</string>
     <string name="takimi_radar_local_max">У вас до главы %1$s</string>
+    <string name="takimi_radar_multiple_links">У тайтла несколько подходящих ссылок. Откройте карточки и сравните главы перед переносом.</string>
+    <string name="takimi_radar_inspect_link">Вариант %1$d · %2$s · до гл. %3$s</string>
+    <string name="takimi_radar_too_many_links">Слишком много совпадений. Уточните название для Радара.</string>
     <string name="takimi_radar_review">%1$s · до главы %2$s, у вас %3$s</string>
     <string name="takimi_radar_numbering">Нумерация неоднозначна. Сверьте главы в источнике.</string>
     <string name="takimi_radar_missing_boundary">Не удалось сопоставить главу %1$d с вашей последней главой.</string>
