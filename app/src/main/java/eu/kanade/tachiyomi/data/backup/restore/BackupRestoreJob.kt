@@ -39,7 +39,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.Database
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.UUID
@@ -62,7 +64,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                 outcome = code
                 counts = reasons
             }
-            if (inputData.getBoolean(STAGED_INPUT_KEY, false) && result != Result.retry()) {
+            if (result != Result.retry()) {
                 // KMK --> doWork returns before WorkManager durably publishes the terminal state.
                 // Keep the input for replay if this process dies in that window.
                 cleanUpAfterCompletion(context.applicationContext, id)
@@ -71,6 +73,12 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
             result
         } catch (e: CancellationException) {
             outcome = "cancelled"
+            // KMK --> System stops may reschedule this same work. Do not announce a user cancellation.
+            if (stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP) {
+                cleanUpAfterCompletion(context.applicationContext, id)
+                notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
+            }
+            // KMK <--
             throw e
         } catch (e: Throwable) {
             outcome = "threw"
@@ -81,21 +89,35 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
     }
 
     private suspend fun runMeasuredWork(report: (String, Map<String, Int>?) -> Unit): Result {
-        // KMK --> Requests queued by earlier builds retain their original URI.
-        val uri = if (inputData.getBoolean(STAGED_INPUT_KEY, false)) {
-            null
-        } else {
-            inputData.getString(LOCATION_URI_KEY)?.toUri() ?: return Result.failure()
-        }
-        // KMK <--
+        // KMK --> A pre-staging request may open its mutable URI only on its first attempt.
+        val legacy = !inputData.getBoolean(STAGED_INPUT_KEY, false)
         val options = try {
             inputData.getBooleanArray(OPTIONS_KEY)?.let { RestoreOptions.fromBooleanArray(it) }
         } catch (_: IllegalArgumentException) {
+            null
+        }
+        if (options == null || !options.canRestore() || (legacy && inputData.getString(LOCATION_URI_KEY).isNullOrBlank())) {
+            report("worker_failure", mapOf("invalid_request" to 1))
+            notifier.showRestoreError(context.stringResource(KMR.strings.takimi_restore_read_error))
             return Result.failure()
         }
-
-        // KMK -->
-        if (options == null || !options.canRestore()) return Result.failure()
+        val isSync = inputData.getBoolean(SYNC_KEY, false)
+        val store = RestoreInputStore(context)
+        if (legacy && runAttemptCount == 0 && !store.progress(id).baseFile.exists()) {
+            try {
+                withContext(Dispatchers.IO) {
+                    val uri = checkNotNull(inputData.getString(LOCATION_URI_KEY)).toUri()
+                    val digest = store.stage(id, uri, inputData.getString(STAGED_DIGEST_KEY))
+                    RestoreCheckpoint.open(store.progress(id), id, databaseOwner(), digest, options, isSync, requireExisting = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                report("worker_failure", mapOf("stage_legacy_input" to 1))
+                notifier.showRestoreError(context.stringResource(KMR.strings.takimi_restore_read_error))
+                return Result.failure()
+            }
+        }
         // KMK <--
 
         if (!RestoreMutationGate.mutex.tryLock()) {
@@ -112,27 +134,25 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
             backupRestoreStatus.start()
             // KMK <--
 
-            val isSync = inputData.getBoolean(SYNC_KEY, false)
-
             var restorer: BackupRestorer? = null
             return try {
                 setForegroundSafely()
                 val operation = BackupRestorer(context, notifier, isSync)
                 restorer = operation
                 // KMK -->
-                val errors = if (uri == null) {
-                    val start = SystemClock.elapsedRealtime()
+                val start = SystemClock.elapsedRealtime()
+                val (backup, checkpoint) = withContext(Dispatchers.IO) {
                     val caller = currentCoroutineContext()
-                    val backup = BackupDecoder(context).decodeStaged(id, inputData.getString(STAGED_DIGEST_KEY)) { caller.ensureActive() }
-                    operation.restore(backup, options, start)
-                } else {
-                    operation.restore(uri, options)
+                    val (decoded, digest) = BackupDecoder(context).decodeStagedSnapshot(id, inputData.getString(STAGED_DIGEST_KEY)) {
+                        caller.ensureActive()
+                    }
+                    decoded to RestoreCheckpoint.open(store.progress(id), id, databaseOwner(), digest, options, isSync, requireExisting = legacy || inputData.getBoolean(CHECKPOINT_KEY, false))
                 }
+                val errors = operation.restore(backup, options, start, checkpoint = checkpoint)
                 report(restoreOutcome(errors, operation.omittedFrozen), operation.diagnosticCounts())
                 // KMK <--
                 if (errors == 0) Result.success() else Result.failure()
             } catch (e: CancellationException) {
-                notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
                 throw e
             } catch (e: Exception) {
                 val category = crashCategory(e)
@@ -155,6 +175,10 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
         }
     }
 
+    // KMK -->
+    private fun databaseOwner() = Injekt.get<Database>().editReceiptQueries.readOwner().executeAsOne()
+    // KMK <--
+
     override suspend fun getForegroundInfo(): ForegroundInfo {
         return ForegroundInfo(
             Notifications.ID_RESTORE_PROGRESS,
@@ -172,7 +196,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                     val finished = withTimeoutOrNull(60_000L) {
                         context.workManager.getWorkInfoByIdFlow(id).first { it?.state?.isFinished == true }
                     }
-                    if (finished != null) RestoreInputStore(context).file(id).delete()
+                    if (finished != null) RestoreInputStore(context).remove(id)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -207,10 +231,13 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                 if (manager.getWorkInfosForUniqueWork(TAG).await().any { !it.state.isFinished }) return@withLock false
                 // KMK --> Pin all new requests, including file and persistent grants, across process death.
                 val id = UUID.randomUUID()
+                val owner = Injekt.get<Database>().editReceiptQueries.readOwner().executeAsOne()
                 val digest = store.stage(id, uri, expectedDigest)
                 var submitted = false
                 try {
+                    RestoreCheckpoint.open(store.progress(id), id, owner, digest, options, sync, requireExisting = false)
                     val inputData = workDataOf(
+                        CHECKPOINT_KEY to true,
                         STAGED_INPUT_KEY to true,
                         STAGED_DIGEST_KEY to digest,
                         SYNC_KEY to sync,
@@ -222,11 +249,11 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                         // A worker may own the file even if waiting for enqueue throws. Prune orphaned files on restart.
                         submitted = true
                         manager.enqueueIfIdle(TAG, request).also { accepted ->
-                            if (!accepted) store.file(id).delete()
+                            if (!accepted) store.remove(id)
                         }
                     }
                 } finally {
-                    if (!submitted) store.file(id).delete()
+                    if (!submitted) store.remove(id)
                 }
                 // KMK <--
             }
@@ -241,6 +268,7 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
 private const val TAG = "BackupRestore"
 
+private const val CHECKPOINT_KEY = "restore_checkpoint"
 private const val STAGED_DIGEST_KEY = "private_staged_digest"
 private const val STAGED_INPUT_KEY = "private_staged_input"
 private const val LOCATION_URI_KEY = "location_uri" // String

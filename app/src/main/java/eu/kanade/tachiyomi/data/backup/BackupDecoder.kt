@@ -68,19 +68,18 @@ class BackupDecoder(
     internal fun decodeStaged(id: UUID, checkCancelled: () -> Unit): Backup =
         decodeStaged(id, null, checkCancelled)
 
-    internal fun decodeStaged(id: UUID, expectedDigest: String?, checkCancelled: () -> Unit): Backup {
+    internal fun decodeStaged(id: UUID, expectedDigest: String?, checkCancelled: () -> Unit): Backup =
+        decodeStagedSnapshot(id, expectedDigest, checkCancelled).first
+
+    internal fun decodeStagedSnapshot(id: UUID, expectedDigest: String?, checkCancelled: () -> Unit): Pair<Backup, String> {
         checkCancelled()
         val input = RestoreInputStore(context).file(id).inputStream()
         return input.source().buffer().use { source ->
             val size = input.channel.size()
             if (size !in 1L..BoundedBackupPayload.MAX_BYTES) throw IOException("Invalid staged backup size")
             withPayload(source, size) { payload, rawSize ->
-                if (expectedDigest == null) {
-                    decodeSource(payload, rawSize, checkCancelled)
-                } else {
-                    val (backup, digest) = decodeAndHash(payload, rawSize, checkCancelled)
-                    if (digest != expectedDigest) throw IOException("Staged backup changed")
-                    backup
+                decodeAndHash(payload, rawSize, checkCancelled).also { (_, digest) ->
+                    if (expectedDigest != null && digest != expectedDigest) throw IOException("Staged backup changed")
                 }
             }
         }

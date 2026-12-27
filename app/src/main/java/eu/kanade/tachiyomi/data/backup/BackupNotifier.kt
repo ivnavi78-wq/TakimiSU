@@ -186,6 +186,11 @@ class BackupNotifier(private val context: Context) {
         context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
 
         with(completeNotificationBuilder) {
+            // KMK -->
+            clearActions()
+            setContentIntent(null)
+            setOnlyAlertOnce(true)
+            // KMK <--
             setContentTitle(context.stringResource(MR.strings.restoring_backup_error))
             setContentText(error)
 
@@ -226,6 +231,8 @@ class BackupNotifier(private val context: Context) {
         with(completeNotificationBuilder) {
             setContentTitle(contentTitle)
             // KMK -->
+            setOnlyAlertOnce(true)
+            setContentIntent(null)
             val summary = context.pluralStringResource(
                 MR.plurals.restore_completed_message,
                 errorCount,

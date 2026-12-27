@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup.restore
 
 import android.content.Context
 import android.net.Uri
+import android.util.AtomicFile
 import androidx.work.WorkInfo
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
@@ -23,6 +24,13 @@ internal class RestoreInputStore(
     private val directory = File(context.noBackupFilesDir, "restore-input")
 
     fun file(id: UUID) = File(directory, id.toString())
+
+    fun progress(id: UUID) = AtomicFile(File(directory, "$id.progress"))
+
+    fun remove(id: UUID) {
+        file(id).delete()
+        progress(id).delete()
+    }
 
     suspend fun stage(id: UUID, uri: Uri, expectedDigest: String? = null): String {
         val caller = currentCoroutineContext()
@@ -65,9 +73,12 @@ internal class RestoreInputStore(
 
     /** Called inside the admission mutex, including after an interrupted copy or cancelled queued request. */
     suspend fun prune(state: suspend (UUID) -> WorkInfo.State?) {
-        for (file in directory.listFiles().orEmpty()) {
-            val id = runCatching { UUID.fromString(file.name) }.getOrNull() ?: continue
-            if (state(id)?.isFinished != false) file.delete()
+        val ids = directory.listFiles().orEmpty().mapNotNull { entry ->
+            val id = runCatching { UUID.fromString(entry.name.substringBefore('.')) }.getOrNull() ?: return@mapNotNull null
+            id.takeIf { entry.name in setOf("$id", "$id.progress", "$id.progress.bak", "$id.progress.new") }
+        }
+        for (id in ids.distinct()) {
+            if (state(id)?.isFinished != false) remove(id)
         }
     }
 }

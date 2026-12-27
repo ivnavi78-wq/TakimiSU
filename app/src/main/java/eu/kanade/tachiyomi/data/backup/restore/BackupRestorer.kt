@@ -107,6 +107,9 @@ class BackupRestorer(
         options: RestoreOptions,
         startTime: Long = SystemClock.elapsedRealtime(),
         notifyCompletion: Boolean = true,
+        // KMK -->
+        checkpoint: RestoreCheckpoint? = null,
+        // KMK <--
     ): Int {
         stage = "preflight"
         RestoreMutationGate.requireNoPendingMigration()
@@ -132,7 +135,7 @@ class BackupRestorer(
         stage = "portable_decode"
         val snapshot = if (options.appSettings && !isSync) {
             try {
-                portablePayload(backup.backupPreferences)?.let(TakimiBackupManager::decodePortableSnapshot)
+                portablePayload(backup.backupPreferences)?.let(TakimiBackupManager::decodePortableSnapshot)?.forRestore(options)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -145,7 +148,7 @@ class BackupRestorer(
         }
 
         if (options.appSettings && !isSync && snapshot == null &&
-            backup.backupPreferences.any { BackupPreferencePolicy.isLocalIdentityKey(it.key) }
+            backup.backupPreferences.forRestore(options).any { BackupPreferencePolicy.isLocalIdentityKey(it.key) }
         ) {
             recordError("legacy_local_metadata", "TakimiSU: legacy local-ID metadata cannot be safely restored without a portable snapshot")
         }
@@ -154,32 +157,38 @@ class BackupRestorer(
             it.booleans.keys + it.ints.keys + it.floats.keys + it.strings.keys + it.stringSets.keys
         }.orEmpty().filter(TakimiBackupManager::isRegisteredPortablePreference).toSet()
         currentCoroutineContext().ensureActive()
-        restoreFromBackup(backup, options, portablePreferenceKeys)
+        restoreFromBackup(backup, options, portablePreferenceKeys, checkpoint)
         if (snapshot != null) {
-            stage = "portable_apply"
-            try {
-                // KMK --> The archive never contained the omitted records. Report them even if another operation fails.
-                omittedFrozen = snapshot.unconfirmedFrozenCount
-                val result = TakimiBackupManager.restorePortableSnapshot(snapshot, Injekt.get<GetFavorites>().await())
-                for ((code, count) in result.restoreFailures) {
-                    recordError(code, "Portable metadata: $code ($count)", count)
+            omittedFrozen = snapshot.unconfirmedFrozenCount
+            // KMK -->
+            section(checkpoint, "portable_apply") {
+                try {
+                    // KMK --> The archive never contained the omitted records. Report them even if another operation fails.
+                    val result = TakimiBackupManager.restorePortableSnapshot(snapshot, Injekt.get<GetFavorites>().await())
+                    for ((code, count) in result.restoreFailures) {
+                        recordError(code, "Portable metadata: $code ($count)", count)
+                    }
+                    // KMK <--
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    recordError("portable_apply", "Portable metadata: ${crashCategory(e)}")
                 }
-                // KMK <--
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                recordError("portable_apply", "Portable metadata: ${crashCategory(e)}")
             }
+            // KMK <--
         }
         if (options.appSettings) {
-            stage = "schedule"
-            try {
-                preferenceRestorer.rescheduleTasks(awaitLibrarySchedule = !isSync)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                recordError("library_schedule", "Library schedule: ${crashCategory(e)}")
+            // KMK -->
+            section(checkpoint, "schedule") {
+                try {
+                    preferenceRestorer.rescheduleTasks(awaitLibrarySchedule = !isSync)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    recordError("library_schedule", "Library schedule: ${crashCategory(e)}")
+                }
             }
+            // KMK <--
         }
 
         currentCoroutineContext().ensureActive()
@@ -192,7 +201,26 @@ class BackupRestorer(
         return errors.size
     }
 
-    private suspend fun restoreFromBackup(backup: Backup, options: RestoreOptions, portablePreferenceKeys: Set<String>) {
+    // KMK -->
+    private suspend inline fun section(checkpoint: RestoreCheckpoint?, name: String, steps: Int = 0, block: () -> Unit) {
+        currentCoroutineContext().ensureActive()
+        stage = name
+        if (checkpoint?.skip(name) == true) {
+            restoreProgress += steps
+            return
+        }
+        block()
+        // A partial library can affect subsequent portable metadata. Never checkpoint past a failure.
+        if (errors.isEmpty()) checkpoint?.commit(name)
+    }
+
+    private suspend fun restoreFromBackup(
+        backup: Backup,
+        options: RestoreOptions,
+        portablePreferenceKeys: Set<String>,
+        checkpoint: RestoreCheckpoint?,
+    ) {
+        // KMK <--
         if (options.libraryEntries) {
             restoreAmount += backup.backupManga.size
         }
@@ -214,54 +242,81 @@ class BackupRestorer(
             restoreAmount += 1
         }
 
+        // KMK -->
+        if (checkpoint != null && checkpoint.hasLibrary) {
+            attemptedFavorites = backup.backupManga.count { it.favorite }
+            restoredFavorites = attemptedFavorites
+        }
+        // KMK <--
         coroutineScope {
             if (options.categories) {
-                stage = "categories"
-                restoreCategories(backup.backupCategories)
+                // KMK -->
+                section(checkpoint, "categories", 1) {
+                    restoreCategories(backup.backupCategories)
+                }
+                // KMK <--
             }
             if (options.libraryEntries && !isSync) {
                 // Restore the core library before independent settings and feeds.
-                stage = "library"
-                restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
+                // KMK -->
+                section(checkpoint, "library", backup.backupManga.size) {
+                    restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
+                }
+                // KMK <--
             }
             // SY -->
             if (options.savedSearchesFeeds) {
-                stage = "feeds"
-                restoreSavedSearches(
-                    backup.backupSavedSearches,
-                    // KMK -->
-                    backup.backupFeeds,
-                    // KMK <--
-                )
+                // KMK -->
+                section(checkpoint, "feeds", 1) {
+                    restoreSavedSearches(
+                        backup.backupSavedSearches,
+                        // KMK -->
+                        backup.backupFeeds,
+                        // KMK <--
+                    )
+                }
+                // KMK <--
             }
             // SY <--
             if (options.appSettings) {
-                stage = "app_settings"
-                restoreAppPreferences(
-                    backup.backupPreferences.filter {
-                        it.key != TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY &&
-                            !BackupPreferencePolicy.isLocalIdentityKey(it.key) &&
-                            it.key !in portablePreferenceKeys &&
-                            BackupPreferencePolicy.allowApp(it.key, includePrivate = true, forSync = isSync)
-                    },
-                    backup.backupCategories.takeIf { options.categories },
-                )
+                // KMK -->
+                section(checkpoint, "app_settings", 1) {
+                    restoreAppPreferences(
+                        backup.backupPreferences.forRestore(options).filter {
+                            it.key != TakimiBackupManager.PORTABLE_SNAPSHOT_PREF_KEY &&
+                                !BackupPreferencePolicy.isLocalIdentityKey(it.key) &&
+                                it.key !in portablePreferenceKeys &&
+                                BackupPreferencePolicy.allowApp(it.key, includePrivate = true, forSync = isSync)
+                        },
+                        backup.backupCategories.takeIf { options.categories },
+                    )
+                }
+                // KMK <--
             }
             if (options.sourceSettings) {
-                stage = "source_settings"
-                restoreSourcePreferences(
-                    backup.backupSourcePreferences.map { source ->
-                        source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it.key, includePrivate = true) })
-                    },
-                )
+                // KMK -->
+                section(checkpoint, "source_settings", 1) {
+                    restoreSourcePreferences(
+                        backup.backupSourcePreferences.map { source ->
+                            source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it.key, includePrivate = true) })
+                        },
+                    )
+                }
+                // KMK <--
             }
             if (options.libraryEntries && isSync) {
-                stage = "library"
-                restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
+                // KMK -->
+                section(checkpoint, "library", backup.backupManga.size) {
+                    restoreManga(backup.backupManga, if (options.categories) backup.backupCategories else emptyList())
+                }
+                // KMK <--
             }
             if (options.extensionStores) {
-                stage = "extension_stores"
-                restoreExtensionStores(backup.backupExtensionStores)
+                // KMK -->
+                section(checkpoint, "extension_stores", backup.backupExtensionStores.size) {
+                    restoreExtensionStores(backup.backupExtensionStores)
+                }
+                // KMK <--
             }
 
             // TODO: optionally trigger online library + tracker update
