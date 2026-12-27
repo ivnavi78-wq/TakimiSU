@@ -33,8 +33,9 @@ internal fun TakimiPortableTachibkSnapshot.forRestore(options: RestoreOptions): 
         categoryRules = emptyList(),
         radarBatchCategoryNames = emptyList(),
         frozenCategoryName = "",
-        frozenRecords = emptyList(),
-        unconfirmedFrozenCount = 0,
+        // The archive notice describes data that was never exported. It must always remain visible.
+        // Keep freeze history only as input to the existing exact-membership check. That check
+        // never creates a category or moves a title, and rejects mismatches with the local library.
     )
 }
 // KMK <--

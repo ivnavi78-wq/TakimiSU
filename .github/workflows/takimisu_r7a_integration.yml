@@ -237,7 +237,8 @@ jobs:
     # Build the next test APK while the previous run finishes its long device checks.
     concurrency:
       group: r7a-contracts-${{ github.ref }}-${{ matrix.api }}-${{ matrix.page }}
-      cancel-in-progress: false
+      # Only supersede obsolete emulator jobs when a replacement run explicitly requests it.
+      cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[supersede-devices]') }}
     needs: assemble
     runs-on: ubuntu-24.04
     timeout-minutes: 48

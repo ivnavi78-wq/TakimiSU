@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Verify database profile isolation, interrupted backups and durable restore completion from 219.
+# Check partial archives, freeze history and recovery across signed upgrades from 219.
 # Check installed permissions on all five signed APKs, including merged library manifests.
 # Exercise paginated sources, shared suggestion searches and rapid reader fallback.
 # Cover both ReManga APIs, guest 404s, and foreground searches during a background scan.

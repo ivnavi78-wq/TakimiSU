@@ -826,6 +826,7 @@ class LibraryWorkloadTest {
         }
 
         val settings = options.copy(libraryEntries = false)
+        // KMK --> Never attach freeze history to an unrelated shelf when category writes are disabled.
         val owner = checkNotNull(Injekt.get<GetManga>().awaitStrict(id))
         val shelf = Injekt.get<GetCategories>().await().single { it.name == "Scheduled fixture" }
         Injekt.get<SetMangaCategories>().awaitStrict(id, listOf(shelf.id))
@@ -833,6 +834,14 @@ class LibraryWorkloadTest {
             """{"frozenRecords":[{"sourceId":${owner.source},"url":"${owner.url}","frozenCategoryName":"Scheduled fixture","frozenAtMillis":1234}]}""",
         )
         val previous = TakimiLibraryAudit.exportFrozenRecordsStrict()
+        val unrelated = snapshot(
+            """{"frozenRecords":[{"sourceId":${owner.source},"url":"${owner.url}","frozenCategoryName":"Not this shelf","frozenAtMillis":1234}]}""",
+        )
+        assertEquals(1, restorer.restore(unrelated, settings, notifyCompletion = false))
+        assertEquals(1, restorer.diagnosticCounts()["portable_frozen_match"])
+        assertEquals(previous, TakimiLibraryAudit.exportFrozenRecordsStrict())
+        assertTrue(Injekt.get<GetCategories>().await().none { it.name == "Not this shelf" })
+        // KMK <--
         val storage = TakimiLibraryAudit.javaClass.getDeclaredField("storageFile").apply { isAccessible = true }
         val original = storage.get(TakimiLibraryAudit)
         // A regular file cannot be a parent directory. Exercise the real AtomicFile failure on this emulator only.

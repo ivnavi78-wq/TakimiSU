@@ -76,7 +76,9 @@ class PortableSectionsTest {
         val options = RestoreOptions(false, false, true, false, true, false)
         check(restorer.restore(backup, options, notifyCompletion = false) == 0)
         check(sourcePreferences(sourceKey).getInt("default_category", -1) == 202)
-        check(restorer.omittedFrozen == 0)
+        // Disabling category writes cannot make the source archive complete.
+        check(restorer.omittedFrozen == 3)
+        check(restorer.diagnosticCounts()["backup_frozen_omitted"] == 3)
         check(Injekt.get<GetCategories>().await().none { it.name == "Legacy" })
         check(prefs.getInt("default_category", -1) == 51)
         check(prefs.getStringSet("library_update_categories", null) == setOf("51"))
