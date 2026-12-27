@@ -53,6 +53,11 @@ internal object RadarErrorPolicy {
     }
 
     // KMK -->
+    fun shouldInspectMissingLink(message: String): Boolean = when (classify(message)) {
+        Kind.NOT_FOUND_WITH_LOGIN_HINT, Kind.URL_CHANGED -> true
+        else -> false
+    }
+
     fun repairCategory(message: String): RadarErrorCategory = repairCategory(classify(message))
 
     fun repairCategory(kind: Kind): RadarErrorCategory = when (kind) {

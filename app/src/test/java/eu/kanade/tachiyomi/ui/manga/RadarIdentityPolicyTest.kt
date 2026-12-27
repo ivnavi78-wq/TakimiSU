@@ -19,6 +19,16 @@ class RadarIdentityPolicyTest {
         check(!RadarIdentityPolicy.accepts(listOf("The King of Soloplay"), listOf("Emperor of Solo Play"), null, null, null, null))
     }
 
+    // KMK -->
+    @Test
+    fun sharedAliasesCannotHideASequelOrProveIdentityAlone() {
+        check(!accepts(listOf("Unrelated work", "Emperor of Solo Play")))
+        check(accepts(listOf("Unrelated heading", "Emperor of Solo Play"), "Fixture Author", "Fixture Author"))
+        check(!accepts(listOf("Emperor of Solo Play 2", "The King of Soloplay"), "Fixture Author", "Fixture Author"))
+        check(!accepts(listOf("Emperor of Solo Play (Novel)", "The King of Soloplay")))
+    }
+    // KMK <--
+
     @Test
     fun `similar titles sequels and fuzzy spelling are not identity`() {
         check(!accepts(listOf("The King of Soloplay 2")))

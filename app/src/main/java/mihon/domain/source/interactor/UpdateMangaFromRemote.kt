@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings
 import eu.kanade.tachiyomi.data.library.LibrarySourcePhaseTimings.Phase
 import eu.kanade.tachiyomi.data.library.TakimiUpdateAccelerator
 import eu.kanade.tachiyomi.data.library.measurePhase
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.MangaUpdateAccess
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
@@ -210,17 +211,32 @@ class UpdateMangaFromRemote(
                 MangaUpdateAccess.run(source, manga.url) {
                     phaseTimings.measurePhase(Phase.REMOTE_FETCH) {
                         // KMK --> The timer belongs only to the network phase, never to database writes.
-                        if (budget == null) return@measurePhase plannedFetch()
-                        val sample = phaseTimings?.fetchTimings?.Sample(budget.totalMillis)
-                        val branch = if (!fetchDetails && fetchChapters && remanga) {
+                        val branch = if (fetchChapters && remanga) {
                             when (source.javaClass.superclass?.name) {
-                                MangaUpdateAccess.KEI_SOURCE -> ChapterBranchRefresh()
-                                HttpSource::class.java.name -> ChapterBranchRefresh(legacy = true)
+                                MangaUpdateAccess.KEI_SOURCE -> ChapterBranchRefresh(detailsRequested = fetchDetails)
+                                HttpSource::class.java.name -> ChapterBranchRefresh(legacy = true, detailsRequested = fetchDetails)
                                 else -> null
                             }
                         } else {
                             null
                         }
+                        suspend fun fetchWithBranchCheck(priority: SourceRequestPriority): SMangaUpdate {
+                            if (branch == null) return plannedFetch()
+                            return branch.fetch(loadChapters = { plannedFetch() }) {
+                                SourceRateLimiter.withPermitOrDefer(source.id, priority) {
+                                    plannedFetch(requestDetails = true)
+                                }
+                            }
+                        }
+                        // Manual card loads and donor probes have no library deadline, but the
+                        // same endpoint distinction applies. Never record a branch as a lost title.
+                        if (budget == null) {
+                            if (branch == null) return@measurePhase plannedFetch()
+                            return@measurePhase LibraryCallCancellation.duringFetch(onNotFound = branch::observe) {
+                                fetchWithBranchCheck(SourceRequestPriority.USER_ACTION)
+                            }
+                        }
+                        val sample = phaseTimings?.fetchTimings?.Sample(budget.totalMillis)
                         var deadline = false
                         var successful = false
                         try {
@@ -232,15 +248,7 @@ class UpdateMangaFromRemote(
                                     branch?.observe(stage)
                                 },
                             ) {
-                                if (branch == null) {
-                                    plannedFetch()
-                                } else {
-                                    branch.fetch(loadChapters = { plannedFetch() }) {
-                                        SourceRateLimiter.withPermitOrDefer(source.id, SourceRequestPriority.BACKGROUND) {
-                                            plannedFetch(requestDetails = true)
-                                        }
-                                    }
-                                }
+                                fetchWithBranchCheck(SourceRequestPriority.BACKGROUND)
                             }.also { successful = true }
                         } catch (e: LibraryFetchDeadline) {
                             deadline = true

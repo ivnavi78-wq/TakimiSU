@@ -247,7 +247,6 @@ class MigrationListScreenModel(
     ): Pair<Manga, ChapterInfo>? {
         if (sourceManager.get(source.id) !== source || SourceRateLimiter.remainingCooldownMillis(source.id) > 0L) return null
         return try {
-            val engine = tachiyomi.core.common.util.TakimiTitleEngine
             // KMK <--
             val localManga = networkToLocalManga(searchResult)
             val updated = migrationRequest(source.id) {
@@ -261,20 +260,19 @@ class MigrationListScreenModel(
             // KMK -->
             if (updated.source != source.id || updated.url != searchResult.url || sourceManager.get(source.id) !== source) return null
             // KMK <--
-            val evidence = engine.identityEvidence(
-                referenceTitles,
-                updated.workTitles(),
-                manga.author,
-                updated.author,
-                manga.artist,
-                updated.artist,
-            )
-            fun editionTags(title: String) = engine.editionTags(title)
-            if (!evidence.confirmed ||
-                editionTags(manga.ogTitle.ifBlank { manga.title }) != editionTags(updated.ogTitle.ifBlank { updated.title })
+            // KMK --> Use the same alias, creator and installment policy as Radar.
+            if (!eu.kanade.tachiyomi.ui.manga.RadarIdentityPolicy.accepts(
+                    referenceTitles,
+                    updated.workTitles(),
+                    manga.author,
+                    updated.author,
+                    manga.artist,
+                    updated.artist,
+                )
             ) {
                 return null
             }
+            // KMK <--
             val info = getChapterInfo(updated.id)
             if (info.chapterCount == 0) return null
             updated to info

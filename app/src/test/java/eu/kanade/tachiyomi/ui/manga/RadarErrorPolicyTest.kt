@@ -4,6 +4,19 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class RadarErrorPolicyTest {
+    // KMK -->
+    @Test
+    fun newMissingCardStartsDiscoveryOnly() {
+        val guest = "HTTP error 404. Необходима авторизация через WebView"
+        check(RadarErrorPolicy.shouldInspectMissingLink(guest))
+        check(RadarErrorPolicy.shouldInspectMissingLink("HTTP 404"))
+        check(RadarErrorPolicy.repairCategory(guest) == RadarErrorCategory.TEMPORARY_OR_AUTH)
+        for (error in listOf("HTTP 401", "HTTP 403", "HTTP 429", "HTTP 451", "HTTP 503", "timeout", "Chapter 404")) {
+            check(!RadarErrorPolicy.shouldInspectMissingLink(error))
+        }
+    }
+    // KMK <--
+
     @Test
     fun `translated generic WebView advice is not evidence of login`() {
         for (message in listOf("HTTP 404, проверьте сайт в WebView", "HTTP 404, check website in WebView")) {

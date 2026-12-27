@@ -12,7 +12,10 @@ import java.util.concurrent.atomic.AtomicReference
  * endpoint justifies reloading the branch map. A title 404, a login message, 429 or a timeout
  * must propagate immediately. Both attempts share the original title deadline.
  */
-internal class ChapterBranchRefresh(private val legacy: Boolean = false) {
+internal class ChapterBranchRefresh(
+    private val legacy: Boolean = false,
+    private val detailsRequested: Boolean = false,
+) {
     private val missing = AtomicReference<NotFoundStage>()
 
     fun observe(stage: NotFoundStage) {
@@ -38,6 +41,8 @@ internal class ChapterBranchRefresh(private val legacy: Boolean = false) {
             return loadChapters()
         } catch (error: Exception) {
             if (!isChapterList404(error)) throw error
+            // A full card refresh already loaded the branch map. Do not repeat it.
+            if (detailsRequested) throw ChapterListMissing(error)
         }
         currentCoroutineContext().ensureActive()
         return try {

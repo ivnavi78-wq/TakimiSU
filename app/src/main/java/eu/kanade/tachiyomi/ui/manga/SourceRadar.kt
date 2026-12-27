@@ -431,7 +431,7 @@ class SourceRadar(
             .missingChapterRanges(includeLeading = false).filter { it.count <= 200 }
         val hasGaps = verifiedGapRanges.isNotEmpty()
         if (!force && isMangaIgnored(manga.id)) return@withIOContext null
-        if (!force && !effectiveReplacement) {
+        if (!force && !effectiveReplacement && !inspectMissingLink) {
             val cached = readCache()[manga.id.toString()]
             if (cached?.snapshotKey == initialSignature &&
                 RadarCachePolicy.isFresh(
@@ -683,18 +683,25 @@ class SourceRadar(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        if (!canLookForAnotherUrl(e, interactive)) throw e
+                        if (!canLookForAnotherUrl(e, interactive || (inspectMissingLink && candidateSource.id == manga.source))) throw e
                         null
                     }
                     // A working link with no additional chapters is a fallback, even after a 404.
                     // Continue through the aliases before proposing it as a replacement.
                     fun useful(hit: RemoteChapterHit): Boolean =
-                        (!interactive && !(inspectMissingLink && candidateSource.id == manga.source)) || initialChapters.isEmpty() ||
+                        (!interactive && !(allowSameSourceFix && candidateSource.id == manga.source)) || initialChapters.isEmpty() ||
                             localSeries.continuationIn(hit.series).count > 0 ||
                             (hasGaps && RadarChapterPolicy.wholeNumbers(hit.keys).any { n -> localGapRanges.any { n in it.first..it.last } })
                     val res = preferredHit?.takeIf(::useful) ?: findRemoteMaxChapter(
                         source = candidateSource,
-                        searchQueries = searchQueries,
+                        // KMK -->
+                        searchQueries = if (candidateSource.id == manga.source) {
+                            searchQueries.withSuggestionKeywords(candidateSource, manga)
+                        } else {
+                            searchQueries
+                        },
+                        inspectGuestLinks = inspectMissingLink && candidateSource.id == manga.source,
+                        // KMK <--
                         expectedTitles = candidateTitles,
                         expectedAuthor = manga.author,
                         expectedArtist = manga.artist,
@@ -1053,6 +1060,7 @@ class SourceRadar(
         priority: SourceRequestPriority = SourceRequestPriority.BACKGROUND,
         suggestions: (() -> List<SManga>)? = null,
         alreadyProbed: String? = null,
+        inspectGuestLinks: Boolean = false,
         useful: (RemoteChapterHit) -> Boolean = { true },
     ): RemoteChapterHit? {
         val referenceTitles = expectedTitles.filter { it.isNotBlank() }.distinct()
@@ -1063,7 +1071,9 @@ class SourceRadar(
         var lastError: Exception? = null
         var ambiguous = false
 
-        suspend fun confirm(cards: List<SManga>, fromSuggestions: Boolean): SManga? {
+        // KMK --> A duplicate card may have the right name but a dead URL or no requested chapter.
+        val inspectLinks = priority == SourceRequestPriority.USER_ACTION || inspectGuestLinks
+        suspend fun confirm(cards: List<SManga>, fromSuggestions: Boolean): List<SManga> {
             val ranked = cards.asSequence()
                 .filter { it.url.isNotBlank() && it.url != excludeUrl && it.url !in checked }
                 .filterNot { isLikelyWrongEdition(it.title, referenceTitles) }
@@ -1075,13 +1085,13 @@ class SourceRadar(
             val exact = ranked.takeWhile { it.second >= 0.98 }
             // Suggestions may include completely unrelated series. A vague title cannot exhaust the
             // details budget before the actual search. Never settle an exact tie by response order.
-            if (fromSuggestions && exact.isEmpty()) return null
+            if (fromSuggestions && exact.isEmpty()) return emptyList()
             if (exact.size > minOf(3, detailsBudget)) {
                 ambiguous = true
-                return null
+                return emptyList()
             }
             val pool = exact.ifEmpty { ranked.take(minOf(3, (detailsBudget - 2).coerceAtLeast(0))) }
-            var confirmed: SManga? = null
+            val confirmed = mutableListOf<SManga>()
             for ((card, _) in pool) {
                 val requested = card.url
                 checked.add(requested)
@@ -1098,16 +1108,12 @@ class SourceRadar(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (!canLookForAnotherUrl(e, priority == SourceRequestPriority.USER_ACTION)) throw e
+                    if (!canLookForAnotherUrl(e, inspectLinks)) throw e
                     continue
                 }
                 if (MangaUpdateAccess.unavailableDetails(source.javaClass.name, detail.description)) continue
                 if (detail.url != requested || !confirmedIdentity(detail, referenceTitles, expectedAuthor, expectedArtist)) continue
-                if (confirmed != null) {
-                    ambiguous = true
-                    return null
-                }
-                confirmed = detail
+                confirmed.add(detail)
             }
             return confirmed
         }
@@ -1117,21 +1123,30 @@ class SourceRadar(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!canLookForAnotherUrl(e, priority == SourceRequestPriority.USER_ACTION)) throw e
+            if (!canLookForAnotherUrl(e, inspectLinks)) throw e
             null
         }
+
+        suspend fun resolve(cards: List<SManga>, query: String?): RemoteChapterHit? {
+            val live = cards.mapNotNull { chapters(it, query ?: it.title) }
+            val matches = live.filter(useful)
+            if (matches.size > 1) {
+                ambiguous = true
+                return null
+            }
+            if (matches.isNotEmpty()) return matches.single()
+            val other = live.singleOrNull() ?: return null
+            if (other.series.maximum > (fallback?.series?.maximum ?: 0.0)) fallback = other
+            return null
+        }
+        // KMK <--
 
         // Reuse the current card's existing results before making another search. The cards are
         // only hints. Both full details and the chapter list must come from the candidate URL.
         for (index in 0..searchQueries.size) {
             if (suggestions != null) {
-                val direct = confirm(suggestions(), fromSuggestions = true)
+                resolve(confirm(suggestions(), fromSuggestions = true), null)?.let { return it }
                 if (ambiguous) return null
-                if (direct != null) {
-                    val hit = chapters(direct, direct.title)
-                    if (hit != null && useful(hit)) return hit
-                    if (hit != null && hit.series.maximum > (fallback?.series?.maximum ?: 0.0)) fallback = hit
-                }
             }
             if (index == searchQueries.size || detailsBudget == 0) break
             val query = searchQueries[index]
@@ -1148,13 +1163,8 @@ class SourceRadar(
                 lastError = e
                 continue
             }
-            val found = confirm(page.mangas, fromSuggestions = false)
+            resolve(confirm(page.mangas, fromSuggestions = false), query)?.let { return it }
             if (ambiguous) return null
-            if (found != null) {
-                val hit = chapters(found, query)
-                if (hit != null && useful(hit)) return hit
-                if (hit != null && hit.series.maximum > (fallback?.series?.maximum ?: 0.0)) fallback = hit
-            }
         }
         lastError?.let { throw it }
         return fallback
@@ -1261,6 +1271,22 @@ class SourceRadar(
     }
 
     // KMK -->
+    // Follow the Suggestions tokenizer for sources that only index individual words. Short
+    // queries never enter workTitles() and cannot count as proof of a match.
+    private fun List<String>.withSuggestionKeywords(source: CatalogueSource, manga: Manga): List<String> {
+        if (size >= 7) return this
+        val keywords = with(source) {
+            (manga.ogTitle.stripKeywordForRelatedMangas() + manga.title.stripKeywordForRelatedMangas())
+                .map { it.sanitize() }
+                .filter { TakimiTitleEngine.normalize(it).length >= 4 }
+                .distinctBy { it.lowercase() }
+                .filterNot { keyword -> this@withSuggestionKeywords.any { it.equals(keyword, ignoreCase = true) } }
+                .sortedByDescending { it.length }
+                .take(2)
+        }
+        return (this + keywords).take(7)
+    }
+
     private fun searchQueriesFor(manga: Manga, custom: String): List<String> {
         val full = radarTitleQueries(manga.ogTitle, manga.title, manga.declaredAliases())
         val preferred = listOf(custom.replace('ё', 'е').replace('Ё', 'Е'), custom)
@@ -1321,6 +1347,8 @@ class SourceRadar(
         automatic: Boolean = true,
         // KMK -->
         sameSourceOnly: Boolean = false,
+        requestedChapter: ChapterIdentity.Key? = null,
+        excludedManga: Manga? = null,
         // KMK <--
     ): RadarRepairCandidate? = findRepairCandidates(
         manga = manga,
@@ -1330,6 +1358,8 @@ class SourceRadar(
         automatic = automatic,
         // KMK -->
         sameSourceOnly = sameSourceOnly,
+        requestedChapter = requestedChapter,
+        excludedManga = excludedManga,
         // KMK <--
     ).firstOrNull()
 
@@ -1342,6 +1372,7 @@ class SourceRadar(
         // KMK -->
         requestedChapter: ChapterIdentity.Key? = null,
         sameSourceOnly: Boolean = false,
+        excludedManga: Manga? = null,
         // KMK <--
     ): List<RadarRepairCandidate> = scanLocks.withLock(
         manga.id,
@@ -1359,6 +1390,7 @@ class SourceRadar(
                 automatic,
                 requestedChapter,
                 sameSourceOnly = sameSourceOnly,
+                excludedManga = excludedManga,
             )
         }
         // KMK <--
@@ -1373,9 +1405,10 @@ class SourceRadar(
         // KMK -->
         requestedChapter: ChapterIdentity.Key?,
         sameSourceOnly: Boolean,
+        excludedManga: Manga?,
     ): List<RadarRepairCandidate> = withIOContext {
         val reading = requestedChapter != null && !automatic
-        val priority = if (reading) SourceRequestPriority.USER_ACTION else SourceRequestPriority.BACKGROUND
+        val priority = if (automatic) SourceRequestPriority.BACKGROUND else SourceRequestPriority.USER_ACTION
         fun includesRequested(hit: RemoteChapterHit): Boolean {
             val key = requestedChapter ?: return true
             val group = hit.keys.filter { it.number == key.number }
@@ -1387,6 +1420,7 @@ class SourceRadar(
 
         // KMK -->
         val repairEpoch = cacheEpoch.get()
+        val sourceSnapshot = sourceManager.getOnlineSources().associateBy { it.id }
         fun configuration() = listOf(
             sameLangOnlyPref.get(),
             maxSourcesPref.get(),
@@ -1406,10 +1440,16 @@ class SourceRadar(
         fun sourceAllowed(id: Long): Boolean =
             id.toString() !in ignoredSourcesPref.get() &&
                 id.toString() !in sourcePreferences.disabledSources().get() &&
-                !isSourceInCooldown(id) && sourceManager.get(id) != null
+                !isSourceInCooldown(id) && sourceManager.get(id)?.let { it === sourceSnapshot[id] } == true
         if (!permissionCurrent()) return@withIOContext emptyList()
         val localKeys = localChapters.map { ChapterIdentity.identify(it.name, it.chapterNumber) }
         val currentMax = RadarChapterPolicy.maximum(localKeys) ?: 0.0
+        // KMK --> A title match is not enough to stop searching alternate names.
+        fun usefulRepair(hit: RemoteChapterHit): Boolean =
+            includesRequested(hit) &&
+                (!automatic || RadarChapterPolicy.coversBoundary(localKeys, hit.keys)) &&
+                (requestedChapter != null || hit.series.maximum >= currentMax)
+        // KMK <--
         val customRadarQuery = TakimiMetadataStore.getRadarQuery(manga.id)
         val searchQueries = searchQueriesFor(manga, customRadarQuery)
         if (searchQueries.isEmpty()) return@withIOContext emptyList()
@@ -1422,14 +1462,16 @@ class SourceRadar(
         // KMK -->
         if (trySameSourceFirst || sameSourceOnly) {
             // KMK <--
-            val sameSource = sourceManager.get(manga.source) as? CatalogueSource
+            val sameSource = sourceSnapshot[manga.source]
             if (sameSource != null && sourceAllowed(sameSource.id)) {
                 val sameHit = LibraryUpdateJob.withRadarNetworkAccess(automatic, foreground = reading) {
                     withTimeoutOrNull(RADAR_PER_SOURCE_TIMEOUT_MILLIS) {
                         runCatching {
                             findRemoteMaxChapter(
                                 source = sameSource,
-                                searchQueries = searchQueries,
+                                searchQueries = searchQueries.withSuggestionKeywords(sameSource, manga),
+                                useful = ::usefulRepair,
+                                alreadyProbed = excludedManga?.takeIf { it.source == sameSource.id }?.url,
                                 expectedTitles = candidateTitles,
                                 expectedAuthor = manga.author,
                                 expectedArtist = manga.artist,
@@ -1485,8 +1527,7 @@ class SourceRadar(
         val sameLangOnly = sameLangOnlyPref.get()
         val priorityTokens = getPrioritySourceTokens(preferenceStore)
 
-        val candidates = sourceManager.getOnlineSources()
-            .asSequence()
+        val candidates = sourceSnapshot.values.asSequence()
             .filter { src ->
                 val langMatches = !sameLangOnly ||
                     currentLang == null ||
@@ -1507,7 +1548,7 @@ class SourceRadar(
                     .thenBy { src -> src.name.lowercase() },
             )
             .distinctBy { it.id }
-            .take(maxSourcesPref.get().coerceIn(4, 18))
+            .take(maxSourcesPref.get().coerceIn(1, 30))
             .toList()
 
         for (batch in candidates.chunked(2)) {
@@ -1524,6 +1565,8 @@ class SourceRadar(
                                     findRemoteMaxChapter(
                                         source = src,
                                         searchQueries = searchQueries,
+                                        useful = ::usefulRepair,
+                                        excludeUrl = excludedManga?.takeIf { it.source == src.id }?.url,
                                         expectedTitles = candidateTitles,
                                         expectedAuthor = manga.author,
                                         expectedArtist = manga.artist,

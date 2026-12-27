@@ -8,6 +8,30 @@ import org.junit.jupiter.api.Test
 // KMK -->
 class ChapterBranchRefreshTest {
     @Test
+    fun fullCardRefreshNeverFetchesTheSameDetailsTwice() = runTest {
+        for (legacy in listOf(false, true)) {
+            for (stage in NotFoundStage.entries) {
+                val branch = ChapterBranchRefresh(legacy = legacy, detailsRequested = true)
+                val failure = if (legacy) Exception("HTTP error 404") else HttpException(404)
+                val result = runCatching {
+                    branch.fetch<Unit>(
+                        loadChapters = {
+                            branch.observe(stage)
+                            throw failure
+                        },
+                        reloadDetailsAndChapters = { error("Duplicate card fetch") },
+                    )
+                }.exceptionOrNull()
+                if (stage == NotFoundStage.CHAPTERS) {
+                    check(result is ChapterListMissing && result.cause === failure)
+                } else {
+                    check(result === failure)
+                }
+            }
+        }
+    }
+
+    @Test
     fun onlyObservedMissingChapterListsCanReloadBranches() = runTest {
         for (stage in NotFoundStage.entries + listOf(null)) {
             for (code in listOf(401, 403, 404, 429, 503)) {

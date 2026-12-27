@@ -1,5 +1,6 @@
 package mihon.feature.migration.list.search
 
+import eu.kanade.tachiyomi.network.LibraryCallCancellation
 import eu.kanade.tachiyomi.network.SourceFailureSignal
 import eu.kanade.tachiyomi.network.SourceRateLimiter
 import eu.kanade.tachiyomi.network.SourceRequestPriority
@@ -50,9 +51,23 @@ class SmartSourceSearchEngine(
     }
 
     private fun makeSearchAction(source: Source): SearchAction<SManga> = { query ->
-        migrationRequest(source.id) {
-            source.getSearchManga(1, query, source.getFilterList()).mangas
+        // KMK --> Some catalogues return 404 for a keyword with no matches.
+        try {
+            migrationRequest(source.id) {
+                source.getSearchManga(1, query, source.getFilterList()).mangas
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val signal = SourceFailureSignal.from(e)
+            if (signal.httpCode != 404 || signal.authentication || signal.challenge || signal.rateLimited ||
+                signal.deferred || SourceFailureSignal.isTimeout(e)
+            ) {
+                throw e
+            }
+            emptyList()
         }
+        // KMK <--
     }
 }
 
@@ -64,7 +79,9 @@ internal fun List<SManga>.migrationCandidates(sourceId: Long, original: Manga): 
 internal suspend fun <T> migrationRequest(sourceId: Long, block: suspend () -> T): T =
     SourceRateLimiter.withPermitOrDefer(sourceId, SourceRequestPriority.USER_ACTION) {
         try {
-            block()
+            // KMK -->
+            LibraryCallCancellation.duringFetch(block = block)
+            // KMK <--
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

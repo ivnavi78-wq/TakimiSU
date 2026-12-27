@@ -3,8 +3,10 @@ package mihon.feature.migration.list.search
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import tachiyomi.core.common.util.QuerySanitizer.sanitize
 import tachiyomi.core.common.util.TakimiTitleEngine
 import java.util.Locale
@@ -73,10 +75,12 @@ abstract class BaseSmartSearchEngine<T>(
             (if (suffix.isEmpty()) query else "$query $suffix").sanitize()
         }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }
         val scores = ConcurrentHashMap<String, Double>()
-        val eligibleManga = supervisorScope {
+        // A long title may generate ten queries. Do not let a slow extension fill all workers.
+        val gate = Semaphore(2)
+        val eligibleManga = coroutineScope {
             sanitized.map { query ->
                 async(Dispatchers.Default) {
-                    searchAction(query)
+                    gate.withPermit { searchAction(query) }
                         .map { entry ->
                             val score = scores.computeIfAbsent(getTitle(entry)) { calculateDistance(entry) }
                             SearchEntry(entry, score)
@@ -85,7 +89,7 @@ abstract class BaseSmartSearchEngine<T>(
                         .filter { it.distance >= eligibleThreshold }
                 }
             }
-                .flatMap { it.await() }
+                .awaitAll().flatten()
         }
 
         val ranked = eligibleManga.groupBy { candidateKey(it.entry) }

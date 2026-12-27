@@ -282,6 +282,7 @@ class MangaScreenModel(
     // TakimiSU -->
     private val radarUiLock = kotlinx.coroutines.sync.Mutex()
     private var radarCheckJob: Job? = null
+    private var radarManualRequest = false
     private val sourceRadar by lazy {
         SourceRadar(
             preferenceStore = preferenceStore,
@@ -700,6 +701,16 @@ class MangaScreenModel(
             val evidence = if (e is eu.kanade.tachiyomi.network.HttpException) "HTTP error ${e.code}" else message
             writeErrorToDB(state.manga to evidence)
             SourceRadar.markBrokenError(state.manga.id, evidence)
+            // The normal card scan may already have finished (or skipped a completed work)
+            // before this response arrived. A fresh 404 only triggers discovery, never a move.
+            if (RadarErrorPolicy.shouldInspectMissingLink(evidence)) {
+                val live = successState?.manga
+                if (live != null && live.id == state.manga.id && live.source == state.manga.source && live.url == state.manga.url &&
+                    live.favorite && sourceRadar.isAutoScanEnabled() && !sourceRadar.isMangaIgnored(live.id)
+                ) {
+                    startRadarCheck(live, force = false, freshFailure = true)
+                }
+            }
             // KMK <--
         }
     }
@@ -2095,8 +2106,11 @@ class MangaScreenModel(
     }
 
     @Synchronized
-    private fun startRadarCheck(manga: Manga, force: Boolean) {
-        if (!force && radarCheckJob?.isActive == true) return
+    private fun startRadarCheck(manga: Manga, force: Boolean, freshFailure: Boolean = false) {
+        // KMK --> A new error may supersede the old automatic scan, never a user request.
+        if (!force && radarCheckJob?.isActive == true && (!freshFailure || radarManualRequest)) return
+        radarManualRequest = force
+        // KMK <--
         radarCheckJob?.cancel()
         radarCheckJob = screenModelScope.launchIO {
             radarUiLock.withLock { runRadarScan(manga, force) }

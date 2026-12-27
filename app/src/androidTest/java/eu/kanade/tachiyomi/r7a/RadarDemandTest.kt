@@ -7,10 +7,12 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.library.TakimiV21Coordinator
 import eu.kanade.tachiyomi.ui.manga.RadarReviewReason
 import eu.kanade.tachiyomi.ui.manga.RadarScanResult
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
@@ -22,10 +24,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mihon.domain.migration.models.MigrationFlag
+import mihon.domain.migration.usecases.MigrateMangaUseCase
 import org.junit.Test
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.service.ChapterIdentity
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.workTitles
 import tachiyomi.domain.source.service.SourceManager
@@ -61,14 +67,29 @@ class RadarDemandTest {
         @Volatile
         var volumeChapters: List<Int>? = null
 
+        @Volatile
+        var keywordOnly = false
+
+        @Volatile
+        var staleFirst = false
+
+        val pageRequests = AtomicInteger()
+
+        override suspend fun getPageList(chapter: SChapter): List<Page> {
+            if (pageRequests.incrementAndGet() == 1) return emptyList()
+            return listOf(Page(0, chapter.url + "/page"))
+        }
+
         override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
             requests.incrementAndGet()
             searches.incrementAndGet()
             if (restricted) error("HTTP 451")
+            if (keywordOnly && query != "soloplay") return MangasPage(emptyList(), false)
+            val resultUrl = if (staleFirst && !query.contains("Emperor", ignoreCase = true)) "/outdated" else "/candidate"
             return MangasPage(
                 listOf(
                     SManga.create().apply {
-                        url = "/candidate"
+                        url = resultUrl
                         title = "Emperor of Solo Play"
                     },
                 ),
@@ -254,7 +275,61 @@ class RadarDemandTest {
                     SourceRadar.clearBrokenError(primary.id)
                 }
             }
+            // Two cards with an exact name. Check the chapter list before deciding this is a tie.
+            for (url in listOf("/missing-list", "/outdated", "/other-live")) {
+                val other = SManga.create().also {
+                    it.url = url
+                    it.title = suggestion.title
+                }
+                val before = source.searches.get()
+                val result = radar.scanWithDetails(primary, force = true, suggestions = { listOf(other, suggestion) }, onPartial = {})
+                check(result?.match?.remoteUrl == suggestion.url.takeUnless { url == "/other-live" })
+                check(source.searches.get() == before)
+            }
+            // The same word index as Suggestions is useful even if its panel is still loading.
+            source.keywordOnly = true
+            val byKeyword = radar.scanWithDetails(primary, force = true, onPartial = {})
+            check(byKeyword?.match?.remoteUrl == "/candidate")
+            source.keywordOnly = false
+            source.staleFirst = true
+            val requested = ChapterIdentity.identify("Chapter 4", 4.0)
+            for (automatic in listOf(false, true)) {
+                val repair = radar.findRepairCandidate(
+                    primary,
+                    original,
+                    trySameSourceFirst = true,
+                    automatic = automatic,
+                    sameSourceOnly = true,
+                    requestedChapter = requested,
+                )
+                check(repair?.remoteUrl == "/candidate")
+            }
+            source.staleFirst = false
+            // A valid candidate may never point back to the original work behind a donor.
+            val excluded = primary.copy(url = "/candidate")
+            check(radar.findRepairCandidate(primary, original, true, automatic = false, sameSourceOnly = true, excludedManga = excluded) == null)
             check(lookup.await(row.url, source.id)?.id == primary.id && chapters.awaitStrict(primary.id) == original)
+
+            // Run the same verified move as the Radar button. Keep all reads and leave the new chapter unread.
+            check(radar.verifyReplacementIdentity(primary, match.sourceId, match.remoteUrl, match.remoteTitle))
+            val destination = Injekt.get<NetworkToLocalManga>().invoke(
+                Manga.create().copy(source = match.sourceId, url = match.remoteUrl, ogTitle = match.remoteTitle),
+                updateInfo = false,
+            )
+            Injekt.get<MigrateMangaUseCase>().migrateVerifiedRadar(primary, destination, setOf(MigrationFlag.CHAPTER))
+            check(lookup.await(row.url, source.id)?.favorite == false)
+            val migrated = checkNotNull(lookup.await(match.remoteUrl, source.id))
+            check(migrated.favorite && migrated.id == destination.id)
+            val moved = chapters.awaitStrict(migrated.id, applyFilter = false)
+            check(moved.filter { it.read }.map { it.chapterNumber }.sorted() == listOf(1.0, 2.0, 3.0))
+            val next = moved.single { !it.read }
+            check(next.chapterNumber == 4.0)
+            check(!TakimiV21Coordinator.canOpenReplacement(migrated, next, source))
+            check(TakimiV21Coordinator.canOpenReplacement(migrated, next, source))
+            check(TakimiV21Coordinator.canOpenReplacement(migrated, next, source))
+            check(source.pageRequests.get() == 2)
+            registry.value = mapOf(source.id to Donor(50))
+            check(!TakimiV21Coordinator.canOpenReplacement(migrated, next, source))
         } finally {
             registry.value = previous
             SourceRadar.clearCacheForManga(primary.id)
