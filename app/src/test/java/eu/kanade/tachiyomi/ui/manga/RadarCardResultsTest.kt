@@ -43,6 +43,22 @@ class RadarCardResultsTest {
     }
 
     @Test
+    fun `a replacement without new chapters never hides the one confirmed continuation or gap`() {
+        val old = card(1, "/outdated", 0)
+        val next = card(1, "/next")
+        val gap = card(1, "/patch", 0).copy(coveredMissingChapters = listOf(2))
+        for (hit in listOf(next, gap)) {
+            for ((catalogue, panel) in listOf(old to hit, hit to old)) {
+                val result = RadarCardResults(catalogue, null).withPanel(panel, null)
+                check(result.match?.remoteUrl == hit.remoteUrl && result.review == null)
+                check(result.match?.alternatives?.size == 1)
+            }
+        }
+        val tied = RadarCardResults(old, null).withPanel(card(1, "/equal", 0), null)
+        check(tied.match == null && tied.review?.reason == RadarReviewReason.MULTIPLE_LINKS)
+    }
+
+    @Test
     fun `overflow blocks only the unresolved source`() {
         val first = card(1, "/one")
         val catalogue = RadarCardResults(first, null).withPanel(card(2, "/else"), null)

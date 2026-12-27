@@ -32,11 +32,19 @@ internal data class RadarCardResults(val match: RadarMatch?, val review: RadarRe
         val order = compareByDescending<RadarAlternative> { it.aheadBy }
             .thenByDescending { it.coveredMissingChapters.size }
             .thenByDescending { it.remoteMaxChapter }
-        val candidates = listOfNotNull(match, panel).sortedByDescending { it.checkedAtMillis }
+        val unique = listOfNotNull(match, panel).sortedByDescending { it.checkedAtMillis }
             .flatMap { it.links() }
             .filterNot { it.sourceId == overflowSource }
             .distinctBy { it.sourceId to it.remoteUrl }
             .sortedWith(order)
+        // Use the same precedence as a joint lookup. A replacement with no extra chapters
+        // must not suppress the only confirmed continuation or gap fill on that site.
+        val candidates = unique.filter { link ->
+            link.aheadBy > 0 || link.coveredMissingChapters.isNotEmpty() || unique.none {
+                it.sourceId == link.sourceId &&
+                    (it.aheadBy > 0 || it.coveredMissingChapters.isNotEmpty() || it.remoteMaxChapter > link.remoteMaxChapter)
+            }
+        }
         // Two independent lookups can each find a different, individually plausible address.
         val disputed = notices.filter { it.reason == RadarReviewReason.MULTIPLE_LINKS }
             .flatMap { it.candidate.links() }

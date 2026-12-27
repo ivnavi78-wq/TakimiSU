@@ -335,7 +335,7 @@ class RadarDemandTest {
                 try {
                     // A background card check has to inspect the same source even without a button tap.
                     val stale = SManga.create().also {
-                        it.url = "/outdated"
+                        it.url = "/removed"
                         it.title = suggestion.title
                     }
                     val auto = radar.scanWithDetails(primary, force = false, suggestions = { listOf(stale) }, onPartial = {})
@@ -356,6 +356,10 @@ class RadarDemandTest {
                     source.volumeChapters = listOf(1, 2, 3)
                     val equal = radar.scanWithDetails(primary, force = true, onPartial = {})
                     check(equal?.match?.remoteUrl == "/candidate" && equal.match?.aheadBy == 0)
+                    // Equally complete replacements arrived from different searches.
+                    val tied = checkNotNull(radar.scanWithDetails(primary, force = true, suggestions = { listOf(old) }, onPartial = {}))
+                    check(tied.match == null && tied.review?.reason == RadarReviewReason.MULTIPLE_LINKS)
+                    check(tied.review?.candidate?.alternatives?.map { it.remoteUrl }?.toSet() == setOf("/candidate", old.url))
                 } finally {
                     source.volumeChapters = null
                     SourceRadar.clearBrokenError(primary.id)

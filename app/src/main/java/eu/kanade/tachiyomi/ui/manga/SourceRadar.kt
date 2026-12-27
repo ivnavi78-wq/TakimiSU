@@ -358,10 +358,9 @@ class SourceRadar(
             detectedCategory == RadarErrorCategory.DEAD_OR_MISSING_SOURCE
         // A manual request can find a replacement on the current site even without a saved HTTP error.
         // In particular, some extensions combine 404 and a login hint. This never authorizes auto-repair.
-        val inspectMissingLink = detectedErrMsg != null &&
-            RadarErrorPolicy.classify(detectedErrMsg) == RadarErrorPolicy.Kind.NOT_FOUND_WITH_LOGIN_HINT
+        val inspectMissingLink = detectedErrMsg != null && RadarErrorPolicy.shouldInspectMissingLink(detectedErrMsg)
         // KMK --> A late suggestion can be checked without starting another search of the catalogues.
-        val allowSameSourceFix = suggestionsOnly || (force && !automatic) || inspectMissingLink || detectedCategory == RadarErrorCategory.URL_OR_404
+        val allowSameSourceFix = suggestionsOnly || (force && !automatic) || inspectMissingLink
         if (suggestionsOnly && suggestionCandidates(manga, suggestions()).isEmpty()) return@withIOContext null
         // KMK <--
 
@@ -1192,7 +1191,7 @@ class SourceRadar(
         val referenceTitles = expectedTitles.filter { it.isNotBlank() }.distinct()
         val checked = hashSetOf<String>()
         alreadyProbed?.let { checked.add(it) }
-        var fallback: RemoteChapterHit? = null
+        val fallbacks = mutableListOf<RemoteChapterHit>()
         var detailsBudget = 5
         var lastError: Exception? = null
         var ambiguous = false
@@ -1263,13 +1262,8 @@ class SourceRadar(
                 return null
             }
             if (matches.isNotEmpty()) return matches.single()
-            if (live.size > 1 && (inspectLinks || excludeUrl != null)) {
-                onAmbiguous(live)
-                ambiguous = true
-                return null
-            }
-            val other = live.singleOrNull() ?: return null
-            if (other.series.maximum > (fallback?.series?.maximum ?: 0.0)) fallback = other
+            // Continue searching for a real continuation before comparing replacement-only addresses.
+            fallbacks.addAll(live.filter { it.series.maximum > 0.0 })
             return null
         }
         // KMK <--
@@ -1296,8 +1290,14 @@ class SourceRadar(
             if (ambiguous) return null
         }
         // A failed optional alias must not hide a usable link verified earlier in the same scan.
-        if (fallback == null) lastError?.let { throw it }
-        return fallback
+        val best = fallbacks.maxOfOrNull { it.series.maximum }
+        if (best == null) {
+            lastError?.let { throw it }
+            return null
+        }
+        val tied = fallbacks.filter { it.series.maximum == best }.distinctBy { it.manga.url }
+        if (tied.size > 1) onAmbiguous(tied)
+        return tied.singleOrNull()
     }
 
     private suspend fun fetchRemoteChapterHit(
