@@ -1,10 +1,10 @@
 # TakimiSU — передача контекста между чатами
 
-## Радар, Мост и восстановление · кандидат №219 · 27 декабря 2026 года
+## Радар, Мост и восстановление · тестовый выпуск №219 · 27 декабря 2026 года
 
 [Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)
 
-Код [`8ff3135d3`](https://github.com/ivnavi78-wq/TakimiSU/commit/8ff3135d388f4292fd40d907770ecf3c48f13644), ветка `fix/build187-feedback`. По этапам **88,4%** всего и **88,6%** без R10. Принято **35 из 85** пакетов. Осталось 50, включая 15 с приоритетом P0. Тестовый канал остался на №209. Статус кандидата и границы проверок приведены в отчёте.
+Код [`8ff3135d3`](https://github.com/ivnavi78-wq/TakimiSU/commit/8ff3135d388f4292fd40d907770ecf3c48f13644), ветка `fix/build187-feedback`. По этапам **88,4%** всего и **88,6%** без R10. Принято **35 из 85** пакетов. Осталось 50, включая 15 с приоритетом P0. [Тестовое обновление №219](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-219) доступно на GitHub. Границы проверок приведены в отчёте.
 
 ## Радар и восстановление · кандидат №216 · 27 декабря 2026 года
 
@@ -494,7 +494,7 @@ Acceptance: on Android 16/17 verify old notification icon replaced on actual OEM
 
 Код [`8ff3135d3`](https://github.com/ivnavi78-wq/TakimiSU/commit/8ff3135d388f4292fd40d907770ecf3c48f13644), ветка `fix/build187-feedback`. По этапам **88,4%** всего и **88,6%** без R10. Принято **35 из 85** пакетов. Осталось 50, включая 15 с приоритетом P0. [Результаты и ограничения](audit/acceptance-219.md) · [Build №137](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243158) · [Android №71](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52070243144) · [Открытые пакеты](audit/remaining.md)
 
-Последний тестовый выпуск [№209](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-209). Открыты [условия установки](audit/installer-consent.md). Кандидат №219 не опубликован.
+Последний тестовый выпуск [№219](https://github.com/ivnavi78-wq/TakimiSU/releases/tag/takimi-dev-219). Открыты [условия установки](audit/installer-consent.md).
 
 ### Исторические срезы
 
