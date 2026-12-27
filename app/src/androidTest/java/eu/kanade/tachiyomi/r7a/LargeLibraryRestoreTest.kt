@@ -205,13 +205,13 @@ class LargeLibraryRestoreTest {
                     "/00000".toByteArray() + byteArrayOf(18, width.toByte()) + ByteArray(width) { 65 }
                 file.outputStream().buffered().use { output ->
                     output.write(10)
-                    var size = 5 + count * row.size
+                    var size = 6 + count * row.size
                     while (size >= 128) {
                         output.write((size and 127) or 128)
                         size = size ushr 7
                     }
                     output.write(size)
-                    output.write(byteArrayOf(8, 1, 18, 1, 47))
+                    output.write(byteArrayOf(8, 1, 18, 2, 47, 65))
                     repeat(count) { index ->
                         var value = index
                         repeat(6) { digit ->
