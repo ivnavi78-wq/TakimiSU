@@ -5,6 +5,8 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.SystemClock
 import androidx.core.net.toUri
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
@@ -27,10 +29,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
@@ -58,7 +63,10 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
                 counts = reasons
             }
             if (inputData.getBoolean(STAGED_INPUT_KEY, false) && result != Result.retry()) {
-                RestoreInputStore(context).file(id).delete()
+                // KMK --> doWork returns before WorkManager durably publishes the terminal state.
+                // Keep the input for replay if this process dies in that window.
+                cleanUpAfterCompletion(context.applicationContext, id)
+                // KMK <--
             }
             result
         } catch (e: CancellationException) {
@@ -157,6 +165,22 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
     companion object {
         private val admission = Mutex()
+
+        private fun cleanUpAfterCompletion(context: Context, id: UUID) {
+            ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    val finished = withTimeoutOrNull(60_000L) {
+                        context.workManager.getWorkInfoByIdFlow(id).first { it?.state?.isFinished == true }
+                    }
+                    if (finished != null) RestoreInputStore(context).file(id).delete()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Startup and the next request both prune finished jobs.
+                    logcat(LogPriority.WARN) { "Restore input cleanup deferred" }
+                }
+            }
+        }
 
         internal suspend fun pruneStagedInputs(context: Context) {
             admission.withLock {

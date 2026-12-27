@@ -163,7 +163,8 @@ class PlatformContractsTest {
                 while (context.workManager.getWorkInfosForUniqueWork("BackupRestore").await().any { !it.state.isFinished }) delay(100)
                 val finished = context.workManager.getWorkInfosForUniqueWork("BackupRestore").await().first()
                 assertEquals(WorkInfo.State.SUCCEEDED, finished.state)
-                assertFalse(RestoreInputStore(context).file(finished.id).exists())
+                val staged = RestoreInputStore(context).file(finished.id)
+                while (staged.exists()) delay(100)
             }
             val expected = "x".repeat(32771)
             val entry = BackupManga(1, "/private", notes = expected)

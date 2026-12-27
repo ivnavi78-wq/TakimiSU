@@ -140,10 +140,9 @@ class LargeLibraryRestoreTest {
     fun restoreLargeLibrary() = runBlocking<Unit> {
         check(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
         Log.i(TAG, "start titles=$TITLES chapters=$CHAPTERS heap_limit_kib=" + Runtime.getRuntime().maxMemory() / 1024)
-        val separateRun = checkpoint.isFile
-        if (!separateRun) seedLargeArchive()
+        check(checkpoint.isFile) { "Missing archive checkpoint after process death" }
         val (rawId, digest, start, archiveSize, pid) = checkpoint.readLines()
-        if (separateRun) check(pid.toInt() != android.os.Process.myPid())
+        check(pid.toInt() != android.os.Process.myPid())
         val id = UUID.fromString(rawId)
         RestoreMutationGate.mutex.withLock {
             check(!archive.exists())
@@ -161,7 +160,7 @@ class LargeLibraryRestoreTest {
                 Log.i(
                     TAG,
                     "PASS titles=$TITLES chapters=$CHAPTERS history=$TITLES archive_bytes=$archiveSize " +
-                        "elapsed_ms=" + (SystemClock.elapsedRealtime() - start.toLong()) + " process_restart=$separateRun",
+                        "elapsed_ms=" + (SystemClock.elapsedRealtime() - start.toLong()) + " process_restart=true",
                 )
             } finally {
                 store.file(id).delete()

@@ -194,13 +194,14 @@ class RestoreContractsTest {
 
     private suspend fun verifySelectedSections() {
         val prefs = Injekt.get<PreferenceStore>()
-        val sourcePrefs = sourcePreferences("section-probe")
         val restorer = BackupRestorer(context, BackupNotifier(context), false)
         // Each of the six independent checkboxes gets both selected and unselected neighbours.
         for (mask in 1..63) {
             val options = RestoreOptions.fromBooleanArray(BooleanArray(6) { mask and (1 shl it) != 0 })
             val key = "section_probe_$mask"
             val sourceId = source + 10_000L + mask
+            val sourceKey = "source_$sourceId"
+            val sourcePrefs = sourcePreferences(sourceKey)
             val search = BackupSavedSearch(key, source = sourceId)
             val row = BackupManga(sourceId, "/$key", key, categories = listOf(81L))
             val site = "https://$key.invalid"
@@ -209,7 +210,7 @@ class RestoreContractsTest {
                 backupCategories = listOf(BackupCategory(key, 81L, 90123L)),
                 backupPreferences = listOf(BackupPreference(key, StringPreferenceValue("app"))),
                 backupSourcePreferences = listOf(
-                    BackupSourcePreferences("section-probe", listOf(BackupPreference(key, StringPreferenceValue("source")))),
+                    BackupSourcePreferences(sourceKey, listOf(BackupPreference(key, StringPreferenceValue("source")))),
                 ),
                 backupExtensionStores = listOf(BackupExtensionStore(site, key, null, key, site, null, null, null)),
                 backupSavedSearches = listOf(search),
@@ -396,8 +397,9 @@ class RestoreContractsTest {
     @Test
     fun historyReplayAndReset() = runBlocking {
         val url = "/history"
-        val row = BackupManga(source, url, "sessions", chapters = listOf(BackupChapter("/a", "A"), BackupChapter("/b", "B")))
-        import(row)
+        fun historyTitle(path: String) =
+            BackupManga(source, path, "sessions", chapters = listOf(BackupChapter("/a", "A"), BackupChapter("/b", "B")))
+        import(historyTitle(url))
         val owner = title(url)
         val (a, b) = chapters(owner).sortedBy { it.url }
         val repo = HistoryRepositoryImpl(db)
@@ -512,15 +514,15 @@ class RestoreContractsTest {
                 check(repo.getReadingSessions(setOf(owner.id)).isEmpty())
                 check(repo.getHistoryByMangaId(owner.id).isEmpty())
                 // Delete and re-add a different synthetic title with new local IDs, after a global clear.
-                val lost = row.copy(url = "/readded")
+                val lost = historyTitle("/readded")
                 import(lost)
                 val deleted = title(lost.url)
                 execute("DELETE FROM mangas WHERE _id = ${deleted.id}")
-                import(row.copy(url = "/reserve-id"))
+                import(historyTitle("/reserve-id"))
                 import(lost)
                 val restored = title(lost.url)
                 check(restored.id != deleted.id)
-                val incoming = lost.copy(chapters = emptyList(), history = listOf(BackupHistory("/a", 5000, 123)))
+                val incoming = BackupManga(source, lost.url, lost.title, history = listOf(BackupHistory("/a", 5000, 123)))
                 import(incoming, sync = true)
                 check(repo.getHistoryByMangaId(restored.id).isEmpty())
                 import(incoming)

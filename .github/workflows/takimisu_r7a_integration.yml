@@ -174,7 +174,7 @@ jobs:
           timeout 1620 adb shell am instrument -w -r -e class eu.kanade.tachiyomi.r7a.LargeLibraryRestoreTest#restoreLargeLibrary app.takimisu.dev.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/large-archive.txt
           grep -Eq '^OK \(1 test\)' evidence/large-archive.txt
           adb logcat -d -v raw -s R9-large:I > evidence/large-final.txt
-          grep -F 'PASS titles=1813 chapters=450000 history=1813' evidence/large-final.txt
+          grep -E 'PASS titles=1813 chapters=450000 history=1813 .*process_restart=true' evidence/large-final.txt
           adb shell am force-stop app.takimisu.dev
           timeout 360 adb shell am instrument -w -r -e class eu.kanade.tachiyomi.r7a.LargeLibraryRestoreTest#verifyCommittedLibrary app.takimisu.dev.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/large-recheck.txt
           grep -Eq '^OK \(1 test\)' evidence/large-recheck.txt
