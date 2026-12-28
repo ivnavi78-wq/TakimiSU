@@ -41,7 +41,7 @@ internal class RestorePreferenceBatch(private val store: AndroidPreferenceStore)
         return committed
     }
 
-    private fun undoOwnChanges(): Boolean = try {
+    internal fun undoOwnChanges(): Boolean = try {
         val owned = plan.rollbackValues(store.getAll())
         owned.isEmpty() || store.commitRestoredPreferences(
             owned.map { (key, original) ->

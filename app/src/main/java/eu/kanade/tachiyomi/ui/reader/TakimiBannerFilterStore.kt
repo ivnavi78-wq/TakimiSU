@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.data.backup.restore.PortableRestoreBatch
 import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -214,6 +215,11 @@ object TakimiBannerFilterStore {
             if (changed) updateStateLocked(existing) else true
         }
     }
+
+    // KMK -->
+    internal fun restoreWith(batch: PortableRestoreBatch, write: () -> Boolean): Boolean =
+        batch.change(lock, { _entries.value }, ::updateStateLocked, write)
+    // KMK <--
 
     private fun updateStateLocked(next: List<BannerHashEntry>): Boolean {
         if (!saveToDiskLocked(next)) return false

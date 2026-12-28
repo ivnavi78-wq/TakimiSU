@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.manga
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.data.backup.restore.PortableRestoreBatch
 import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -149,28 +150,20 @@ object TakimiChapterBridgeStore {
                 ) {
                     return@synchronized false
                 }
-                val mergedNumbers = buildList {
-                    existing?.readChapterNumbers?.forEach { add(it) }
-                    initialReadNumbers.filter { it.isFinite() && it >= 0.0 }.forEach { num ->
-                        if (none { abs(it - num) < EPS }) add(num)
-                    }
-                }.sorted()
-                val maxFromNums = mergedNumbers.maxOrNull() ?: -1.0
-                val keptCursor = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
-                val keptActualRead = maxOf(existing?.maxReadBridgedChapter ?: -1.0, initialActuallyReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
-                val link = ChapterBridgeLink(
-                    primaryMangaId = primaryMangaId,
-                    bridgeMangaId = bridgeMangaId,
-                    bridgeSourceId = bridgeSourceId,
-                    bridgeSourceName = bridgeSourceName,
-                    bridgeUrl = bridgeUrl,
-                    maxBridgedChapter = keptCursor,
-                    maxReadBridgedChapter = keptActualRead,
-                    readChapterNumbers = mergedNumbers,
-                    readRecords = existing?.readRecords.orEmpty(),
-                    pendingPortableReads = (existing?.pendingPortableReads.orEmpty() + initialPortableReads).distinct(),
-                    updatedAtMillis = System.currentTimeMillis(),
+                // KMK -->
+                val link = mergeLink(
+                    existing,
+                    primaryMangaId,
+                    bridgeMangaId,
+                    bridgeSourceId,
+                    bridgeSourceName,
+                    bridgeUrl,
+                    initialReadChapter,
+                    initialActuallyReadChapter,
+                    initialReadNumbers,
+                    initialPortableReads,
                 )
+                // KMK <--
                 updateStateLocked(_linksByPrimary.value + (primaryMangaId to link))
             }
         }
@@ -505,6 +498,112 @@ object TakimiChapterBridgeStore {
                     link.bridgeMangaId !in links && link.bridgeUrl.isNotBlank()
             }
     }
+
+    // KMK -->
+    private fun mergeLink(
+        existing: ChapterBridgeLink?,
+        primaryMangaId: Long,
+        bridgeMangaId: Long,
+        bridgeSourceId: Long,
+        bridgeSourceName: String,
+        bridgeUrl: String,
+        initialReadChapter: Double,
+        initialActuallyReadChapter: Double,
+        initialReadNumbers: List<Double>,
+        initialPortableReads: List<PortableBridgeRead>,
+    ): ChapterBridgeLink {
+        val mergedNumbers = buildList {
+            existing?.readChapterNumbers?.forEach { add(it) }
+            initialReadNumbers.filter { it.isFinite() && it >= 0.0 }.forEach { num ->
+                if (none { abs(it - num) < EPS }) add(num)
+            }
+        }.sorted()
+        val maxFromNums = mergedNumbers.maxOrNull() ?: -1.0
+        val keptCursor = maxOf(existing?.maxBridgedChapter ?: -1.0, initialReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
+        val keptActualRead = maxOf(existing?.maxReadBridgedChapter ?: -1.0, initialActuallyReadChapter.takeIf { it.isFinite() } ?: -1.0, maxFromNums)
+        return ChapterBridgeLink(
+            primaryMangaId = primaryMangaId,
+            bridgeMangaId = bridgeMangaId,
+            bridgeSourceId = bridgeSourceId,
+            bridgeSourceName = bridgeSourceName,
+            bridgeUrl = bridgeUrl,
+            maxBridgedChapter = keptCursor,
+            maxReadBridgedChapter = keptActualRead,
+            readChapterNumbers = mergedNumbers,
+            readRecords = existing?.readRecords.orEmpty(),
+            pendingPortableReads = (existing?.pendingPortableReads.orEmpty() + initialPortableReads).distinct(),
+            updatedAtMillis = System.currentTimeMillis(),
+        )
+    }
+
+    internal data class PortableRegistration(
+        val primary: Long,
+        val donor: Long,
+        val link: PortableBridgeLink,
+        val expected: ChapterBridgeLink?,
+    )
+
+    /** One verified write for the entire graph, even if several shadow donors were allocated. */
+    internal fun restoreLinks(batch: PortableRestoreBatch, registrations: List<PortableRegistration>): Boolean {
+        if (registrations.isEmpty()) return true
+        val affected = registrations.flatMap { listOf(it.primary, it.donor) }.toLongArray()
+        if (affected.toSet().size != affected.size) return false
+        return TakimiMigrationJournal.commitBridgeChangeIfPermitted(*affected) {
+            synchronized(lock) {
+                if (!loaded) return@synchronized false
+                val before = _linksByPrimary.value
+                val merged = before.toMutableMap()
+                for ((primary, donor, link, expected) in registrations) {
+                    if (before[primary] != expected) return@synchronized false
+                    if (expected != null && (
+                            expected.bridgeMangaId != donor || expected.bridgeUrl != link.bridgeUrl ||
+                                expected.bridgeSourceId != link.bridgeSourceId
+                            )
+                    ) {
+                        return@synchronized false
+                    }
+                    merged[primary] = mergeLink(
+                        expected,
+                        primary,
+                        donor,
+                        link.bridgeSourceId,
+                        link.bridgeSourceName,
+                        link.bridgeUrl,
+                        link.maxBridgedChapter,
+                        link.maxReadBridgedChapter,
+                        link.readChapterNumbers,
+                        link.readRecords,
+                    )
+                }
+                if (!updateStateLocked(merged)) return@synchronized false
+                batch.onRollback {
+                    TakimiMigrationJournal.commitBridgeChangeIfPermitted(*affected) {
+                        undoRegistrations(registrations, merged)
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    private fun undoRegistrations(
+        registrations: List<PortableRegistration>,
+        applied: Map<Long, ChapterBridgeLink>,
+    ): Boolean = synchronized(lock) {
+        val current = _linksByPrimary.value
+        val next = current.toMutableMap()
+        var complete = true
+        for (entry in registrations) {
+            val id = entry.primary
+            when (current[id]) {
+                entry.expected -> continue
+                applied[id] -> if (entry.expected == null) next.remove(id) else next[id] = entry.expected
+                else -> complete = false
+            }
+        }
+        (next == current || updateStateLocked(next)) && complete
+    }
+    // KMK <--
 
     private fun updateStateLocked(next: Map<Long, ChapterBridgeLink>): Boolean {
         if (!validGraph(next)) {

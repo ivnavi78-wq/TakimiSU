@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.data.backup.restore.PortableRestoreBatch
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.data.backup.restore.RestorePreferenceBatch
 import eu.kanade.tachiyomi.ui.library.CategoryAutoRule
@@ -14,8 +15,10 @@ import eu.kanade.tachiyomi.ui.reader.TakimiPageBookmarkStore
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import eu.kanade.tachiyomi.ui.reader.TakimiTextCruiseControl
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -845,6 +848,43 @@ object TakimiBackupManager {
         preferenceStore: PreferenceStore,
     ): TakimiBackupImportResult = withIOContext {
         PortableSnapshotPolicy.validate(snapshot)
+        // KMK --> Resolution warnings can coexist with successfully matched entries. A storage
+        // failure instead rejects the whole portable change, without touching native sections.
+        val batch = PortableRestoreBatch()
+        try {
+            applyPortableParts(snapshot, seedMangas, preferenceStore, batch)
+        } catch (error: CancellationException) {
+            if (!batch.rollback()) error.addSuppressed(IllegalStateException("Portable rollback incomplete"))
+            throw error
+        } catch (error: Exception) {
+            val complete = batch.rollback()
+            val rejected = error as? PortableWriteFailure
+            val detail = rejected?.message ?: "ошибка записи"
+            val message = if (complete) detail else "$detail (ошибка отката)"
+            TakimiBackupImportResult(
+                success = false,
+                message = message,
+                schemaVersion = snapshot.schemaVersion,
+                restoreFailures = buildMap {
+                    put(rejected?.key ?: "portable_storage", rejected?.count ?: 1)
+                    if (!complete) put("portable_rollback", 1)
+                },
+            )
+        }
+    }
+
+    private class PortableWriteFailure(val key: String, message: String, val count: Int = 1) : Exception(message)
+
+    private suspend fun applyPortableParts(
+        snapshot: TakimiPortableTachibkSnapshot,
+        seedMangas: List<Manga>,
+        preferenceStore: PreferenceStore,
+        batch: PortableRestoreBatch,
+    ): TakimiBackupImportResult {
+        val caller = currentCoroutineContext()
+        val pending = (preferenceStore as? AndroidPreferenceStore)?.let(::RestorePreferenceBatch)
+        fun reject(key: String, message: String, count: Int = 1): Nothing = throw PortableWriteFailure(key, message, count)
+        // KMK <--
         val stats = mutableListOf<String>()
         val warnings = mutableListOf<String>()
         // KMK --> Count by stable keys. The translated text stays on the device.
@@ -853,7 +893,7 @@ object TakimiBackupManager {
             warnings += message
             failures[key] = (failures[key] ?: 0) + count
         }
-        val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true, warnings = warnings)
+        val prefCount = applyPrefs(snapshot.prefs, preferenceStore, skipNonPortable = true, warnings = warnings, staged = pending)
         if (warnings.isNotEmpty()) failures["portable_preferences"] = warnings.size
         // KMK <--
         if (prefCount > 0) stats += "настроек: $prefCount"
@@ -920,36 +960,21 @@ object TakimiBackupManager {
             if (item.categoryManualLocked) categoryLockedIds += newId
         }
 
-        // KMK --> The six ID maps share the default preferences file. Commit them together.
-        val caller = currentCoroutineContext()
-        val metadataSaved = restoreMetadata(
-            TakimiBackupV2(
-                notes = notesMap,
-                pinnedMangaIds = pinnedSet,
-                ratings = ratingsMap,
-                customRadarQueries = queriesMap,
-                scanPresets = presetsMap,
-                mangaAutoScrollSpeeds = speedsMap,
-            ),
-            preferenceStore,
-            checkActive = { caller.ensureActive() },
-            warn = { code, message -> warn(code, message) },
-        )
-        // KMK <--
-        if (scanlatorPins.isNotEmpty() && !TakimiScanlatorPinStore.importPinsChecked(scanlatorPins)) {
-            warn("portable_scanlator_pins", "не удалось сохранить закрепления переводчиков")
+        // KMK -->
+        if (scanlatorPins.isNotEmpty() && !TakimiScanlatorPinStore.restoreWith(batch) { TakimiScanlatorPinStore.importPinsChecked(scanlatorPins) }) {
+            reject("portable_scanlator_pins", "не удалось сохранить закрепления переводчиков")
         }
         if (radarIgnoredIds.isNotEmpty()) {
             val pref = preferenceStore.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, emptySet())
-            if (!preferenceStore.commitBackupPreference(pref, pref.get() + radarIgnoredIds)) {
-                warn("portable_radar_ignored", "не удалось сохранить исключения Радара")
+            if (pending?.stage(pref, pref.get() + radarIgnoredIds) != true) {
+                reject("portable_radar_ignored", "не удалось сохранить исключения Радара")
             }
         }
-        if (freezeExemptIds.isNotEmpty() && !TakimiLibraryAudit.importExemptIdsChecked(freezeExemptIds)) {
-            warn("portable_freeze_exempt", "не удалось сохранить исключения заморозки")
+        if (freezeExemptIds.isNotEmpty() && !TakimiLibraryAudit.restoreWith(batch) { TakimiLibraryAudit.importExemptIdsChecked(freezeExemptIds) }) {
+            reject("portable_freeze_exempt", "не удалось сохранить исключения заморозки")
         }
-        if (metadataSaved && matchedCount > 0) stats += "тайтлов: $matchedCount"
 
+        // KMK <--
         // Категории: автоправила и пакетный скан Радара по имени категории
         // KMK --> Skip the category query entirely when no selected record depends on it.
         val categories = if (snapshot.categoryRules.isNotEmpty() || snapshot.radarBatchCategoryNames.isNotEmpty() ||
@@ -971,39 +996,40 @@ object TakimiBackupManager {
                 item.rule.copy(categoryId = newCatId)
             }
         // KMK -->
-        if (!TakimiCategoryRuleEngine.importRules(remappedRules, categoryLockedIds)) {
-            if (remappedRules.isNotEmpty()) warn("portable_rules", "конфликт или ошибка сохранения правил")
-            if (categoryLockedIds.isNotEmpty()) warn("portable_manual_locks", "ручные блокировки не сохранены")
+        if (!TakimiCategoryRuleEngine.restoreWith(batch) { TakimiCategoryRuleEngine.importRules(remappedRules, categoryLockedIds) }) {
+            if (remappedRules.isNotEmpty()) reject("portable_rules", "конфликт или ошибка сохранения правил")
+            if (categoryLockedIds.isNotEmpty()) reject("portable_manual_locks", "ручные блокировки не сохранены")
         } else if (remappedRules.isNotEmpty()) {
             stats += "правил: ${remappedRules.size}"
         }
         // KMK <--
         if (remappedRules.size != snapshot.categoryRules.size) warn("portable_rules_categories", "не все категории правил найдены однозначно")
 
+        // KMK -->
         if (snapshot.radarBatchCategoryNames.isNotEmpty()) {
             val remappedBatchCatIds = snapshot.radarBatchCategoryNames
                 .mapNotNull { catIdByLowerName[it.trim().lowercase()]?.toString() }
                 .toSet()
             if (remappedBatchCatIds.size != snapshot.radarBatchCategoryNames.size) {
                 warn("portable_radar_categories", "не все категории пакетного Радара сопоставлены")
-            } else if (!preferenceStore.commitBackupPreference(
+            } else if (pending?.stage(
                     preferenceStore.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, emptySet()),
                     remappedBatchCatIds,
-                )
+                ) != true
             ) {
-                warn("portable_radar_categories", "не удалось сохранить категории пакетного Радара")
+                reject("portable_radar_categories", "не удалось сохранить категории пакетного Радара")
             }
         }
         if (snapshot.frozenCategoryName.isNotBlank()) {
             val newFrozenCatId = catIdByLowerName[snapshot.frozenCategoryName.trim().lowercase()]
             if (newFrozenCatId == null) {
                 warn("portable_freeze_category", "категория заморозки не сопоставлена")
-            } else if (!preferenceStore.commitBackupPreference(
+            } else if (pending?.stage(
                     preferenceStore.getLong(TakimiLibraryAudit.FROZEN_CATEGORY_ID_PREF_KEY, -1L),
                     newFrozenCatId,
-                )
+                ) != true
             ) {
-                warn("portable_freeze_category", "не удалось сохранить категорию заморозки")
+                reject("portable_freeze_category", "не удалось сохранить категорию заморозки")
             }
         }
 
@@ -1034,10 +1060,10 @@ object TakimiBackupManager {
                 }
             }
             if (remappedBookmarks.isNotEmpty()) {
-                if (TakimiPageBookmarkStore.importAllChecked(remappedBookmarks)) {
+                if (TakimiPageBookmarkStore.restoreWith(batch) { TakimiPageBookmarkStore.importAllChecked(remappedBookmarks) }) {
                     stats += "закладок: ${remappedBookmarks.size}"
                 } else {
-                    warn("portable_bookmarks", "не удалось сохранить закладки страниц")
+                    reject("portable_bookmarks", "не удалось сохранить закладки страниц")
                 }
             }
             if (remappedBookmarks.size != snapshot.pageBookmarks.size) {
@@ -1045,82 +1071,7 @@ object TakimiBackupManager {
             }
         }
 
-        // Мосты глав: привязка по (sourceId, url) + создание теневого донора при необходимости
-        var restoredBridges = 0
-        if (snapshot.bridges.isNotEmpty()) {
-            val networkToLocal = Injekt.get<NetworkToLocalManga>()
-            for (b in snapshot.bridges) {
-                val newPrimaryId = resolveMangaId(b.primarySourceId, b.primaryUrl) ?: continue
-                val existingDonorId = resolveMangaId(b.bridgeSourceId, b.bridgeUrl)
-                val donorKey = b.bridgeSourceId to b.bridgeUrl
-                if (donorKey in ambiguousKeys || b.bridgeUrl.isBlank()) continue
-                val donorId = existingDonorId ?: runCatching {
-                    // Recheck true absence before creating a shadow donor.
-                    if (getManga.awaitAllExact(b.bridgeUrl, b.bridgeSourceId).isNotEmpty()) return@runCatching null
-                    networkToLocal.invoke(
-                        manga = Manga.create().copy(
-                            source = b.bridgeSourceId,
-                            url = b.bridgeUrl,
-                            ogTitle = b.bridgeTitle,
-                        ),
-                        updateInfo = false,
-                    ).id
-                }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: continue
-                if (newPrimaryId == donorId ||
-                    resolveMangaId(b.bridgeSourceId, b.bridgeUrl) != donorId ||
-                    resolveMangaId(b.primarySourceId, b.primaryUrl) != newPrimaryId
-                ) {
-                    continue
-                }
-                val primary = getManga.awaitStrict(newPrimaryId) ?: continue
-                val donor = getManga.awaitStrict(donorId) ?: continue
-                if (primary.source != b.primarySourceId || primary.url != b.primaryUrl ||
-                    donor.source != b.bridgeSourceId || donor.url != b.bridgeUrl
-                ) {
-                    continue
-                }
-                val existing = TakimiChapterBridgeStore.getLinkForPrimary(newPrimaryId)
-                if (existing != null && (
-                        existing.bridgeMangaId != donorId ||
-                            existing.bridgeSourceId != b.bridgeSourceId || existing.bridgeUrl != b.bridgeUrl
-                        )
-                ) {
-                    continue
-                }
-                if (!TakimiChapterBridgeStore.registerBridge(
-                        primaryMangaId = newPrimaryId,
-                        bridgeMangaId = donorId,
-                        bridgeSourceId = b.bridgeSourceId,
-                        bridgeSourceName = b.bridgeSourceName,
-                        bridgeUrl = b.bridgeUrl,
-                        initialReadChapter = b.maxBridgedChapter,
-                        initialActuallyReadChapter = b.maxReadBridgedChapter,
-                        initialReadNumbers = b.readChapterNumbers,
-                        initialPortableReads = b.readRecords,
-                        expectedExisting = existing,
-                        requireExpectedExisting = true,
-                    )
-                ) {
-                    continue
-                }
-                val restored = TakimiChapterBridgeStore.getLinkForPrimary(newPrimaryId)
-                if (restored?.bridgeMangaId == donorId &&
-                    restored.bridgeSourceId == b.bridgeSourceId && restored.bridgeUrl == b.bridgeUrl &&
-                    b.readRecords.all { record ->
-                        record in restored.pendingPortableReads ||
-                            restored.readRecords.any {
-                                it.donorSourceId == record.donorSourceId &&
-                                    it.donorUrl == record.donorUrl && it.chapterUrl == record.chapterUrl &&
-                                    it.chapterName == record.chapterName && it.chapterNumber == record.chapterNumber
-                            }
-                    }
-                ) {
-                    restoredBridges++
-                }
-            }
-            if (restoredBridges > 0) stats += "мостов: $restoredBridges"
-        }
-
+        // KMK <--
         // Замороженные тайтлы
         if (snapshot.frozenRecords.isNotEmpty()) {
             val remappedFrozen = snapshot.frozenRecords.mapNotNull { rec ->
@@ -1148,14 +1099,15 @@ object TakimiBackupManager {
             val unmatched = snapshot.frozenRecords.size - remappedFrozen.size
             if (unmatched > 0) warn("portable_frozen_match", "не сопоставлено отметок заморозки — $unmatched", unmatched)
             if (remappedFrozen.isNotEmpty()) {
-                val result = TakimiLibraryAudit.importFrozenRecords(remappedFrozen)
+                val result = TakimiLibraryAudit.restoreWith(batch) { TakimiLibraryAudit.importFrozenRecords(remappedFrozen) }
                 if (result.restored > 0) stats += "замороженных: ${result.restored}"
                 if (result.conflicts > 0) warn("portable_frozen_conflict", "конфликтов заморозки — ${result.conflicts}", result.conflicts)
-                if (result.writeFailed > 0) warn("portable_frozen_write", "не записано отметок заморозки — ${result.writeFailed}", result.writeFailed)
+                if (result.writeFailed > 0) reject("portable_frozen_write", "не записано отметок заморозки — ${result.writeFailed}", result.writeFailed)
             }
             // KMK <--
         }
 
+        // KMK -->
         // Исключения «Не дубль»
         if (snapshot.dismissedDuplicatePairs.isNotEmpty()) {
             val remappedPairs = snapshot.dismissedDuplicatePairs.mapNotNull { pair ->
@@ -1164,10 +1116,10 @@ object TakimiBackupManager {
                 if (id1 != id2) id1 to id2 else null
             }
             if (remappedPairs.isNotEmpty()) {
-                if (TakimiLibraryAudit.importDismissedDuplicatePairsChecked(remappedPairs)) {
+                if (TakimiLibraryAudit.restoreWith(batch) { TakimiLibraryAudit.importDismissedDuplicatePairsChecked(remappedPairs) }) {
                     stats += "не-дублей: ${remappedPairs.size}"
                 } else {
-                    warn("portable_duplicates", "не удалось сохранить исключения дублей")
+                    reject("portable_duplicates", "не удалось сохранить исключения дублей")
                 }
             }
             if (remappedPairs.size != snapshot.dismissedDuplicatePairs.size) {
@@ -1181,10 +1133,10 @@ object TakimiBackupManager {
                 resolveMangaId(ref.sourceId, ref.url)
             }
             if (remappedMarathon.isNotEmpty()) {
-                if (TakimiMarathonStore.importQueueChecked(remappedMarathon)) {
+                if (TakimiMarathonStore.restoreWith(batch) { TakimiMarathonStore.importQueueChecked(remappedMarathon) }) {
                     stats += "марафон: ${remappedMarathon.size}"
                 } else {
-                    warn("portable_marathon", "не удалось сохранить очередь марафона")
+                    reject("portable_marathon", "не удалось сохранить очередь марафона")
                 }
             }
             if (remappedMarathon.size != snapshot.marathonQueue.size) {
@@ -1194,18 +1146,108 @@ object TakimiBackupManager {
 
         // Баннер-фильтр (сохраняем подписи из v3, с фоллбэком на v2 bannerHashes)
         if (snapshot.bannerEntries.isNotEmpty()) {
-            if (TakimiBannerFilterStore.importEntriesChecked(snapshot.bannerEntries)) {
+            if (TakimiBannerFilterStore.restoreWith(batch) { TakimiBannerFilterStore.importEntriesChecked(snapshot.bannerEntries) }) {
                 stats += "баннеров: ${snapshot.bannerEntries.size}"
             } else {
-                warn("portable_banner", "не удалось сохранить баннер-фильтр")
+                reject("portable_banner", "не удалось сохранить баннер-фильтр")
             }
         } else if (snapshot.bannerHashes.isNotEmpty()) {
-            if (TakimiBannerFilterStore.importHashesChecked(snapshot.bannerHashes)) {
+            if (TakimiBannerFilterStore.restoreWith(batch) { TakimiBannerFilterStore.importHashesChecked(snapshot.bannerHashes) }) {
                 stats += "баннеров: ${snapshot.bannerHashes.size}"
             } else {
-                warn("portable_banner", "не удалось сохранить баннер-фильтр")
+                reject("portable_banner", "не удалось сохранить баннер-фильтр")
             }
         }
+
+        // Commit the one preference editor last. Only shadow-donor allocation and
+        // bridge registration need a SQLite transaction. Other remapping runs outside it.
+        // Мосты глав: привязка по (sourceId, url) + создание теневого донора при необходимости
+        var restoredBridges = 0
+        suspend fun restoreBridges() {
+            val networkToLocal = Injekt.get<NetworkToLocalManga>()
+            val registrations = mutableListOf<TakimiChapterBridgeStore.PortableRegistration>()
+            fun rejectBridge(): Nothing = reject("portable_bridges", "конфликт или ошибка сохранения мостов")
+            for (b in snapshot.bridges) {
+                caller.ensureActive()
+                val newPrimaryId = resolveMangaId(b.primarySourceId, b.primaryUrl) ?: continue
+                val existingDonorId = resolveMangaId(b.bridgeSourceId, b.bridgeUrl)
+                val donorKey = b.bridgeSourceId to b.bridgeUrl
+                if (donorKey in ambiguousKeys || b.bridgeUrl.isBlank()) continue
+                val existing = TakimiChapterBridgeStore.getLinkForPrimary(newPrimaryId)
+                if (existing != null && (
+                        existing.bridgeMangaId != existingDonorId ||
+                            existing.bridgeSourceId != b.bridgeSourceId || existing.bridgeUrl != b.bridgeUrl
+                        )
+                ) {
+                    continue
+                }
+                val donorId = existingDonorId ?: run {
+                    // Recheck true absence before creating a shadow donor.
+                    check(getManga.awaitAllExact(b.bridgeUrl, b.bridgeSourceId).isEmpty())
+                    networkToLocal.invoke(
+                        manga = Manga.create().copy(
+                            source = b.bridgeSourceId,
+                            url = b.bridgeUrl,
+                            ogTitle = b.bridgeTitle,
+                        ),
+                        updateInfo = false,
+                    ).id
+                }
+                if (newPrimaryId == donorId ||
+                    resolveMangaId(b.bridgeSourceId, b.bridgeUrl) != donorId ||
+                    resolveMangaId(b.primarySourceId, b.primaryUrl) != newPrimaryId
+                ) {
+                    rejectBridge()
+                }
+                val primary = getManga.awaitStrict(newPrimaryId) ?: rejectBridge()
+                val donor = getManga.awaitStrict(donorId) ?: rejectBridge()
+                if (primary.source != b.primarySourceId || primary.url != b.primaryUrl ||
+                    donor.source != b.bridgeSourceId || donor.url != b.bridgeUrl
+                ) {
+                    rejectBridge()
+                }
+                registrations += TakimiChapterBridgeStore.PortableRegistration(newPrimaryId, donorId, b, existing)
+            }
+            caller.ensureActive()
+            if (!TakimiChapterBridgeStore.restoreLinks(batch, registrations)) rejectBridge()
+            restoredBridges = registrations.size
+            if (restoredBridges > 0) stats += "мостов: $restoredBridges"
+        }
+
+        fun commitSettings() {
+            caller.ensureActive()
+            restoreMetadata(
+                TakimiBackupV2(
+                    notes = notesMap,
+                    pinnedMangaIds = pinnedSet,
+                    ratings = ratingsMap,
+                    customRadarQueries = queriesMap,
+                    scanPresets = presetsMap,
+                    mangaAutoScrollSpeeds = speedsMap,
+                ),
+                preferenceStore,
+                staged = pending,
+                changes = batch,
+                checkActive = { caller.ensureActive() },
+                warn = { code, message -> reject(code, message) },
+            )
+        }
+        if (snapshot.bridges.isEmpty()) {
+            commitSettings()
+            batch.finish()
+        } else {
+            // Keep the caller's cancellation checks up to the final write, then wait for the
+            // transaction outcome. A late cancellation must not undo a committed donor's link.
+            withContext(NonCancellable) {
+                Injekt.get<DatabaseHandler>().await(inTransaction = true) {
+                    restoreBridges()
+                    commitSettings()
+                }
+                batch.finish()
+            }
+        }
+        if (matchedCount > 0) stats += "тайтлов: $matchedCount"
+        // KMK <--
 
         // Обновляем кэшированные в памяти настройки сразу без перезапуска приложения
         refreshInMemoryPrefs(preferenceStore)
@@ -1228,7 +1270,7 @@ object TakimiBackupManager {
             warnings += "в исходной копии не сопоставлено записей заморозки: ${snapshot.unconfirmedFrozenCount}"
         }
         // KMK <--
-        TakimiBackupImportResult(
+        return TakimiBackupImportResult(
             success = warnings.isEmpty(),
             message = if (warnings.isEmpty()) finalMsg else "Частичное восстановление: $finalMsg; ${warnings.joinToString("; ")}",
             schemaVersion = snapshot.schemaVersion,
@@ -1244,10 +1286,12 @@ object TakimiBackupManager {
     private fun restoreMetadata(
         data: TakimiBackupV2,
         store: PreferenceStore,
+        staged: RestorePreferenceBatch? = null,
+        changes: PortableRestoreBatch? = null,
         checkActive: () -> Unit = {},
         warn: (String, String) -> Unit,
     ): Boolean {
-        if (data.notes.isEmpty() && data.pinnedMangaIds.isEmpty() && data.ratings.isEmpty() &&
+        if ((staged == null || staged.size == 0) && data.notes.isEmpty() && data.pinnedMangaIds.isEmpty() && data.ratings.isEmpty() &&
             data.customRadarQueries.isEmpty() && data.scanPresets.isEmpty() && data.mangaAutoScrollSpeeds.isEmpty()
         ) {
             return true
@@ -1259,7 +1303,7 @@ object TakimiBackupManager {
         }
         fun stageAndCommit(): Boolean {
             if (store !is AndroidPreferenceStore) return failed("portable_metadata_store", "хранилище")
-            val batch = RestorePreferenceBatch(store)
+            val batch = staged ?: RestorePreferenceBatch(store)
             try {
                 checkActive()
                 if (data.notes.isNotEmpty() && !current.importNotes(data.notes, batch)) {
@@ -1281,11 +1325,29 @@ object TakimiBackupManager {
                     return failed("portable_auto_scroll", "скорости автопрокрутки")
                 }
                 checkActive()
-                if (batch.commit()) return true
+                if (batch.commit()) {
+                    // A failed SQLite COMMIT must not leave the editor's values or caches behind.
+                    changes?.onRollback {
+                        MangaNotesStore.withRestoreLock {
+                            TakimiMetadataStore.withRestoreLock {
+                                TakimiScanEnhancer.withRestoreLock {
+                                    val undone = batch.undoOwnChanges()
+                                    MangaNotesStore.reloadAfterRollback(store)
+                                    TakimiMetadataStore.reloadAfterRollback(store)
+                                    TakimiScanEnhancer.reloadPrefsFromStore(store)
+                                    undone
+                                }
+                            }
+                        }
+                    }
+                    return true
+                }
+            } catch (e: PortableWriteFailure) {
+                throw e
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Continue with independent file-backed stores and include the failure in diagnostics.
+                // The calling import handles rollback and reports the storage failure.
             }
             return if (batch.rollbackFailed) {
                 failed("portable_metadata_rollback", "ошибка отката")
@@ -1302,25 +1364,14 @@ object TakimiBackupManager {
     }
     // KMK <--
 
-    // KMK -->
-    private fun <T> PreferenceStore.commitBackupPreference(pref: Preference<T>, value: T): Boolean {
-        if (this !is AndroidPreferenceStore) return false
-        return try {
-            val batch = RestorePreferenceBatch(this)
-            batch.stage(pref, value) && batch.commit()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            false
-        }
-    }
-    // KMK <--
-
     private fun applyPrefs(
         prefs: TakimiPrefBundle,
         preferenceStore: PreferenceStore,
         skipNonPortable: Boolean,
         warnings: MutableList<String>,
+        // KMK -->
+        staged: RestorePreferenceBatch? = null,
+        // KMK <--
     ): Int {
         val registeredTypes = synchronized(prefRegistryLock) {
             buildMap<String, String> {
@@ -1332,7 +1383,7 @@ object TakimiBackupManager {
             }
         }
         // KMK --> Preference bundles also use one editor, so a disk failure cannot leave a prefix applied.
-        val batch = (preferenceStore as? AndroidPreferenceStore)?.let(::RestorePreferenceBatch)
+        val batch = staged ?: (preferenceStore as? AndroidPreferenceStore)?.let(::RestorePreferenceBatch)
         // KMK <--
         val liveValues = preferenceStore.getAll()
         var prefCount = 0
@@ -1372,7 +1423,7 @@ object TakimiBackupManager {
         }
         strings.forEach { (k, v) -> apply(k, v, "string") { preferenceStore.getString(k, v) } }
         prefs.stringSets.forEach { (k, v) -> apply(k, v, "set") { preferenceStore.getStringSet(k, v) } }
-        if (batch != null && prefCount > 0) {
+        if (staged == null && batch != null && prefCount > 0) {
             val saved = try {
                 batch.commit()
             } catch (e: CancellationException) {

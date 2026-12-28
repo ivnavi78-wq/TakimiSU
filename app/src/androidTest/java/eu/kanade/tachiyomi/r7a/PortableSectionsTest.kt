@@ -18,12 +18,18 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.ui.library.TakimiCategoryRuleEngine
 import eu.kanade.tachiyomi.ui.library.TakimiLibraryAudit
+import eu.kanade.tachiyomi.ui.library.TakimiMarathonStore
 import eu.kanade.tachiyomi.ui.manga.MangaNotesStore
+import eu.kanade.tachiyomi.ui.manga.PortableBridgeLink
 import eu.kanade.tachiyomi.ui.manga.PortableMangaMeta
+import eu.kanade.tachiyomi.ui.manga.PortableMangaRef
 import eu.kanade.tachiyomi.ui.manga.SourceRadar
 import eu.kanade.tachiyomi.ui.manga.TakimiBackupManager
+import eu.kanade.tachiyomi.ui.manga.TakimiChapterBridgeStore
 import eu.kanade.tachiyomi.ui.manga.TakimiMetadataStore
 import eu.kanade.tachiyomi.ui.manga.TakimiPortableTachibkSnapshot
+import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
+import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -33,6 +39,7 @@ import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.File
 
 // KMK -->
 /** Disposable installation only. Exercises the real shared store and the native .tachibk restore boundary. */
@@ -103,6 +110,116 @@ class PortableSectionsTest {
         check(prefs.getStringSet(SourceRadar.BATCH_CATEGORY_IDS_PREF_KEY, null) == setOf(category.id.toString()))
         verifyBatchFailure(owner)
         verifyConflictingType(restorer, sourceKey)
+        verifyCrossStoreFailure(owner)
+    }
+
+    private suspend fun verifyCrossStoreFailure(owner: Manga) {
+        val donorSource = owner.source + 1
+        val donorUrl = "/portable/temporary-donor"
+        val getManga = Injekt.get<GetMangaByUrlAndSourceId>()
+        val otherUrl = "/portable/second"
+        MangaRestorer(false).restore(BackupManga(owner.source, otherUrl, "second"), emptyList())
+        val second = checkNotNull(getManga.await(otherUrl, owner.source))
+        val metadata = PortableMangaMeta(
+            owner.source,
+            owner.url,
+            note = "uncommitted",
+            scanlatorPin = "Team",
+            scanlatorManual = true,
+            radarIgnored = true,
+            categoryManualLocked = true,
+        )
+        val snapshot = TakimiPortableTachibkSnapshot(
+            mangaMeta = listOf(metadata),
+            marathonQueue = listOf(PortableMangaRef(owner.source, owner.url)),
+            bannerHashes = listOf(1881L),
+            bridges = listOf(
+                PortableBridgeLink(
+                    primarySourceId = owner.source,
+                    primaryUrl = owner.url,
+                    bridgeSourceId = donorSource,
+                    bridgeSourceName = "fixture",
+                    bridgeUrl = donorUrl,
+                    bridgeTitle = "temporary donor",
+                    maxBridgedChapter = 1.0,
+                ),
+                PortableBridgeLink(
+                    primarySourceId = second.source,
+                    primaryUrl = second.url,
+                    bridgeSourceId = donorSource,
+                    bridgeSourceName = "fixture",
+                    bridgeUrl = "$donorUrl/2",
+                    bridgeTitle = "second donor",
+                    maxBridgedChapter = 2.0,
+                ),
+            ),
+        )
+        val queue = TakimiMarathonStore.exportQueueStrict()
+        val pins = TakimiScanlatorPinStore.exportPinsStrict()
+        val banners = TakimiBannerFilterStore.exportEntriesStrict()
+        val links = TakimiChapterBridgeStore.exportLinksStrict()
+        val ignored = prefs.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, null)
+        suspend fun verifyRollback() {
+            check(getManga.await(donorUrl, donorSource) == null)
+            check(getManga.await("$donorUrl/2", donorSource) == null)
+            check(TakimiChapterBridgeStore.exportLinksStrict() == links)
+            check(TakimiMarathonStore.exportQueueStrict() == queue)
+            check(TakimiScanlatorPinStore.exportPinsStrict() == pins)
+            check(TakimiBannerFilterStore.exportEntriesStrict() == banners)
+            check(owner.id !in TakimiCategoryRuleEngine.exportManualLockedIdsStrict())
+            check(prefs.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, null) == ignored)
+        }
+        verifyRollback()
+
+        // Fail the real AtomicFile write after allocating a new donor in SQLite.
+        val storage = TakimiChapterBridgeStore.javaClass.getDeclaredField("storageFile").apply { isAccessible = true }
+        val original = storage.get(TakimiChapterBridgeStore)
+        val blocker = File.createTempFile("blocked", ".tmp", context.cacheDir)
+        try {
+            storage.set(TakimiChapterBridgeStore, File(blocker, "state.json"))
+            val result = TakimiBackupManager.restorePortableSnapshot(snapshot, listOf(owner))
+            check(result.restoreFailures == mapOf("portable_bridges" to 1)) { result.toString() }
+        } finally {
+            storage.set(TakimiChapterBridgeStore, original)
+            TakimiChapterBridgeStore.init(context)
+            blocker.delete()
+        }
+        verifyRollback()
+        check(MangaNotesStore.notesMap.value[owner.id] == "local-v2")
+
+        // Now fail the last shared editor after the bridge was persisted. A later edit must survive.
+        val faulty = FailAfterWrite(prefs) { MangaNotesStore.setNote(owner.id, "keep-edit") }
+        val failed = TakimiBackupManager.restorePortableSnapshot(snapshot, listOf(owner), AndroidPreferenceStore(context, faulty))
+        check(failed.restoreFailures == mapOf("portable_metadata_commit" to 1)) { failed.toString() }
+        verifyRollback()
+        check(MangaNotesStore.notesMap.value[owner.id] == "keep-edit")
+
+        val retry = snapshot.copy(mangaMeta = listOf(metadata.copy(note = null)))
+        repeat(2) {
+            val result = TakimiBackupManager.restorePortableSnapshot(retry, listOf(owner))
+            check(result.success) { result.toString() }
+        }
+        val donor = checkNotNull(getManga.await(donorUrl, donorSource))
+        check(TakimiChapterBridgeStore.getLinkForPrimary(owner.id)?.bridgeMangaId == donor.id)
+        val secondDonor = checkNotNull(getManga.await("$donorUrl/2", donorSource))
+        val oldLink = checkNotNull(TakimiChapterBridgeStore.getLinkForPrimary(second.id))
+        check(oldLink.bridgeMangaId == secondDonor.id)
+        check(TakimiMarathonStore.exportQueueStrict().count { it == owner.id } == 1)
+        check(TakimiScanlatorPinStore.exportPinsStrict().single { it.mangaId == owner.id }.scanlator == "Team")
+        check(TakimiBannerFilterStore.exportEntriesStrict().count { it.hash == 1881L } == 1)
+        check(owner.id in TakimiCategoryRuleEngine.exportManualLockedIdsStrict())
+        check(owner.id.toString() in prefs.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, null).orEmpty())
+        check(MangaNotesStore.notesMap.value[owner.id] == "keep-edit")
+
+        // A reader changes one previously established link during the failed commit.
+        // Keep this progress, undo the second link, and expose the partial rollback.
+        val changed = snapshot.copy(bridges = snapshot.bridges.map { it.copy(maxBridgedChapter = 5.0) })
+        val concurrent = FailAfterWrite(prefs) { TakimiChapterBridgeStore.onBridgeChapterRead(donor.id, 9.0) }
+        val conflict = TakimiBackupManager.restorePortableSnapshot(changed, listOf(owner, second), AndroidPreferenceStore(context, concurrent))
+        check(conflict.restoreFailures == mapOf("portable_metadata_commit" to 1, "portable_rollback" to 1)) { conflict.toString() }
+        check(TakimiChapterBridgeStore.getLinkForPrimary(owner.id)?.isChapterReadViaBridge(9.0) == true)
+        check(TakimiChapterBridgeStore.getLinkForPrimary(second.id) == oldLink)
+        check(MangaNotesStore.notesMap.value[owner.id] == "keep-edit")
     }
 
     private suspend fun verifyConflictingType(restorer: BackupRestorer, sourceKey: String) {

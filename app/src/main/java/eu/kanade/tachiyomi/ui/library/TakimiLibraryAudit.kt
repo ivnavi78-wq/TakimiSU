@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.library
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.data.backup.restore.PortableRestoreBatch
 import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -785,6 +786,16 @@ object TakimiLibraryAudit {
     }
 
     private fun normalizeTitle(raw: String): String = TakimiTitleEngine.normalize(raw)
+
+    // KMK -->
+    internal fun <T> restoreWith(batch: PortableRestoreBatch, write: () -> T): T =
+        batch.change(
+            lock,
+            { Triple(_frozenByMangaId.value, _exemptIds.value, _dismissedDuplicatePairs.value) },
+            { updateStateLocked(it.first, it.second, it.third) },
+            write,
+        )
+    // KMK <--
 
     private fun updateStateLocked(
         frozen: Map<Long, FrozenMangaRecord>,

@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.library
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.data.backup.restore.PortableRestoreBatch
 import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +103,11 @@ object TakimiMarathonStore {
         if (merged == _queue.value) return@synchronized true
         updateStateLocked(merged)
     }
+
+    // KMK -->
+    internal fun restoreWith(batch: PortableRestoreBatch, write: () -> Boolean): Boolean =
+        batch.change(lock, { _queue.value }, ::updateStateLocked, write)
+    // KMK <--
 
     private fun updateStateLocked(next: List<Long>): Boolean {
         if (!loaded) return false

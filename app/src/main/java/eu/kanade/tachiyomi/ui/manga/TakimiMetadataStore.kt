@@ -39,6 +39,11 @@ object TakimiMetadataStore {
     private val lock = Any()
 
     // KMK -->
+    internal fun reloadAfterRollback(store: PreferenceStore) = synchronized(lock) {
+        loaded = false
+        ensureLoaded(store)
+    }
+
     internal fun <T> withRestoreLock(block: () -> T): T = synchronized(lock, block)
     // KMK <--
 

@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.library
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.data.backup.restore.PortableRestoreBatch
 import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -459,6 +460,11 @@ object TakimiCategoryRuleEngine {
             else -> normalized
         }
     }
+
+    // KMK -->
+    internal fun restoreWith(batch: PortableRestoreBatch, write: () -> Boolean): Boolean =
+        batch.change(lock, { _rulesByCategoryId.value to _manualLockedIds.value }, { updateStateLocked(it.first, it.second) }, write)
+    // KMK <--
 
     private fun updateStateLocked(rules: Map<Long, CategoryAutoRule>, locked: Set<Long>): Boolean {
         if (!saveToDiskLocked(rules, locked)) return false

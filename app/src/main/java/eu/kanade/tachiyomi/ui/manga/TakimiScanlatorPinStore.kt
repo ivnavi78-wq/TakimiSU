@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.manga
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.data.backup.restore.PortableRestoreBatch
 import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -199,6 +200,11 @@ object TakimiScanlatorPinStore {
             .filter { it.length >= 2 }
             .toSet()
     }
+
+    // KMK -->
+    internal fun restoreWith(batch: PortableRestoreBatch, write: () -> Boolean): Boolean =
+        batch.change(lock, { _pinsByManga.value }, ::updateStateLocked, write)
+    // KMK <--
 
     private fun updateStateLocked(next: Map<Long, ScanlatorPinEntry>): Boolean {
         if (!saveToDiskLocked(next)) return false

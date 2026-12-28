@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import eu.kanade.tachiyomi.data.backup.restore.PortableRestoreBatch
 import eu.kanade.tachiyomi.util.storage.writeVerified
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -268,6 +269,11 @@ object TakimiPageBookmarkStore {
     private fun makeId(mangaId: Long, chapterId: Long, pageIndex: Int): String {
         return "${mangaId}_${chapterId}_$pageIndex"
     }
+
+    // KMK -->
+    internal fun restoreWith(batch: PortableRestoreBatch, write: () -> Boolean): Boolean =
+        batch.change(lock, { _bookmarks.value }, ::updateStateLocked, write)
+    // KMK <--
 
     private fun updateStateLocked(next: List<PageBookmarkEntry>): Boolean {
         if (!saveToDiskLocked(next)) return false
