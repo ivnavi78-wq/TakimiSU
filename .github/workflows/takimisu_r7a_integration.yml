@@ -1,6 +1,6 @@
 name: R7A Android integration
 on:
-# Verify title/branch 404 diagnostics, rolling Radar previews and recovery after process death.
+# Verify privacy and Drive changes on fresh profiles before testing persistent data.
   workflow_dispatch:
   push:
     branches: [fix/build187-feedback]
@@ -308,15 +308,18 @@ jobs:
           trap 'kill "$server" || true' EXIT
           curl --silent --show-error --fail --retry 3 --retry-connrefused http://127.0.0.1:18673/waiting | grep -qx no
           adb reverse tcp:18673 tcp:18673
-          for method in seedQueue verifyQueueInNewProcess searchEntryPoints decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit waitsForConfirmation rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers seedJsonStores recoverJsonStores verifyJsonStores aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation recommendationRefresh debugTools compactReaderControls idleReaderStatus webtoonSeam demandAndInvalidation switchStorageRoots reopenStorageRoot sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic verifyDocuments documentProviderFailures providerCommitAndRotation categoryIsolationAndRollback portableBookmarks mergeNotesAndBookmarks approvedChapterTransfer seedMigrationCheckpoints recoverMigrationCheckpoints seedFeatureAudit resumeFeatureAudit compareScanRendering; do
+          for method in protectNetworkMessages extensionPreferencesRoundTrip accountSwitchAndCallback seedQueue verifyQueueInNewProcess searchEntryPoints decodeReaderFormats archiveModesAndEpub readerDiskCache readerChapterOwnership nativeSpread selectedPageDecodeFailure galleryReplacementSurvivesSourceFailure rotateLocalReader seedMarathonQueue marathonQueueAfterRestart readerImageRules cruiseLocalReader readerCooldownSurvivesRotation webViewRecoversAfterRendererExit waitsForConfirmation rotatedExtensionLoadsAcrossGenerations tlsToLocalSource loseAndRegainDownloadNetwork cancelForegroundRestore revokedDocumentGrantAfterAdmission systemTimeoutForegroundRestore seedNativeRotation verifyNativeRotation restoreEditAndExchange interruptAndReenter legacyDuplicates mergeOwnershipAndHistory concurrentFavoriteEvents historyReplayAndReset seedDurableEdits recoverDurableEdits upgradeBothDrivers seedJsonStores recoverJsonStores verifyJsonStores aliasAndBridge retireBridgeAndSeedRules restoredRulesAndPrediction journalAndRadarEvidence verifyJournalAndStorageFailures expireRadarWhileOpen competingShelfChanges consentAndPrivateBackup rotationAndQueuedSync stopOnlyImmediateSync failedMigrationConfirmation recommendationRefresh debugTools compactReaderControls idleReaderStatus webtoonSeam demandAndInvalidation switchStorageRoots reopenStorageRoot sendFirstSnapshot removeFromSecondProfile replayAndReAdd confirmAndCancelPeriodic verifyDocuments documentProviderFailures providerCommitAndRotation categoryIsolationAndRollback portableBookmarks mergeNotesAndBookmarks approvedChapterTransfer seedMigrationCheckpoints recoverMigrationCheckpoints seedFeatureAudit resumeFeatureAudit compareScanRendering; do
             adb shell am force-stop "$package"
             case "$method" in
-              verifyDocuments|providerCommitAndRotation|categoryIsolationAndRollback|portableBookmarks|mergeNotesAndBookmarks|approvedChapterTransfer|seedMigrationCheckpoints|seedFeatureAudit|compareScanRendering|seedNativeRotation|seedJsonStores|aliasAndBridge|competingShelfChanges|consentAndPrivateBackup|recommendationRefresh|debugTools|compactReaderControls|idleReaderStatus|webtoonSeam|demandAndInvalidation|switchStorageRoots|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
+              protectNetworkMessages|extensionPreferencesRoundTrip|accountSwitchAndCallback|seedQueue|verifyDocuments|providerCommitAndRotation|categoryIsolationAndRollback|portableBookmarks|mergeNotesAndBookmarks|approvedChapterTransfer|seedMigrationCheckpoints|seedFeatureAudit|compareScanRendering|seedNativeRotation|seedJsonStores|aliasAndBridge|competingShelfChanges|consentAndPrivateBackup|recommendationRefresh|debugTools|compactReaderControls|idleReaderStatus|webtoonSeam|demandAndInvalidation|switchStorageRoots|sendFirstSnapshot|removeFromSecondProfile|replayAndReAdd|confirmAndCancelPeriodic)
                 adb shell pm clear "$package"
                 adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
                 ;;
             esac
             case "$method" in
+              protectNetworkMessages) suite=eu.kanade.tachiyomi.r7a.NetworkPrivacyTest ;;
+              extensionPreferencesRoundTrip) suite=eu.kanade.tachiyomi.r7a.ExtensionPrivacyTest ;;
+              accountSwitchAndCallback) suite=eu.kanade.tachiyomi.r7a.DriveSessionTest ;;
               providerCommitAndRotation) suite=eu.kanade.tachiyomi.r7a.BackupPublicationTest ;;
               categoryIsolationAndRollback) suite=eu.kanade.tachiyomi.r7a.PortableSectionsTest ;;
               seedFeatureAudit|resumeFeatureAudit) suite=eu.kanade.tachiyomi.r7a.FeatureAuditTest ;;
@@ -336,7 +339,8 @@ jobs:
               archiveModesAndEpub|readerDiskCache|readerChapterOwnership|nativeSpread) suite=eu.kanade.tachiyomi.r7a.ReaderArchiveTest ;;
               *) suite="$test_class" ;;
             esac
-            if [[ "$suite" == *.PrivacyAndSyncTest || "$suite" == *.SyncExchangeTest ]]; then
+            if [[ "$suite" == *Privacy*Test || "$suite" == *.SyncExchangeTest || "$suite" == *.DriveSessionTest ]]; then
+              adb shell logcat -b main -c
               adb shell log -t R7A-check "r7a-start-$method"
             fi
             limit=180
@@ -346,10 +350,12 @@ jobs:
               echo "$method PASS" | tee -a evidence/contracts.txt
             else
               echo "$method FAIL" | tee -a evidence/contracts.txt
-              adb logcat -d -t 350 > "evidence/$method-logcat.txt"
+              if [[ "$suite" != *Privacy*Test && "$suite" != *.SyncExchangeTest && "$suite" != *.DriveSessionTest ]]; then
+                adb logcat -d -t 350 > "evidence/$method-logcat.txt"
+              fi
               failed=1
             fi
-            if [[ "$suite" == *.PrivacyAndSyncTest || "$suite" == *.SyncExchangeTest ]]; then
+            if [[ "$suite" == *Privacy*Test || "$suite" == *.SyncExchangeTest || "$suite" == *.DriveSessionTest ]]; then
               adb logcat -b main -d -v raw | python3 scripts/r7a_sync_fixture.py --check-logs "$method" >> evidence/private-logs.txt || failed=1
             fi
             if [[ "$method" == compareScanRendering ]]; then

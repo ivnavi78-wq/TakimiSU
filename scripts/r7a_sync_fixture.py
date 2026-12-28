@@ -8,6 +8,7 @@ WAITING = threading.Event()
 SNAPSHOT = None
 VERSION = 0
 MARKER = "synthetic-sync-credential"
+LOG_MARKER = "fixture-log-private-82fc9"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -38,6 +39,16 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(204 if self.authorized() and self.path.endswith("/api/sync/event") else 403)
 
     def do_GET(self):
+        if self.path == "/privacy/start?query=" + LOG_MARKER:
+            if self.headers.get("Authorization") != "Bearer " + LOG_MARKER:
+                return self.reply(403)
+            self.send_response(302)
+            self.send_header("Location", "/privacy/finish?redirect=" + LOG_MARKER)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path == "/privacy/finish?redirect=" + LOG_MARKER:
+            return self.reply(200, LOG_MARKER.encode())
         if self.path == "/waiting":
             return self.reply(200, b"yes" if WAITING.is_set() else b"no")
         if not self.authorized() or not self.path.endswith("/api/sync/content"):
@@ -84,8 +95,10 @@ class Handler(BaseHTTPRequestHandler):
 
 def check_logs(method, lines):
     # Scan only synthetic emulator fixtures. Do not publish the log or a matched value.
-    markers = (MARKER, "api-fixture", "dav-fixture", "access-one", "refresh-one", "access-two",
-               "refresh-two", "new-access", "new-refresh", "invalid-fixture", "legacy-marker")
+    markers = (MARKER, LOG_MARKER, "api-fixture", "dav-fixture", "access-one", "refresh-one", "access-two",
+               "refresh-two", "new-access", "new-refresh", "invalid-fixture", "legacy-marker", "fixture-private",
+               "fixture-access", "fixture-refresh", "fixture-next", "fixture-other")
+    controls = {"r2-xlog-control", "r2-logcat-control"} if method == "protectNetworkMessages" else set()
     started = False
     count = 0
     leaked = False
@@ -94,9 +107,10 @@ def check_logs(method, lines):
             started = True
         if started:
             count += 1
+            controls = {control for control in controls if control not in line}
             if any(value in line for value in markers):
                 leaked = True
-    if count < 2:
+    if count < 2 or controls:
         raise SystemExit(f"{method}: incomplete log window")
     if leaked:
         raise SystemExit(f"{method}: test credential in Android logs")
