@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Check partial archives, freeze history and recovery across signed upgrades from 219.
+# Check consent boundaries, private extension preferences, restore rollback and stale Drive sessions.
 # Check installed permissions on all five signed APKs, including merged library manifests.
 # Exercise paginated sources, shared suggestion searches and rapid reader fallback.
 # Cover both ReManga APIs, guest 404s, and foreground searches during a background scan.
@@ -77,6 +77,8 @@ jobs:
       - name: Check historical coverage
         run: |
           python3 scripts/test_audit_history.py
+          python3 scripts/test_privacy_evidence.py
+          python3 scripts/audit_history_index.py HEAD > "$RUNNER_TEMP/history-audit.md"
           python3 scripts/check_audit_history.py
           python3 scripts/audit_json_stores.py
 

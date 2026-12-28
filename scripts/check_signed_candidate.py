@@ -1,4 +1,5 @@
 """Check a signed upgrade, fresh install and system-managed rollback on a new CI emulator."""
+import ipaddress
 import json
 import os
 import re
@@ -36,6 +37,51 @@ def uid_counters(dump, uid):
     if not rows:
         return None
     return {"rows": observed, "rxBytes": total_rx, "txBytes": total_tx}
+
+
+def traffic_delta(before, after):
+    """Do not interpret missing, reset or stale counters as proof that the app is offline."""
+    if not before or not after or not after["rows"] or before["rows"] > after["rows"]:
+        return None
+    delta = {key: after[key] - before[key] for key in ("rxBytes", "txBytes")}
+    return delta if min(delta.values()) >= 0 else None
+
+
+def socket_summary(lines):
+    # /proc/net on the little-endian test images stores each 32-bit word in host order.
+    counts = {}
+    for line in lines.splitlines():
+        transport, pair = line.split()
+        if transport not in ("tcp", "tcp6", "udp", "udp6"):
+            raise ValueError("Unrecognised transport")
+        host, port = pair.split(":")
+        raw = bytes.fromhex(host)
+        if len(raw) != (16 if transport.endswith("6") else 4) or len(port) != 4:
+            raise ValueError("Unrecognised address format")
+        peer = ipaddress.ip_address(b"".join(raw[i:i + 4][::-1] for i in range(0, len(raw), 4)))
+        peer = getattr(peer, "ipv4_mapped", None) or peer
+        if peer.is_unspecified or not int(port, 16):
+            continue
+        scope = "loopback" if peer.is_loopback else "global" if peer.is_global else "other"
+        key = transport + "-" + scope
+        counts[key] = counts.get(key, 0) + 1
+    return {"connected": sum(counts.values()), "byScope": counts}
+
+
+def sample_app_sockets(uid):
+    # Only this synthetic package's peers leave the disposable AVD. Never retain addresses or ports.
+    if not re.fullmatch("[0-9]+", uid) or int(uid) < 10000:
+        return None
+    try:
+        rows = shell(
+            "for net in tcp tcp6 udp udp6; do "
+            "while read -r slot local_addr peer state queue timer retrans owner tail; do "
+            f'if [ "$owner" = "{uid}" ]; then echo "$net $peer"; fi; '
+            "done < /proc/net/$net || exit 1; done",
+        )
+        return socket_summary(rows)
+    except (ValueError, subprocess.SubprocessError):
+        return None
 
 
 def privacy_snapshot():
@@ -134,7 +180,11 @@ def wait_for_emulator_uid(expected):
 
 
 def verify_library(result, stage, seed=False, mark=False):
-    shell("am", "force-stop", PACKAGE)
+    observe = stage in ("clean", "upgraded") and result["library"]["available"]
+    if observe:
+        uid = captured(r"\buid:(\d+)", shell("pm", "list", "packages", "-U", PACKAGE))
+    else:
+        shell("am", "force-stop", PACKAGE)
     if seed:
         result["library"] = {"available": shell("getprop", "ro.debuggable") == "1", "checked": []}
     if not result["library"]["available"]:
@@ -143,6 +193,10 @@ def verify_library(result, stage, seed=False, mark=False):
     # Keep all install, launch and rollback steps under ordinary adb shell permissions.
     try:
         wait_for_emulator_uid("0")
+        if observe:
+            # One snapshot after UI operations. Short connections can disappear between observations.
+            result[stage + "Session"]["endSockets"] = sample_app_sockets(uid)
+            shell("am", "force-stop", PACKAGE)
         if seed:
             result["library"]["available"] = fixture_available()
         inspect_library(result, stage, seed, mark)
@@ -294,10 +348,12 @@ def main():
     path.write_text(json.dumps(result, indent=2))
     uninstall_fixture()
     install(candidate)
+    before = privacy_snapshot()
     launch(candidate)
     time.sleep(3)
     result["clean"] = True
     result["cleanPrivacy"] = privacy_snapshot()
+    result["cleanSession"] = {"launchDelta": traffic_delta(before["uidTraffic"], result["cleanPrivacy"]["uidTraffic"])}
     verify_library(result, "clean-seed", seed=True)
     launch(candidate)
     exercise_library(result, "clean", candidate)
@@ -329,7 +385,11 @@ def main():
         if installed() != (base, first, True):
             raise RuntimeError("Unexpected state after failed rollback request")
         install(candidate)
+    before = privacy_snapshot()
     launch(candidate)
+    time.sleep(3)
+    after = privacy_snapshot()
+    result["upgradedSession"] = {"launchDelta": traffic_delta(before["uidTraffic"], after["uidTraffic"])}
     if installed() != (candidate, first, True):
         raise RuntimeError("Upgrade lost the installation or permission marker")
     exercise_library(result, "upgraded", candidate)
