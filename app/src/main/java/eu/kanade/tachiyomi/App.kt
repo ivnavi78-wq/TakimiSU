@@ -30,6 +30,7 @@ import com.elvishew.xlog.LogConfiguration
 import com.elvishew.xlog.LogLevel
 import com.elvishew.xlog.XLog
 import com.elvishew.xlog.printer.AndroidPrinter
+import com.elvishew.xlog.printer.Printer
 import dev.mihon.injekt.patchInjekt
 import eu.kanade.domain.DomainModule
 import eu.kanade.domain.KMKDomainModule
@@ -83,6 +84,8 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.ImageUtil
+import tachiyomi.core.common.util.system.LogPrivacy
+import tachiyomi.core.common.util.system.PrivacyLogcatLogger
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.widget.WidgetManager
@@ -153,7 +156,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             }
             LogcatLogger.install()
             // KMK --> XLog already has its own AndroidPrinter. Avoid copying each logcat entry there.
-            LogcatLogger.loggers += AndroidLogcatLogger(minLogPriority)
+            LogcatLogger.loggers += PrivacyLogcatLogger(AndroidLogcatLogger(minLogPriority))
             // KMK <--
         }
 
@@ -493,7 +496,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             .build()
 
         // Never persist arbitrary inherited messages to a shared log directory or remote printer.
-        XLog.init(logConfig, AndroidPrinter())
+        // KMK --> Include inherited direct XLog calls and cached tag loggers in the same policy.
+        val output = AndroidPrinter()
+        XLog.init(
+            logConfig,
+            Printer { level, tag, message ->
+                output.println(level, LogPrivacy.tag(tag.orEmpty()), LogPrivacy.message(message.orEmpty()))
+            },
+        )
+        // KMK <--
 
         xLogD("Application booting...")
     }

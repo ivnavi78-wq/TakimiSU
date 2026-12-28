@@ -3,6 +3,7 @@ package exh.log
 import android.util.Log
 import com.elvishew.xlog.Logger
 import com.elvishew.xlog.XLog
+import tachiyomi.core.common.util.system.LogPrivacy
 import com.elvishew.xlog.LogLevel as XLogLevel
 
 private fun Any.xLog(): Logger = XLog.tag(this::class.java.simpleName).build()
@@ -21,7 +22,7 @@ private inline fun Any.safeXLog(androidLevel: Int, log: Any?, block: () -> Unit)
     try {
         block()
     } catch (_: IllegalStateException) {
-        Log.println(androidLevel, this::class.java.simpleName, log.toString())
+        Log.println(androidLevel, LogPrivacy.tag(this::class.java.simpleName), LogPrivacy.message(log.toString()))
     }
 }
 
@@ -29,7 +30,7 @@ private inline fun Any.safeXLog(androidLevel: Int, log: Any?, e: Throwable, bloc
     try {
         block()
     } catch (_: IllegalStateException) {
-        Log.println(androidLevel, this::class.java.simpleName, log.toString() + "\n" + Log.getStackTraceString(e))
+        Log.println(androidLevel, LogPrivacy.tag(this::class.java.simpleName), LogPrivacy.message(log.toString()) + " [" + LogPrivacy.failure(e) + "]")
     }
 }
 

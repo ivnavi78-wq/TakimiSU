@@ -1,7 +1,6 @@
 package tachiyomi.core.common.util.system
 
 import logcat.LogPriority
-import logcat.asLog
 import logcat.logcat
 
 inline fun Any.logcat(
@@ -20,8 +19,10 @@ inline fun Any.logcat(
     logMessage.append(msg)
 
     if (throwable != null) {
-        if (msg.isNotBlank()) logMessage.append("\n")
-        logMessage.append(throwable.asLog())
+        // KMK --> Avoid materializing an exception chain containing user or network data.
+        if (msg.isNotBlank()) logMessage.append(" ")
+        logMessage.append("[").append(LogPrivacy.failure(throwable)).append("]")
+        // KMK <--
     }
 
     logMessage.toString()
