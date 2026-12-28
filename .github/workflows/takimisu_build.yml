@@ -78,6 +78,7 @@ jobs:
         run: |
           python3 scripts/test_audit_history.py
           python3 scripts/test_privacy_evidence.py
+          python3 scripts/audit_preference_inventory.py
           python3 scripts/audit_history_index.py HEAD > "$RUNNER_TEMP/history-audit.md"
           python3 scripts/check_audit_history.py
           python3 scripts/audit_json_stores.py

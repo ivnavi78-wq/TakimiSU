@@ -13,6 +13,8 @@ import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.preferenceKey
 import eu.kanade.tachiyomi.source.sourcePreferences
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
@@ -37,7 +39,14 @@ class PreferenceBackupCreator(
         return (portable + secrets).toBackupPreferences()
     }
 
-    fun createSource(includePrivatePreferences: Boolean): List<BackupSourcePreferences> {
+    // KMK -->
+    suspend fun createSource(includePrivatePreferences: Boolean, enabled: Boolean = true): List<BackupSourcePreferences> {
+        if (!enabled) return emptyList()
+        // A ready profile may genuinely have no extensions. A timed-out profile must not
+        // replace a good archive or upload an incomplete snapshot as a successful export.
+        val ready = withTimeoutOrNull(15_000L) { sourceManager.isInitialized.first { it } }
+        check(ready == true) { "Source initialization timed out" }
+        // KMK <--
         return sourceManager.getAll()
             .filterIsInstance<ConfigurableSource>()
             .map {

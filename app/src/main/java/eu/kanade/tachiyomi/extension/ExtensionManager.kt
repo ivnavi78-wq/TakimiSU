@@ -80,7 +80,9 @@ class ExtensionManager(
     private val iconMap = mutableMapOf<String, Drawable>()
 
     private val installedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Installed>())
-    val installedExtensionsFlow = installedExtensionMapFlow.mapExtensions(scope)
+    // KMK -->
+    val installedExtensionsFlow: StateFlow<List<Extension.Installed>>
+    // KMK <--
 
     private val availableExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Available>())
 
@@ -94,6 +96,10 @@ class ExtensionManager(
 
     init {
         initExtensions()
+        // KMK --> Seed the derived StateFlow from the loaded map. Its first emission can mark
+        // AndroidSourceManager ready, so an initial placeholder would race a cold backup.
+        installedExtensionsFlow = installedExtensionMapFlow.mapExtensions(scope)
+        // KMK <--
         ExtensionInstallReceiver(InstallationListener()).register(context)
     }
 

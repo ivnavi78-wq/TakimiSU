@@ -408,11 +408,10 @@ class BackupCreator(
         return extensionStoresBackupCreator()
     }
 
-    fun backupSourcePreferences(options: BackupOptions): List<BackupSourcePreferences> {
-        if (!options.sourceSettings) return emptyList()
-
-        return preferenceBackupCreator.createSource(includePrivatePreferences = options.privateSettings)
-    }
+    // KMK -->
+    suspend fun backupSourcePreferences(options: BackupOptions): List<BackupSourcePreferences> =
+        preferenceBackupCreator.createSource(includePrivatePreferences = options.privateSettings, enabled = options.sourceSettings)
+    // KMK <--
 
     // SY -->
     suspend fun backupSavedSearches(options: BackupOptions): List<BackupSavedSearch> {
