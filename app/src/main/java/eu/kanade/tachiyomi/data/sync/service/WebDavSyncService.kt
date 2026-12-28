@@ -135,7 +135,7 @@ class WebDavSyncService(
         val headers = Headers.Builder().add("Authorization", credentials).build()
         val request = GET(buildWebDavFileUrl(), headers = headers, cache = SyncHttpPolicy.freshSnapshot)
         // KMK -->
-        return SyncHttpPolicy.pull(client.newCall(request), protoBuf, ::requireUnchangedSyncSettings)
+        return SyncHttpPolicy.pull(client.newCall(request), protoBuf, checkConnection = ::requireUnchangedSyncSettings)
         // KMK <--
     }
 
@@ -156,7 +156,7 @@ class WebDavSyncService(
         val requestUrl = buildWebDavFileUrl()
         val request = PUT(requestUrl, headers = headers, body = body, cache = SyncHttpPolicy.freshSnapshot)
         beforeUpload()
-        val status = SyncHttpPolicy.uploadFailure(client, request, byteArray, ::requireUnchangedSyncSettings)
+        val status = SyncHttpPolicy.uploadFailure(client, request, byteArray, checkConnection = ::requireUnchangedSyncSettings)
         when (status) {
             null -> logcat(LogPriority.DEBUG) { "WebDAV upload completed" }
             HttpStatus.SC_PRECONDITION_FAILED -> throw WebDavException("Sync conflict (HTTP 412)")

@@ -44,6 +44,8 @@ import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Real OkHttp requests over loopback; never contacts a provider or reads user data. */
 class SyncHttpIntegrationTest {
@@ -51,6 +53,18 @@ class SyncHttpIntegrationTest {
         SYNCYOMI(1, "/api/sync/content"),
         WEBDAV(3, "/backup.proto"),
     }
+
+    // KMK -->
+    private val yomiRevisions = listOf(
+        "uuid=12345678-1234-4abc-8def-123456789abc" to "uuid=abcdef12-3456-4789-8abc-123456789abc",
+        "seq=42" to "seq=43",
+    )
+
+    private fun Backend.createMethods() = when (this) {
+        Backend.SYNCYOMI -> listOf("GET", "GET", "PUT")
+        Backend.WEBDAV -> listOf("GET", "PUT")
+    }
+    // KMK <--
 
     private val proto = ProtoBuf
     private val snapshot = Backup(listOf(BackupManga(source = 7, url = "/fixture", title = "Fixture")))
@@ -68,6 +82,8 @@ class SyncHttpIntegrationTest {
     )
 
     private class Exchange(request: RecordedRequest) {
+        val requestPath = request.url.encodedPath
+        val device = request.headers["X-Device-ID"]
         val requestMethod = request.method
         val ifMatch = request.headers["If-Match"]
         val body = request.body?.toByteArray()
@@ -163,7 +179,10 @@ class SyncHttpIntegrationTest {
                 val (service) = service(backend, server.url)
                 assertNotNull(sync(service))
                 val requests = server.content(backend)
-                assertEquals(listOf("GET", "PUT"), requests.map { it.method })
+                // KMK -->
+                assertEquals(backend.createMethods(), requests.map { it.method })
+                assertTrue(requests.dropLast(1).all { it.ifMatch == null && it.ifNoneMatch == null })
+                // KMK <--
                 assertTrue(requests.all { it.authenticated && it.cacheControl.orEmpty().contains("no-cache") })
                 assertEquals("*", requests.last().ifNoneMatch)
                 assertEquals(null, requests.last().ifMatch)
@@ -173,6 +192,158 @@ class SyncHttpIntegrationTest {
     }
 
     // KMK -->
+    @Test
+    fun deprecatedSyncYomiRequiresTheEmptyV1RevisionAfterReservation() {
+        for (scenario in listOf("reserved", "already-reserved", "occupied", "payload", "no-tag", "unsupported", "lost")) {
+            var initialized = scenario == "already-reserved"
+            Server { exchange ->
+                when {
+                    exchange.requestPath == "/api/sync/v2/merge" -> {
+                        initialized = true
+                        when {
+                            exchange.device != "takimisu-v1-bootstrap" || exchange.body?.isNotEmpty() == true -> exchange.reply(400)
+                            scenario == "unsupported" -> exchange.reply(404)
+                            scenario == "lost" -> exchange.dropReply()
+                            else -> {
+                                // A v2 response can have a different revision. It cannot authorize a v1 write.
+                                exchange.responseHeaders.add("ETag", "seq=45")
+                                exchange.reply(200)
+                            }
+                        }
+                    }
+                    exchange.requestMethod == "GET" && !initialized -> {
+                        exchange.responseHeaders.add("Deprecation", "true")
+                        exchange.reply(404)
+                    }
+                    exchange.requestMethod == "GET" -> {
+                        if (scenario != "no-tag") {
+                            exchange.responseHeaders.add("ETag", if (scenario == "occupied") "seq=1" else "seq=0")
+                        }
+                        exchange.reply(200, if (scenario == "payload") payload else byteArrayOf())
+                    }
+                    exchange.requestMethod == "PUT" -> exchange.reply(if (exchange.ifMatch == "seq=0") 200 else 412)
+                    else -> exchange.reply(204)
+                }
+            }.use { server ->
+                val (service) = service(Backend.SYNCYOMI, server.url)
+                if (scenario in listOf("reserved", "already-reserved")) {
+                    assertNotNull(sync(service))
+                    val put = server.seen.single { it.method == "PUT" }
+                    assertEquals("seq=0", put.ifMatch)
+                    assertEquals(null, put.ifNoneMatch)
+                } else {
+                    assertThrows(Exception::class.java, { sync(service) }, scenario)
+                    assertFalse(server.seen.any { it.method == "PUT" })
+                }
+                val reservations = server.seen.filter { it.path.endsWith("/v2/merge") }
+                assertEquals(if (scenario == "already-reserved") 0 else 1, reservations.size)
+                assertTrue(reservations.all { it.authenticated && it.body.isEmpty() && it.method == "POST" })
+            }
+        }
+    }
+
+    @Test
+    fun `SyncYomi stops if a rival publishes between the first missing snapshot and creation`() {
+        for (status in listOf(200, 401, 503)) {
+            val published = AtomicBoolean()
+            Server { exchange ->
+                when {
+                    exchange.requestMethod != "GET" -> exchange.reply(204)
+                    !published.get() -> exchange.reply(404)
+                    status == 200 -> {
+                        exchange.responseHeaders.add("ETag", "seq=42")
+                        exchange.reply(200, payload)
+                    }
+                    else -> exchange.reply(status)
+                }
+            }.use { server ->
+                val (service) = service(Backend.SYNCYOMI, server.url)
+                assertThrows(Exception::class.java) { sync(service) { published.set(true) } }
+                assertTrue(published.get())
+                val requests = server.content(Backend.SYNCYOMI)
+                assertEquals(listOf("GET", "GET"), requests.map { it.method }, "second GET status $status")
+                assertTrue(requests.all { it.authenticated && it.cacheControl.orEmpty().contains("no-cache") })
+                assertTrue(requests.all { it.ifMatch == null && it.ifNoneMatch == null })
+                assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
+            }
+        }
+    }
+
+    @Test
+    fun `SyncYomi 1_9_1 raw revisions reach If-Match unchanged and lost replies require new revision and exact bytes`() {
+        for ((previous, next) in yomiRevisions) {
+            for (scenario in listOf("accepted", "confirmed", "stale", "different")) {
+                val uploaded = AtomicReference<ByteArray?>()
+                Server { exchange ->
+                    when (exchange.requestMethod) {
+                        "GET" -> {
+                            val bytes = uploaded.get()
+                            val revision = if (bytes == null || scenario == "stale") previous else next
+                            exchange.responseHeaders.add("ETag", revision)
+                            val actual = when {
+                                bytes == null -> payload
+                                scenario == "different" -> bytes + 0.toByte()
+                                else -> bytes
+                            }
+                            exchange.reply(200, actual)
+                        }
+                        "PUT" -> {
+                            uploaded.set(checkNotNull(exchange.body))
+                            if (scenario == "accepted") exchange.reply(204) else exchange.dropReply()
+                        }
+                        else -> exchange.reply(204)
+                    }
+                }.use { server ->
+                    val (service) = service(Backend.SYNCYOMI, server.url)
+                    if (scenario == "accepted" || scenario == "confirmed") {
+                        assertNotNull(sync(service))
+                    } else {
+                        assertThrows(Exception::class.java) { sync(service) }
+                        assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
+                    }
+                    val requests = server.content(Backend.SYNCYOMI)
+                    val methods = if (scenario == "accepted") listOf("GET", "PUT") else listOf("GET", "PUT", "GET")
+                    assertEquals(methods, requests.map { it.method }, "$previous/$scenario")
+                    assertTrue(requests.all { it.authenticated && it.cacheControl.orEmpty().contains("no-cache") })
+                    assertTrue(requests.all { it.ifNoneMatch == null })
+                    assertEquals(previous, requests.single { it.method == "PUT" }.ifMatch)
+                    assertTrue(requests.filter { it.method == "GET" }.all { it.ifMatch == null })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `provider revision syntax is isolated and malformed or ambiguous validators never authorize PUT`() {
+        for (backend in Backend.entries) {
+            val invalid = buildList {
+                for ((raw, _) in yomiRevisions) {
+                    if (backend == Backend.WEBDAV) add(listOf(raw))
+                    add(listOf("W/$raw"))
+                    add(listOf(raw, raw))
+                    add(listOf(raw, tag))
+                }
+                add(listOf("uuid=not-a-uuid"))
+                add(listOf("seq=42x"))
+                add(listOf("seq=42, seq=43"))
+            }
+            for (values in invalid) {
+                Server { exchange ->
+                    if (exchange.requestMethod == "GET") {
+                        for (value in values) exchange.responseHeaders.add("ETag", value)
+                        exchange.reply(200, payload)
+                    } else {
+                        exchange.reply(204)
+                    }
+                }.use { server ->
+                    val (service) = service(backend, server.url)
+                    assertThrows(Exception::class.java, { sync(service) }, "$backend/$values")
+                    assertEquals(listOf("GET"), server.content(backend).map { it.method }, "$backend/$values")
+                }
+            }
+        }
+    }
+
     @Test
     fun `lost PUT response requires an exact fresh snapshot without ever replaying the upload`() {
         for (backend in Backend.entries) {
@@ -219,7 +390,8 @@ class SyncHttpIntegrationTest {
                         assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
                     }
                     val requests = server.content(backend)
-                    assertEquals(listOf("GET", "PUT", "GET"), requests.map { it.method })
+                    val upload = if (scenario == "created") backend.createMethods() else listOf("GET", "PUT")
+                    assertEquals(upload + "GET", requests.map { it.method })
                     assertTrue(requests.all { it.authenticated && it.cacheControl.orEmpty().contains("no-cache") })
                     assertEquals(null, requests.last().ifMatch)
                     assertEquals(null, requests.last().ifNoneMatch)
@@ -299,7 +471,9 @@ class SyncHttpIntegrationTest {
                 }.use { server ->
                     val (service) = service(backend, server.url)
                     assertThrows(Exception::class.java) { sync(service) }
-                    assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+                    // KMK -->
+                    assertEquals(backend.createMethods(), server.content(backend).map { it.method })
+                    // KMK <--
                     assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
                 }
             }
@@ -323,7 +497,9 @@ class SyncHttpIntegrationTest {
                         assertThrows(Exception::class.java) { sync(service) }
                         assertTrue(target.seen.isEmpty())
                         assertEquals(
-                            if (redirectMethod == "GET") listOf("GET") else listOf("GET", "PUT"),
+                            // KMK -->
+                            if (redirectMethod == "GET") listOf("GET") else backend.createMethods(),
+                            // KMK <--
                             server.content(backend).map { it.method },
                         )
                     }
@@ -505,7 +681,7 @@ class SyncHttpIntegrationTest {
                     release.countDown()
                 }
                 assertTrue(exchange.isCancelled)
-                assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+                assertEquals(backend.createMethods(), server.content(backend).map { it.method })
                 assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
             }
         }
@@ -583,7 +759,9 @@ class SyncHttpIntegrationTest {
             }.use { server ->
                 val (service) = service(backend, server.url)
                 assertThrows(Exception::class.java) { sync(service) }
-                assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+                // KMK -->
+                assertEquals(backend.createMethods(), server.content(backend).map { it.method })
+                // KMK <--
                 assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
             }
         }
@@ -606,7 +784,9 @@ class SyncHttpIntegrationTest {
                 val (service, preference) = service(backend, server.url)
                 selected = preference
                 assertThrows(IllegalStateException::class.java) { sync(service) }
-                assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+                // KMK -->
+                assertEquals(backend.createMethods(), server.content(backend).map { it.method })
+                // KMK <--
                 assertFalse(server.seen.any { it.body.toString(Charsets.UTF_8).contains("SYNC_SUCCESS") })
             }
         }
@@ -627,7 +807,9 @@ class SyncHttpIntegrationTest {
             }.use { server ->
                 val (service) = service(backend, server.url)
                 assertThrows(IllegalStateException::class.java) { sync(service) }
-                assertEquals(listOf("GET", "PUT"), server.content(backend).map { it.method })
+                // KMK -->
+                assertEquals(backend.createMethods(), server.content(backend).map { it.method })
+                // KMK <--
             }
         }
     }

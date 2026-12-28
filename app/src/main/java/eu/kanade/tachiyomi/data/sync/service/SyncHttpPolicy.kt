@@ -23,6 +23,16 @@ internal object SyncHttpPolicy {
     val freshSnapshot = CacheControl.Builder().noCache().noStore().build()
 
     // KMK -->
+    /** Provider-specific opaque revisions. Never infer a server protocol from a URL or an API key. */
+    enum class Protocol {
+        HTTP,
+        SYNCYOMI,
+        ;
+
+        fun accepts(tag: String): Boolean =
+            DriveRevisionPolicy.isStrongEtag(tag) || (this == SYNCYOMI && SyncYomiProtocol.isRevision(tag))
+    }
+
     /** Even retryOnConnectionFailure(false) does not disable every HTTP follow-up. */
     fun oneShot(body: RequestBody, onWritten: () -> Unit = {}): RequestBody = object : RequestBody() {
         override fun contentType() = body.contentType()
@@ -38,9 +48,14 @@ internal object SyncHttpPolicy {
     suspend fun pull(
         call: Call,
         protoBuf: ProtoBuf,
+        protocol: Protocol = Protocol.HTTP,
         checkConnection: () -> Unit,
-    ): Pair<SyncData?, String> = readSnapshot(call, checkConnection) { response, tag ->
+    ): Pair<SyncData?, String> = readSnapshot(call, protocol, checkConnection) { response, tag ->
         val caller = currentCoroutineContext()
+        if (protocol == Protocol.SYNCYOMI && tag == SyncYomiProtocol.EMPTY && response.body.source().exhausted()) {
+            // A previous client may have reserved the first revision and stopped before its conditional PUT.
+            return@readSnapshot null to tag
+        }
         val bytes = BoundedBackupPayload.read(response.body.source()) { caller.ensureActive() }
         val backup = protoBuf.decodeFromByteArray(Backup.serializer(), bytes)
         SyncData(backup = backup) to tag
@@ -51,6 +66,7 @@ internal object SyncHttpPolicy {
         client: OkHttpClient,
         request: Request,
         expected: ByteArray,
+        protocol: Protocol = Protocol.HTTP,
         checkConnection: () -> Unit,
     ): Int? {
         val caller = currentCoroutineContext()
@@ -70,7 +86,7 @@ internal object SyncHttpPolicy {
                 .removeHeader("If-None-Match")
                 .cacheControl(freshSnapshot)
                 .build()
-            val committed = readSnapshot(client.newCall(verify), checkConnection) { fresh, tag ->
+            val committed = readSnapshot(client.newCall(verify), protocol, checkConnection) { fresh, tag ->
                 if (tag == request.header("If-Match")) return@readSnapshot false
                 BoundedBackupPayload.verifyWritten(fresh.body.source(), expected) { caller.ensureActive() }
                 true
@@ -87,8 +103,9 @@ internal object SyncHttpPolicy {
 
     /** await() owns cancellation until headers arrive. The same call must stay cancellable during a blocked body read. */
     @OptIn(InternalCoroutinesApi::class)
-    private suspend fun <T : Any> readSnapshot(
+    suspend fun <T : Any> readSnapshot(
         call: Call,
+        protocol: Protocol,
         checkConnection: () -> Unit,
         read: suspend (Response, String) -> T,
     ): T? {
@@ -104,8 +121,8 @@ internal object SyncHttpPolicy {
                 checkConnection()
                 if (response.code == 404) return@use null
                 check(isCompleteDownload(response)) { "Download failed (HTTP ${response.code})" }
-                val etag = checkNotNull(DriveRevisionPolicy.singleStrongEtag(response.headers.values("ETag"))) {
-                    "Missing strong ETag"
+                val etag = checkNotNull(response.headers.values("ETag").singleOrNull()?.takeIf(protocol::accepts)) {
+                    "Missing or invalid snapshot revision"
                 }
                 val result = read(response, etag)
                 caller.ensureActive()
@@ -129,12 +146,15 @@ internal object SyncHttpPolicy {
     /** Accepted or multi-status responses do not prove the write completed. */
     fun isCompletedWrite(code: Int): Boolean = code == 200 || code == 201 || code == 204
 
-    fun conditionalWrite(headers: Headers.Builder, etag: String): Headers {
+    // KMK -->
+    fun conditionalWrite(headers: Headers.Builder, etag: String, protocol: Protocol = Protocol.HTTP): Headers {
         if (etag.isEmpty()) {
             headers.add("If-None-Match", "*")
         } else {
-            headers.add("If-Match", DriveRevisionPolicy.requireWriteValidator(etag))
+            check(protocol.accepts(etag)) { "Invalid write validator" }
+            headers.add("If-Match", etag)
         }
         return headers.build()
     }
+    // KMK <--
 }

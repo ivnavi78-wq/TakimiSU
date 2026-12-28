@@ -116,7 +116,7 @@ class SyncYomiSyncService(
         // A successful upload does not prove local restoration completed.
         // KMK -->
         val request = GET(endpoint("content"), headers = headers, cache = SyncHttpPolicy.freshSnapshot)
-        return SyncHttpPolicy.pull(client.newCall(request), protoBuf, ::requireUnchangedSyncSettings)
+        return SyncHttpPolicy.pull(client.newCall(request), protoBuf, SyncHttpPolicy.Protocol.SYNCYOMI, ::requireUnchangedSyncSettings)
         // KMK <--
     }
 
@@ -129,8 +129,6 @@ class SyncYomiSyncService(
 
         val uploadUrl = endpoint("content")
 
-        val headers = SyncHttpPolicy.conditionalWrite(Headers.Builder().add("X-API-Token", apiKey), eTag)
-
         val byteArray = protoBuf.encodeToByteArray(Backup.serializer(), backup)
         if (byteArray.isEmpty()) {
             throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
@@ -140,6 +138,17 @@ class SyncYomiSyncService(
         // KMK -->
         val body = byteArray.toRequestBody("application/octet-stream".toMediaType())
 
+        beforeUpload()
+        val revision = if (eTag.isEmpty()) {
+            SyncYomiProtocol.prepareCreate(client, baseUrl, apiKey, ::requireUnchangedSyncSettings)
+        } else {
+            eTag
+        }
+        val headers = SyncHttpPolicy.conditionalWrite(
+            Headers.Builder().add("X-API-Token", apiKey),
+            revision,
+            SyncHttpPolicy.Protocol.SYNCYOMI,
+        )
         val uploadRequest = PUT(
             url = uploadUrl,
             headers = headers,
@@ -147,8 +156,13 @@ class SyncYomiSyncService(
             cache = SyncHttpPolicy.freshSnapshot,
         )
 
-        beforeUpload()
-        val status = SyncHttpPolicy.uploadFailure(client, uploadRequest, byteArray, ::requireUnchangedSyncSettings)
+        val status = SyncHttpPolicy.uploadFailure(
+            client,
+            uploadRequest,
+            byteArray,
+            SyncHttpPolicy.Protocol.SYNCYOMI,
+            ::requireUnchangedSyncSettings,
+        )
         when (status) {
             null -> logcat(LogPriority.DEBUG) { "SyncYomi sync completed" }
             HttpStatus.SC_PRECONDITION_FAILED -> logcat(LogPriority.DEBUG) { "SyncYomi sync failed with 412" }
