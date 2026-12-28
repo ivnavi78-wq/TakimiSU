@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "as_of": "2026-12-28",
-  "snapshot": "Кандидат №222 · 43ac9e63b, Build №140, Android №74. R1. Принят BK-03 после остановок между разделами архива. 932 JVM-тестов, 12 перезапусков, 450 000 глав. Принято 36/85 пакетов. Канал обновлений остаётся на №219. См. audit/acceptance-222.md и audit/remaining.md.",
+  "snapshot": "Кандидат №225 · 6826dd6a5, Build №143, Android №77. R2 и P-003. Фильтрация настроек, откат Мостов, смена аккаунта Drive и первая запись SyncYomi. Принято 36/85 пакетов. Канал обновлений остаётся на №219. См. audit/acceptance-225.md и audit/remaining.md.",
   "phases": [
     "audit",
     "implementation",
@@ -1518,7 +1518,7 @@
           {
             "task": "Complete portable cross-store rollback and legacy/category-disabled behavior",
             "state": "partial",
-            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33 Сохранение настроек с проверкой записи, отдельная согласованная запись параметров подключения, сохранение нулевого ID. Сквозной откат разных хранилищ не завершён. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Проверены отключённые категории, старые карты с локальными ID, конфликт типов и групповой откат шести карт. Между самостоятельными файлами и SQLite нет единой транзакции. · 43ac9e63b, Build №140, Android №74. См. audit/acceptance-222.md."
+            "evidence": "audit/audit-70.md#p-003 · c078e2486, Verify #101, Android #33 Сохранение настроек с проверкой записи, отдельная согласованная запись параметров подключения, сохранение нулевого ID. Сквозной откат разных хранилищ не завершён. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Проверены отключённые категории, старые карты с локальными ID, конфликт типов и групповой откат шести карт. Между самостоятельными файлами и SQLite нет единой транзакции. · 43ac9e63b, Build №140, Android №74. См. audit/acceptance-222.md. Общий откат переносимых хранилищ и транзакция доноров. Принудительная остановка посреди секции остаётся открытой. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "tests": [
@@ -1561,7 +1561,7 @@
           {
             "task": "Reconcile all criteria and close package: Round trip на изолированной копии, все выбранные секции, portable IDs и ошибки",
             "state": "partial",
-            "evidence": "Проверен большой архив, ошибки поставщика, ограниченные секции и изменение идентификаторов. Остаются все комбинации независимого выбора данных и восстановления старых файлов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Проверены 63 сочетания разделов и сохранность более свежего изменения при ошибке записи. Остался обрыв между разными файлами JSON и базой. · 43ac9e63b, Build №140, Android №74. См. audit/acceptance-222.md."
+            "evidence": "Проверен большой архив, ошибки поставщика, ограниченные секции и изменение идентификаторов. Остаются все комбинации независимого выбора данных и восстановления старых файлов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Проверены 63 сочетания разделов и сохранность более свежего изменения при ошибке записи. Остался обрыв между разными файлами JSON и базой. · 43ac9e63b, Build №140, Android №74. См. audit/acceptance-222.md. Проверены отказы записи, отмена и прогресс во время отката нового и уже существующего донора. Остались остановка между файлами и отказ при компенсации. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ]
       }
@@ -1886,14 +1886,14 @@
           {
             "task": "Удалить остатки модуля телеметрии, флаги, обработчики и SDK, исключить утечки в логах",
             "state": "partial",
-            "evidence": "Отключённые каталоги исключены из запроса метаданных и явных переходов index_v2. Сообщения этого пути больше не содержат полные адреса и ключи. Исчерпывающая проверка сетевого поведения расширений остаётся открытой. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Исключён текст ошибки Discord RPC из читалки. Измерения всего исходящего трафика на телефоне остаются открытыми. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md."
+            "evidence": "Отключённые каталоги исключены из запроса метаданных и явных переходов index_v2. Сообщения этого пути больше не содержат полные адреса и ключи. Исчерпывающая проверка сетевого поведения расширений остаётся открытой. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Исключён текст ошибки Discord RPC из читалки. Измерения всего исходящего трафика на телефоне остаются открытыми. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Ограничены текст и теги в Logcat, Timber и XLog, ошибки форматтеров и вывод Discord. Нужно проверить сторонние расширения. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "tests": [
           {
             "task": "Проверить разрешённые зависимости, итоговый manifest, DEX и сетевые обращения",
-            "state": "partial",
-            "evidence": "RefreshExtensionStoresTest проверяет отсутствие вызовов отключённых адресов, переходы legacy и index_v2, цикл и положительный случай. Не проверены произвольные системные перенаправления. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "state": "done",
+            "evidence": "RefreshExtensionStoresTest проверяет отсутствие вызовов отключённых адресов, переходы legacy и index_v2, цикл и положительный случай. Не проверены произвольные системные перенаправления. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Проверены граф зависимостей, manifest, DEX, HTTP с перенаправлением и положительные контроли всех трёх журналов. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "ci": [
@@ -1907,14 +1907,14 @@
           {
             "task": "Проверить исходящий трафик, идентификаторы и журналы на чистом устройстве и после обновления",
             "state": "partial",
-            "evidence": "Сравнение журналов на синтетических данных и доступных счётчиков UID на изолированных установках. Счётчики не раскрывают назначения запросов, остаются внешние расширения и анализ трафика. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "Сравнение журналов на синтетических данных и доступных счётчиков UID на изолированных установках. Счётчики не раскрывают назначения запросов, остаются внешние расширения и анализ трафика. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Добавлены дельты UID, выборки соединений без сохранения адресов, поиск маркеров на чистом профиле. Осталась привязка всего трафика к действиям. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "acceptance": [
           {
             "task": "Сверить все критерии и принять пакет. Проверить merged manifest, dependency graph, runtime egress, исключение логов и идентификаторов",
             "state": "partial",
-            "evidence": "Проверены обе конфигурации, графы, логирование синтетических секретов и объёмы трафика. Для приёмки нужны адреса назначения, реальные расширения и анализ всех видов идентификаторов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "Проверены обе конфигурации, графы, логирование синтетических секретов и объёмы трафика. Для приёмки нужны адреса назначения, реальные расширения и анализ всех видов идентификаторов. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Автоматические проверки трёх конфигураций Android дополнены проверкой подписанных APK. Полный перечень назначений соединений на телефоне открыт. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ]
       }
@@ -1948,7 +1948,7 @@
           {
             "task": "Complete allow/deny inventory",
             "state": "partial",
-            "evidence": "Пройден набор ключей встроенных подключений, Discord, WebDAV, Kavita и типовых префиксов сторонних расширений. Нельзя вывести семантику любого произвольного ключа внешнего APK из имени. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "Пройден набор ключей встроенных подключений, Discord, WebDAV, Kavita и типовых префиксов сторонних расширений. Нельзя вывести семантику любого произвольного ключа внешнего APK из имени. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Составлена проверяемая таблица 409 ключей и шаблонов. Произвольные APK расширений и динамические ключи за пределами типизированного доступа требуют отдельной проверки. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "implementation": [
@@ -1965,7 +1965,7 @@
           {
             "task": "Complete allow/deny coverage for all new settings and exports",
             "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Device-local ciphertext excluded; explicit private manual export retains old keys, restore routed through encrypted store; broader inventory open Не переносятся локальные разрешения отправки логов и приватных настроек, устаревшие ключи шифрования. Проверяются имена файлов источников и ключи аккаунтов. Неизвестны версии расширений на телефоне. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md."
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Device-local ciphertext excluded; explicit private manual export retains old keys, restore routed through encrypted store; broader inventory open Не переносятся локальные разрешения отправки логов и приватных настроек, устаревшие ключи шифрования. Проверяются имена файлов источников и ключи аккаунтов. Неизвестны версии расширений на телефоне. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Фильтрация JSON, заголовков, URL, множеств, локальных разрешений и настроек прокси. Экспорт после инициализации источников. Нужны реальные внешние расширения. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "tests": [
@@ -1981,8 +1981,8 @@
           },
           {
             "task": "Full key inventory fixture",
-            "state": "partial",
-            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; two creator/restorer and protected-key policy passed; broader inventory open · 9c8bda06f, audit/source-timeouts-and-radar.md. BackupPreferencePolicyTest ограничивает экспорт данных TokenStore, адресов частных серверов и настроек только этого устройства."
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; two creator/restorer and protected-key policy passed; broader inventory open · 9c8bda06f, audit/source-timeouts-and-radar.md. BackupPreferencePolicyTest ограничивает экспорт данных TokenStore, адресов частных серверов и настроек только этого устройства. PreferenceInventoryTest и audit_preference_inventory.py сверяют 409 объявленных ключей и шаблонов в 1 636 комбинациях. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "ci": [
@@ -1993,8 +1993,8 @@
           },
           {
             "task": "Loopback and remaining key coverage",
-            "state": "partial",
-            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; private backup adapters and ciphertext policy passed; full key inventory open"
+            "state": "done",
+            "evidence": "CI88 / Build170: https://github.com/ivnavi78-wq/TakimiSU/actions/runs/48304164086; job 148304035974; checkout 494c146e13c19d99124005642dcd05cebade003e; private backup adapters and ciphertext policy passed; full key inventory open Пройдены проверка перечня, четыре случая холодного запуска, тестовое расширение и обмен на loopback. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "integration": [
@@ -2008,7 +2008,7 @@
           {
             "task": "No unwanted private data export in all supported configurations",
             "state": "partial",
-            "evidence": "Подтверждена фильтрация известных секретов в реально прочитанном архиве и сообщении при обмене с тестовым сервером. Произвольные схемы ключей сторонних расширений остаются открыты. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "Подтверждена фильтрация известных секретов в реально прочитанном архиве и сообщении при обмене с тестовым сервером. Произвольные схемы ключей сторонних расширений остаются открыты. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Из девяти настроек тестового APK без согласия перенеслись две, с согласием семь. Неизвестные форматы профилей расширений остаются открытыми. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ]
       }
@@ -2138,7 +2138,7 @@
           {
             "task": "Explicit disconnect/revoke",
             "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Local Drive disconnect invalidates epoch, removes tokens and disables sync; explicit Google account management link, not automatic remote revocation; user/device acceptance pending"
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; Local Drive disconnect invalidates epoch, removes tokens and disables sync; explicit Google account management link, not automatic remote revocation; user/device acceptance pending Подтверждение отключения сверяется с аккаунтом и ревизией. Локальное отключение не отзывает доступ у провайдера. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "tests": [
@@ -2179,18 +2179,19 @@
           {
             "task": "Actual browser/custom URI and callback on Android",
             "state": "partial",
-            "evidence": "PrivacyAndSyncTest.rotationAndQueuedSync проверяет на Android разрешение браузерного Intent и разбор URI в GoogleDriveService.stateFromCallback. Реальный переход из браузера, выдача кода и обмен с Google ещё не проверены. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "PrivacyAndSyncTest.rotationAndQueuedSync проверяет на Android разрешение браузерного Intent и разбор URI в GoogleDriveService.stateFromCallback. Реальный переход из браузера, выдача кода и обмен с Google ещё не проверены. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md На устройстве проверены URI и устаревший ответ после импорта. Выдача кода в браузере Google требует отдельного аккаунта. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           },
           {
             "task": "Account switch, refresh rotation, revoke, storage failure",
             "state": "partial",
-            "evidence": "audit/audit-70.md#priv-01 · c078e2486, Verify #101, Android #33 · 6033bd69f, Verify №102 и Android №34, AUDIT_PROGRESS.md. Очередь обновления с неподключённым Drive, сохранение выбора и интервала. Обмен с Google остаётся открытым. Проверка сохранения сменившегося refresh-токена и отката группы подключения при отказе commit. В сборке №216 отсутствует конфигурация OAuth. Проверки входа и отзыва у настоящего провайдера остаются открыты. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md."
+            "evidence": "audit/audit-70.md#priv-01 · c078e2486, Verify #101, Android #33 · 6033bd69f, Verify №102 и Android №34, AUDIT_PROGRESS.md. Очередь обновления с неподключённым Drive, сохранение выбора и интервала. Обмен с Google остаётся открытым. Проверка сохранения сменившегося refresh-токена и отката группы подключения при отказе commit. В сборке №216 отсутствует конфигурация OAuth. Проверки входа и отзыва у настоящего провайдера остаются открыты. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Проверено наложение отключения Drive и записи нового подключения WebDAV. Остался живой отзыв и повторный вход. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "acceptance": [
           {
             "task": "All auth lifecycle and privacy criteria documented",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Описаны проверенные границы входа, ротации, смены аккаунта и локального отключения. Не подтверждён полный цикл с Google. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ]
       }
@@ -2310,7 +2311,7 @@
           {
             "task": "Atomic first creation and confirmed live CAS/fallback",
             "state": "partial",
-            "evidence": "audit/audit-70.md#sync-01 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#sync-01 · c078e2486, Verify #101, Android #33 Перед созданием проверяется вся выдача, после записи подтверждаются единственность, ID и версия. При двух файлах сохраняются оба. Серверная атомарность не доказана. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "tests": [
@@ -2345,13 +2346,14 @@
           {
             "task": "Account switching/deletion during exchange",
             "state": "partial",
-            "evidence": "audit/audit-70.md#sync-01 · c078e2486, Verify #101, Android #33 На локальном сервере проверены отказ при неполной загрузке и смена учётных данных. Условия реального Drive остаются открыты. См. audit/sync-checks-214.md. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md."
+            "evidence": "audit/audit-70.md#sync-01 · c078e2486, Verify #101, Android #33 На локальном сервере проверены отказ при неполной загрузке и смена учётных данных. Условия реального Drive остаются открыты. См. audit/sync-checks-214.md. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Клиент Drive и локальный сервер воспроизвели смену аккаунта и удаление при конкурирующем обмене. Поведение реального Drive открыто. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "acceptance": [
           {
             "task": "Prove no silent replacement under provider concurrency",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Два клиента, конфликт на первой записи, ответы 412 и потеря уникальности не приводят к автоматическому удалению на стенде. Нужна проверка у провайдера. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ]
       }
@@ -2384,8 +2386,8 @@
           },
           {
             "task": "Complete independent field/deletion clock review",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33 Проверены триггеры SQLite и выбор закладки в обоих направлениях. Независимые изменения и снятие отметки неразличимы. Разобраны категории, привязки трекеров и время добавления. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "implementation": [
@@ -2412,7 +2414,7 @@
           {
             "task": "Independent per-field clocks/tombstones and deterministic convergence",
             "state": "partial",
-            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33 Воспроизведён конфликт между закладкой версии 1 и чтением версии 2. Для решения требуется отдельная запись изменения по полю. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           },
           {
             "task": "Combine session ownership validation and deduplication; avoid redundant chapter merge and result collections",
@@ -2468,7 +2470,7 @@
           {
             "task": "Legacy snapshot and mixed versions",
             "state": "partial",
-            "evidence": "Одновременно проверены предыдущий и новый APK в отдельном профиле пары. Проверка старых снимков и удалений всех независимых полей остаётся отдельной задачей. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Проверены текущая пара и обмен с №213 на эмуляторах, конфликты идентификаторов категорий и трекеров. Отдельные часы полей и удаления не закрыты. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md."
+            "evidence": "Одновременно проверены предыдущий и новый APK в отдельном профиле пары. Проверка старых снимков и удалений всех независимых полей остаётся отдельной задачей. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Проверены текущая пара и обмен с №213 на эмуляторах, конфликты идентификаторов категорий и трекеров. Отдельные часы полей и удаления не закрыты. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Пары одинаковых и смешанных версий прошли существующие сценарии. Конфликт двух независимых действий на уровне главы остаётся открытым. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "acceptance": [
@@ -2750,7 +2752,7 @@
           {
             "task": "Ambiguous send/retry and real server compatibility",
             "state": "partial",
-            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; PUT/MKCOL/event one-shot and post-response selection/generation checks, Drive/token request retry/redirect/logging guards; no guarantee of undoing sent writes or live provider compatibility При обрыве после PUT проверяется совпадение содержимого на сервере. Дополнительный PUT не отправляется. Реальные WebDAV и SyncYomi не проверены. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md."
+            "evidence": "Post-169 code, pending CI: https://github.com/ivnavi78-wq/TakimiSU/compare/3081c843e2dd84e305bad6f521ffc4a06f179569...d25296d65b6057d43903b570b12d44e04a795443; PUT/MKCOL/event one-shot and post-response selection/generation checks, Drive/token request retry/redirect/logging guards; no guarantee of undoing sent writes or live provider compatibility При обрыве после PUT проверяется совпадение содержимого на сервере. Дополнительный PUT не отправляется. Реальные WebDAV и SyncYomi не проверены. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Ревизии SyncYomi uuid и seq сохраняются дословно, первая запись в 1.9.1 использует подтверждённую пустую ревизию. Не все WebDAV гарантируют атомарность. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "tests": [
@@ -2790,13 +2792,15 @@
         "integration": [
           {
             "task": "Real disposable WebDAV and SyncYomi accounts with conditional writes",
-            "state": "open"
+            "state": "done",
+            "evidence": "Отдельные локальные профили SyncYomi 1.9.1 и WsgiDAV 4.4.1. Условные записи на обоих, 10 гонок SyncYomi, 24 гонки и четыре потери ответа WebDAV. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ],
         "acceptance": [
           {
             "task": "Protocol/compatibility evidence and all failures documented",
-            "state": "open"
+            "state": "partial",
+            "evidence": "Зафиксированы условия, при которых ненадёжный ETag и одновременное создание файла на WsgiDAV дают ложный успех. Нужны проверка на втором провайдере и решение для старых серверов. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
           }
         ]
       }

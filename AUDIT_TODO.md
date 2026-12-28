@@ -1,5 +1,11 @@
 # TakimiSU — открытые задачи аудита
 
+## R2 · приватность и синхронизация · кандидат №225 · 28 декабря 2026 года
+
+[Проверки и ограничения](audit/acceptance-225.md) · [Build №143](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52377108251) · [Android №77](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52377108137) · [Остаток](audit/remaining.md)
+
+Следующий шаг в SYNC-02 — раздельно учитывать действие с закладкой и переход по страницам. В P-003 проверить принудительную остановку между файлами и SQLite. Условия для Google Drive и внешних расширений остаются в реестре.
+
 ## R1 · восстановление и ручные правки · кандидат №222 · 28 декабря 2026 года
 
 [Результаты и ограничения](audit/acceptance-222.md) · [Build №140](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305752) · [Android №74](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52171305753) · [Остаток](audit/remaining.md)
