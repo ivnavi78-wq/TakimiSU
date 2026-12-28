@@ -236,28 +236,34 @@ class GoogleDriveService(private val context: Context) {
 
         internal fun currentConnectionEpoch(): Long = authorizationAttempts.connectionEpoch()
 
+        // KMK -->
+        // One reentrant monitor for restore, OAuth commit, refresh, disconnect and service selection.
+        // Always enter before the credential stores. Never perform network calls or suspend inside it.
+        internal fun <T> withConnectionLock(block: () -> T): T = synchronized(authorizationAttempts, block)
+
         internal fun selectSyncService(preferences: SyncPreferences, value: Int) {
-            synchronized(authorizationAttempts) {
+            withConnectionLock {
                 if (preferences.syncService().get() != value) {
                     authorizationAttempts.invalidate()
                     preferences.syncService().set(value)
                 }
             }
         }
+        // KMK <--
     }
     private val syncPreferences = Injekt.get<SyncPreferences>()
 
     // KMK -->
     internal data class Connection(val epoch: Long, val revision: String)
 
-    internal fun captureConnection(): Connection = synchronized(authorizationAttempts) {
+    internal fun captureConnection(): Connection = withConnectionLock {
         Connection(currentConnectionEpoch(), syncPreferences.requestRevision())
     }
 
     /** Local disconnect only: no remote deletion or provider-wide revocation. */
     internal suspend fun disconnect(expectedConnection: Connection) = withIOContext {
         val caller = currentCoroutineContext()
-        synchronized(authorizationAttempts) {
+        withConnectionLock {
             caller.ensureActive()
             check(
                 captureConnection() == expectedConnection &&
@@ -283,12 +289,14 @@ class GoogleDriveService(private val context: Context) {
      * If the browser cannot be opened, discard only the attempt created by this call.
      */
     fun launchSignIn(launch: (Intent) -> Unit) {
-        val attempt = synchronized(authorizationAttempts) {
+        // KMK -->
+        val attempt = withConnectionLock {
             check(syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value) {
                 "Google Drive is not the selected sync service"
             }
             authorizationAttempts.begin(syncPreferences.googleDriveRefreshToken().get())
         }
+        // KMK <--
         try {
             val authorizationUrl = try {
                 generateAuthorizationUrl(attempt)
@@ -393,9 +401,9 @@ class GoogleDriveService(private val context: Context) {
             caller.ensureActive()
             // Serialize credential publication against a completed interactive login.
             // No network request is performed under this monitor.
-            synchronized(authorizationAttempts) {
+            // KMK -->
+            withConnectionLock {
                 caller.ensureActive()
-                // KMK -->
                 check(
                     syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
                         syncPreferences.googleDriveRefreshToken().get() == refreshToken &&
@@ -407,8 +415,8 @@ class GoogleDriveService(private val context: Context) {
                 if (updatedRefreshToken != refreshToken) authorizationAttempts.discardPendingGrant()
                 driveService = updatedDrive
                 updatedRefreshToken
-                // KMK <--
             }
+            // KMK <--
         } catch (_: IOException) {
             logcat(LogPriority.ERROR) { "Google Drive token refresh failed" }
             throw IOException("Google Drive token refresh failed")
@@ -542,7 +550,7 @@ class GoogleDriveService(private val context: Context) {
 
             // KMK -->
             // The service selection alone no longer schedules work before the first sign-in.
-            synchronized(authorizationAttempts) {
+            withConnectionLock {
                 check(captureConnection() == savedConnection) { "Authorization changed before scheduling" }
                 SyncDataJob.setupTask(context)
             }

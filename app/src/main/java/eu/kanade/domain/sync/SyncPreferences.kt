@@ -31,7 +31,7 @@ class SyncPreferences(
         connectionRevision().set(UUID.randomUUID().toString())
     }
 
-    private fun changeConnection(write: () -> Unit) {
+    private fun changeConnection(write: () -> Unit) = GoogleDriveService.withConnectionLock {
         SyncConnectionGeneration.invalidate()
         try {
             invalidateQueuedSync()
@@ -81,7 +81,8 @@ class SyncPreferences(
     internal fun exportConnectionSecrets(): Map<String, String> =
         listOf(clientAPIKey(), webDavPassword()).filter { it.isSet() }.associate { it.key() to it.get() }
 
-    internal fun restoreConnection(values: Map<String, String>, service: Int?) {
+    // Keep the generation change, commit and any rollback inseparable from Drive credential publication.
+    internal fun restoreConnection(values: Map<String, String>, service: Int?) = GoogleDriveService.withConnectionLock {
         SyncConnectionGeneration.invalidate()
         try {
             checkNotNull(secretStore).restoreConnection(values, service, connectionRevision().key() to UUID.randomUUID().toString())
@@ -113,7 +114,9 @@ class SyncPreferences(
                 webDavPassword().get(),
             )
             // KMK --> A token may rotate inside an exchange. Reauthorization also invalidates a same-token login.
-            SyncManager.SyncService.GOOGLE_DRIVE -> listOf(GoogleDriveService.currentConnectionEpoch().toString(), requestRevision())
+            SyncManager.SyncService.GOOGLE_DRIVE -> GoogleDriveService.withConnectionLock {
+                listOf(GoogleDriveService.currentConnectionEpoch().toString(), requestRevision())
+            }
             // KMK <--
             SyncManager.SyncService.NONE -> emptyList()
         }
