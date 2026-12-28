@@ -10,12 +10,10 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeFlow
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeTokenRequest
 import com.google.api.client.googleapis.auth.oauth2.GoogleClientSecrets
 import com.google.api.client.googleapis.auth.oauth2.GoogleCredential
-import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse
 import com.google.api.client.http.ByteArrayContent
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
-import com.google.api.services.drive.model.File
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.BoundedBackupPayload
 import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -67,22 +65,23 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
     private val remoteFileName = "${appName}_sync.proto.gz"
 
-    private val expectedConnectionEpoch = GoogleDriveService.currentConnectionEpoch()
-    // KMK --> Only advance to a token returned by our own successful, account-checked refresh.
-    private var expectedRefreshToken = syncPreferences.googleDriveRefreshToken().get()
-    // KMK <--
+    // KMK -->
     private val googleDriveService = GoogleDriveService(context)
+    private val expectedConnection = googleDriveService.captureConnection()
+    // Only advance to a token returned by our own successful, account-checked refresh.
+    private var expectedRefreshToken = syncPreferences.googleDriveRefreshToken().get()
 
     override fun requireCurrentConnection() {
         check(
             syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
                 syncPreferences.googleDriveRefreshToken().get() == expectedRefreshToken &&
-                GoogleDriveService.currentConnectionEpoch() == expectedConnectionEpoch,
+                googleDriveService.captureConnection() == expectedConnection,
         ) {
             "Google Drive authorization changed; retry required"
         }
     }
 
+    // KMK <--
     private val protoBuf: ProtoBuf = Injekt.get()
 
     // KMK -->
@@ -92,7 +91,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
     override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? {
         requireUnchangedSyncSettings()
         // KMK -->
-        expectedRefreshToken = googleDriveService.refreshToken(expectedRefreshToken, expectedConnectionEpoch)
+        expectedRefreshToken = googleDriveService.refreshToken(expectedRefreshToken, expectedConnection)
         // KMK <--
         requireUnchangedSyncSettings()
         return withIOContext {
@@ -105,12 +104,15 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         }
     }
 
-    private suspend fun currentRevision(drive: Drive): DriveRevision? =
-        DriveRevisionPolicy.single(
-            getAppDataFileList(drive).map {
-                DriveRevision(requireNotNull(it.id), requireNotNull(it.version))
-            },
-        )
+    // KMK -->
+    private suspend fun currentRevision(drive: Drive): DriveRevision? {
+        val caller = currentCoroutineContext()
+        return DriveHttpPolicy.currentRevision(drive, remoteFileName) {
+            caller.ensureActive()
+            requireUnchangedSyncSettings()
+        }
+    }
+    // KMK <--
 
     private suspend fun pullSyncData(drive: Drive): RemoteSnapshot? {
         val caller = currentCoroutineContext()
@@ -163,46 +165,13 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         caller.ensureActive()
 
         beforeUpload()
-        DriveRevisionPolicy.requireUnchanged(remote?.revision, currentRevision(drive))
-        requireUnchangedSyncSettings()
-        caller.ensureActive()
-        val uploaded = if (remote != null) {
-            // KMK -->
-            DriveHttpPolicy.replaceSnapshot(drive, remote.revision, remote.etag, remoteFileName, mediaContent)
-            // KMK <--
-        } else {
-            // KMK -->
-            DriveHttpPolicy.createSnapshot(drive, remoteFileName, mediaContent)
-            // KMK <--
+        // KMK -->
+        DriveHttpPolicy.publishSnapshot(drive, remoteFileName, mediaContent, remote?.revision, remote?.etag) {
+            caller.ensureActive()
+            requireUnchangedSyncSettings()
         }
-        caller.ensureActive()
-        requireUnchangedSyncSettings()
-        // A simultaneous create can still create duplicate names; fail closed.
-        val actual = currentRevision(drive)
-        DriveRevisionPolicy.requireUnchanged(
-            DriveRevision(requireNotNull(uploaded.id), requireNotNull(uploaded.version)),
-            actual,
-        )
+        // KMK <--
         logcat(LogPriority.DEBUG) { "Google Drive upload completed" }
-    }
-
-    private suspend fun getAppDataFileList(drive: Drive): MutableList<File> {
-        val files = mutableListOf<File>()
-        var pageToken: String? = null
-        val seenPageTokens = mutableSetOf<String>()
-        do {
-            currentCoroutineContext().ensureActive()
-            requireCurrentConnection()
-            // KMK -->
-            val result = DriveHttpPolicy.listPage(drive, remoteFileName, pageToken)
-            // KMK <--
-            files.addAll(result.files.orEmpty())
-            pageToken = result.nextPageToken
-            DriveRevisionPolicy.recordNextPageToken(seenPageTokens, pageToken)
-        } while (!pageToken.isNullOrEmpty())
-        currentCoroutineContext().ensureActive()
-        requireCurrentConnection()
-        return files
     }
 
     suspend fun deleteSyncDataFromGoogleDrive(): DeleteSyncDataStatus {
@@ -212,23 +181,18 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         try {
             requireCurrentConnection()
             // KMK -->
-            expectedRefreshToken = googleDriveService.refreshToken(expectedRefreshToken, expectedConnectionEpoch)
+            expectedRefreshToken = googleDriveService.refreshToken(expectedRefreshToken, expectedConnection)
             // KMK <--
             requireCurrentConnection()
             return withIOContext {
                 val drive = googleDriveService.driveService ?: return@withIOContext DeleteSyncDataStatus.NOT_INITIALIZED
-                val files = getAppDataFileList(drive)
-                if (files.isEmpty()) return@withIOContext DeleteSyncDataStatus.NO_FILES
-                // KMK --> Bind deletion to the listed revision, never retry against a newer file.
+                // KMK --> Never erase competing snapshots after a race on first creation.
                 val caller = currentCoroutineContext()
-                for (file in files) {
-                    val expected = DriveRevision(requireNotNull(file.id), requireNotNull(file.version))
-                    DriveHttpPolicy.deleteSnapshot(drive, expected) {
-                        caller.ensureActive()
-                        requireCurrentConnection()
-                    }
+                val deleted = DriveHttpPolicy.deleteUniqueSnapshot(drive, remoteFileName) {
+                    caller.ensureActive()
+                    requireCurrentConnection()
                 }
-                check(getAppDataFileList(drive).isEmpty()) { "Drive snapshots remain after deletion" }
+                if (!deleted) return@withIOContext DeleteSyncDataStatus.NO_FILES
                 // KMK <--
                 DeleteSyncDataStatus.SUCCESS
             }
@@ -252,7 +216,12 @@ class GoogleDriveService(private val context: Context) {
 
     companion object {
         const val REDIRECT_URI = "eu.kanade.google.oauth:/oauth2redirect"
-        private val authorizationAttempts = DriveAuthorizationAttempts(SystemClock::elapsedRealtime)
+        // KMK -->
+        private val authorizationAttempts = DriveAuthorizationAttempts(
+            SystemClock::elapsedRealtime,
+            requestRevision = { Injekt.get<SyncPreferences>().requestRevision() },
+        )
+        // KMK <--
 
         // KMK --> The exported activity accepts the scheme. Only the registered callback may consume an attempt.
         internal fun stateFromCallback(callback: Uri): String? {
@@ -278,13 +247,20 @@ class GoogleDriveService(private val context: Context) {
     }
     private val syncPreferences = Injekt.get<SyncPreferences>()
 
-    // A client is created only after a successful explicit refresh or login.
+    // KMK -->
+    internal data class Connection(val epoch: Long, val revision: String)
+
+    internal fun captureConnection(): Connection = synchronized(authorizationAttempts) {
+        Connection(currentConnectionEpoch(), syncPreferences.requestRevision())
+    }
 
     /** Local disconnect only: no remote deletion or provider-wide revocation. */
-    internal suspend fun disconnect(expectedEpoch: Long) = withIOContext {
+    internal suspend fun disconnect(expectedConnection: Connection) = withIOContext {
+        val caller = currentCoroutineContext()
         synchronized(authorizationAttempts) {
+            caller.ensureActive()
             check(
-                currentConnectionEpoch() == expectedEpoch &&
+                captureConnection() == expectedConnection &&
                     syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value,
             ) {
                 "Google Drive authorization changed"
@@ -297,6 +273,8 @@ class GoogleDriveService(private val context: Context) {
             SyncDataJob.setupTask(context, prefInterval = 0)
         }
     }
+
+    // KMK <--
 
     /**
      * Launches an Intent to open the user's default browser for Google Drive sign-in.
@@ -369,17 +347,17 @@ class GoogleDriveService(private val context: Context) {
     // KMK -->
     internal suspend fun refreshToken(
         expectedRefreshToken: String = syncPreferences.googleDriveRefreshToken().get(),
-        expectedEpoch: Long = currentConnectionEpoch(),
+        expectedConnection: Connection = captureConnection(),
     ): String = withIOContext {
-        // KMK <--
         val refreshToken = expectedRefreshToken
         check(
             syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
                 syncPreferences.googleDriveRefreshToken().get() == refreshToken &&
-                currentConnectionEpoch() == expectedEpoch,
+                captureConnection() == expectedConnection,
         ) {
             "Google Drive authorization changed before refresh"
         }
+        // KMK <--
 
         val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
         val secrets = context.assets.open("client_secrets.json").reader().use {
@@ -390,7 +368,9 @@ class GoogleDriveService(private val context: Context) {
             .setJsonFactory(jsonFactory)
             .setTransport(NetHttpTransport())
             .setClientSecrets(secrets)
-            .apply { setRequestInitializer(DriveHttpPolicy.guarded()) }
+            // KMK -->
+            .apply { setRequestInitializer(DriveHttpPolicy.guardedTokenRequest()) }
+            // KMK <--
             .build()
 
         if (refreshToken == "") {
@@ -401,6 +381,9 @@ class GoogleDriveService(private val context: Context) {
 
         // KMK -->
         currentCoroutineContext().ensureActive()
+        check(captureConnection() == expectedConnection && syncPreferences.googleDriveRefreshToken().get() == refreshToken) {
+            "Google Drive authorization changed before token request"
+        }
         val newAccessToken = DriveHttpPolicy.refreshAccess(credential)
         // KMK <--
         try {
@@ -412,15 +395,15 @@ class GoogleDriveService(private val context: Context) {
             // No network request is performed under this monitor.
             synchronized(authorizationAttempts) {
                 caller.ensureActive()
+                // KMK -->
                 check(
                     syncPreferences.syncService().get() == SyncManager.SyncService.GOOGLE_DRIVE.value &&
                         syncPreferences.googleDriveRefreshToken().get() == refreshToken &&
-                        currentConnectionEpoch() == expectedEpoch,
+                        captureConnection() == expectedConnection,
                 ) {
                     "Google Drive authorization changed during refresh"
                 }
                 persistTokens(newAccessToken, updatedRefreshToken)
-                // KMK -->
                 if (updatedRefreshToken != refreshToken) authorizationAttempts.discardPendingGrant()
                 driveService = updatedDrive
                 updatedRefreshToken
@@ -507,18 +490,21 @@ class GoogleDriveService(private val context: Context) {
             }
 
             failureStage = "Обмен кода на токен"
-            val tokenResponse: GoogleTokenResponse = GoogleAuthorizationCodeTokenRequest(
+            // KMK --> Recheck before sending a grant and after the blocking token request.
+            val caller = currentCoroutineContext()
+            val request = GoogleAuthorizationCodeTokenRequest(
                 NetHttpTransport(),
                 jsonFactory,
                 secrets.installed.clientId,
                 secrets.installed.clientSecret,
                 authorizationCode,
                 REDIRECT_URI,
-            ).apply {
-                setGrantType("authorization_code")
-                setRequestInitializer(DriveHttpPolicy.guarded())
-                set("code_verifier", attempt.verifier)
-            }.execute()
+            )
+            val tokenResponse = DriveHttpPolicy.exchangeCode(request, attempt) {
+                caller.ensureActive()
+                check(authorizationAttempts.awaitingExchange(attempt)) { "Authorization attempt superseded" }
+            }
+            // KMK <--
 
             failureStage = "Получение токенов"
             // KMK --> A previous connection must survive an incomplete grant.
@@ -529,8 +515,10 @@ class GoogleDriveService(private val context: Context) {
 
             failureStage = "Сохранение подключения"
             val updatedDrive = buildGoogleDriveService(accessToken)
-            val caller = currentCoroutineContext()
+            // KMK -->
+            lateinit var savedConnection: Connection
             caller.ensureActive()
+            // KMK <--
             check(
                 authorizationAttempts.complete(attempt) {
                     caller.ensureActive()
@@ -546,16 +534,22 @@ class GoogleDriveService(private val context: Context) {
                     persistTokens(accessToken, refreshToken)
                     authorizationAttempts.invalidate()
                     driveService = updatedDrive
+                    // KMK -->
+                    savedConnection = captureConnection()
+                    // KMK <--
                 },
             ) { "Authorization attempt superseded" }
 
             // KMK -->
             // The service selection alone no longer schedules work before the first sign-in.
-            SyncDataJob.setupTask(context)
-            // KMK <--
-            activity.runOnUiThread {
-                onSuccess()
+            synchronized(authorizationAttempts) {
+                check(captureConnection() == savedConnection) { "Authorization changed before scheduling" }
+                SyncDataJob.setupTask(context)
             }
+            activity.runOnUiThread {
+                if (captureConnection() == savedConnection) onSuccess() else activity.finish()
+            }
+            // KMK <--
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

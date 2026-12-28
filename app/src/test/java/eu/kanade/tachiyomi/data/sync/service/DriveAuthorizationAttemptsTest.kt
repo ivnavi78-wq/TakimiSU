@@ -95,6 +95,24 @@ class DriveAuthorizationAttemptsTest {
 
     // KMK -->
     @Test
+    fun `restored settings invalidate browser results even if service and token match`() {
+        var revision = "original"
+        val attempts = DriveAuthorizationAttempts({ 0 }, requestRevision = { revision })
+        val pending = attempts.begin("unchanged")
+        revision = "settings-restored"
+        assertNull(attempts.consume(pending.state))
+        val claimed = attempts.begin("unchanged")
+        assertSame(claimed, attempts.consume(claimed.state))
+        assertTrue(attempts.awaitingExchange(claimed))
+        revision = "settings-restored-again"
+        assertFalse(attempts.awaitingExchange(claimed))
+        assertFalse(attempts.complete(claimed) { error("stale exchange") })
+        val current = attempts.begin("unchanged")
+        assertSame(current, attempts.consume(current.state))
+        assertTrue(attempts.complete(current) {})
+    }
+
+    @Test
     fun `rotation keeps the account but supersedes an in flight grant using old credentials`() {
         val attempts = DriveAuthorizationAttempts({ 0 })
         val originalEpoch = attempts.connectionEpoch()

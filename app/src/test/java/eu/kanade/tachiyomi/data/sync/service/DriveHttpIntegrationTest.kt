@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi.data.sync.service
 
+import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeTokenRequest
 import com.google.api.client.googleapis.auth.oauth2.GoogleCredential
 import com.google.api.client.http.ByteArrayContent
+import com.google.api.client.http.GenericUrl
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
@@ -16,17 +18,24 @@ import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Actual Google Java HTTP/media client over loopback; not proof of Google's server semantics. */
 class DriveHttpIntegrationTest {
     // KMK -->
-    private class Server(private val response: MockResponse, private val next: MockResponse? = null) : AutoCloseable {
+    private class Server(
+        vararg responses: MockResponse,
+        handler: ((RecordedRequest) -> MockResponse)? = null,
+    ) : AutoCloseable {
         val requests = CopyOnWriteArrayList<RecordedRequest>()
         private val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     requests += request
-                    return if (requests.size == 1) response else next ?: response
+                    return handler?.invoke(request) ?: responses[(requests.size - 1).coerceAtMost(responses.lastIndex)]
                 }
             }
             start(InetAddress.getByName("127.0.0.1"), 0)
@@ -70,10 +79,61 @@ class DriveHttpIntegrationTest {
         .setClientSecrets("fixture-client", "fixture-secret")
         .apply {
             setTokenServerEncodedUrl(server.root + "token")
-            setRequestInitializer(DriveHttpPolicy.guarded())
+            setRequestInitializer(DriveHttpPolicy.guardedTokenRequest())
         }
         .build()
         .apply { refreshToken = "fixture-refresh" }
+
+    private fun codeRequest(server: Server) = GoogleAuthorizationCodeTokenRequest(
+        NetHttpTransport(),
+        GsonFactory.getDefaultInstance(),
+        "fixture-client",
+        "fixture-secret",
+        "fixture-code",
+        "fixture:/callback",
+    ).apply { setTokenServerUrl(GenericUrl(server.root + "token")) }
+
+    @Test
+    fun `an obsolete grant stops before the token endpoint or before publishing its result`() {
+        for (expiredBeforeRequest in listOf(false, true)) {
+            Server(json("""{"access_token":"issued","refresh_token":"new","token_type":"Bearer"}""")).use { server ->
+                val grants = DriveAuthorizationAttempts({ 0L })
+                val attempt = grants.begin("old")
+                check(grants.consume(attempt.state) === attempt)
+                if (expiredBeforeRequest) grants.invalidate()
+                assertThrows(IllegalStateException::class.java) {
+                    DriveHttpPolicy.exchangeCode(codeRequest(server), attempt) {
+                        if (server.requests.isNotEmpty()) grants.begin("next")
+                        check(grants.awaitingExchange(attempt))
+                    }
+                }
+                check(!grants.complete(attempt) { error("stale credentials") })
+                if (expiredBeforeRequest) {
+                    assertEquals(0, server.requests.size)
+                } else {
+                    val sent = server.requests.single()
+                    assertEquals("/token", sent.url.encodedPath)
+                    check("code_verifier=${attempt.verifier}" in checkNotNull(sent.body).utf8().split('&'))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a partial token response is not a grant or a refresh`() {
+        val response = json("""{"access_token":"issued","refresh_token":"new","token_type":"Bearer"}""")
+        for (invalid in listOf(response.newBuilder().code(206).build(), response.newBuilder().addHeader("Content-Range", "bytes 0-1/2").build())) {
+            Server(invalid).use { server ->
+                val auth = credential(server)
+                assertThrows(IOException::class.java) { DriveHttpPolicy.refreshAccess(auth) }
+                assertEquals("fixture-refresh", auth.refreshToken)
+                assertEquals(null, auth.accessToken)
+                val attempt = DriveAuthorizationAttempts({ 0L }).begin("")
+                assertThrows(IOException::class.java) { DriveHttpPolicy.exchangeCode(codeRequest(server), attempt) {} }
+                assertEquals(2, server.requests.size)
+            }
+        }
+    }
 
     @Test
     fun `refresh preserves an omitted refresh token and accepts a rotated one`() {
@@ -111,6 +171,154 @@ class DriveHttpIntegrationTest {
         Server(response).use { server ->
             assertThrows(IllegalStateException::class.java) { DriveHttpPolicy.listPage(drive(server), "fixture", null) }
             assertEquals("appDataFolder", server.requests.single().url.queryParameter("spaces"))
+        }
+    }
+
+    private fun json(body: String) = MockResponse.Builder().addHeader("Content-Type", "application/json").body(body).build()
+
+    private fun listing(vararg ids: String, next: String? = null, version: Long = 7): MockResponse {
+        val rows = ids.joinToString(",") { """{"id":"$it","version":"$version","name":"fixture"}""" }
+        val cursor = if (next == null) "" else ""","nextPageToken":"$next""""
+        return json("""{"files":[$rows]$cursor}""")
+    }
+
+    @Test
+    fun `absent null or unrelated files are not permission to create a new snapshot`() {
+        val wrong = """{"files":[{"id":"remote","name":"other","version":"1"}]}"""
+        for (body in listOf("{}", """{"files":null}""", wrong)) {
+            Server(json(body)).use { server ->
+                assertThrows(IllegalStateException::class.java) {
+                    DriveHttpPolicy.publishSnapshot(drive(server), "fixture", payload, null, null) {}
+                }
+                assertEquals("GET", server.requests.single().method)
+            }
+        }
+    }
+
+    @Test
+    fun `first upload refuses a rival on the last page even if the first page is empty`() {
+        Server(listing(next = "next"), listing("rival")).use { server ->
+            assertThrows(IllegalStateException::class.java) {
+                DriveHttpPolicy.publishSnapshot(drive(server), "fixture", payload, null, null) {}
+            }
+            assertEquals(listOf("GET", "GET"), server.requests.map { it.method })
+            assertEquals("next", server.requests.last().url.queryParameter("pageToken"))
+        }
+    }
+
+    @Test
+    fun `racing first upload leaves both snapshots intact and never retries or deletes`() {
+        Server(listing(), metadata(7), listing(revision.id, next = "second"), listing("rival")).use { server ->
+            assertThrows(IllegalStateException::class.java) {
+                DriveHttpPolicy.publishSnapshot(drive(server), "fixture", payload, null, null) {}
+            }
+            assertEquals(listOf("GET", "POST", "GET", "GET"), server.requests.map { it.method })
+        }
+        Server(listing(revision.id, next = "second"), listing("rival")).use { server ->
+            assertThrows(IllegalStateException::class.java) {
+                DriveHttpPolicy.deleteUniqueSnapshot(drive(server), "fixture") {}
+            }
+            assertEquals(listOf("GET", "GET"), server.requests.map { it.method })
+        }
+    }
+
+    @Test
+    fun `two clients observing the same empty folder reject simultaneous creations`() {
+        val emptyFolder = CyclicBarrier(2)
+        val bothCreated = CyclicBarrier(2)
+        val creates = AtomicInteger()
+        Server { request ->
+            when (request.method) {
+                "GET" -> if (creates.get() == 0) {
+                    emptyFolder.await(10, TimeUnit.SECONDS)
+                    listing()
+                } else {
+                    listing("copy-1", "copy-2")
+                }
+                "POST" -> {
+                    val id = creates.incrementAndGet()
+                    bothCreated.await(10, TimeUnit.SECONDS)
+                    metadata(7, "copy-$id")
+                }
+                else -> MockResponse.Builder().code(405).build()
+            }
+        }.use { server ->
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                val results = List(2) {
+                    pool.submit {
+                        assertThrows(IllegalStateException::class.java) {
+                            DriveHttpPolicy.publishSnapshot(drive(server), "fixture", payload, null, null) {}
+                        }
+                    }
+                }
+                results.forEach { it.get(25, TimeUnit.SECONDS) }
+                assertEquals(listOf("GET", "GET", "POST", "POST", "GET", "GET"), server.requests.map { it.method })
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+    }
+
+    @Test
+    fun `the exact created or updated revision must be visible before applying locally`() {
+        Server(listing(), metadata(7), listing(revision.id)).use { server ->
+            DriveHttpPolicy.publishSnapshot(drive(server), "fixture", payload, null, null) {}
+            assertEquals(listOf("GET", "POST", "GET"), server.requests.map { it.method })
+        }
+        for (changed in listOf(listing(), listing("rival"), listing(revision.id, version = 9))) {
+            Server(listing(revision.id), metadata(8), changed).use { server ->
+                assertThrows(IllegalStateException::class.java) {
+                    DriveHttpPolicy.publishSnapshot(drive(server), "fixture", payload, revision, tag) {}
+                }
+                assertEquals(listOf("GET", "POST", "GET"), server.requests.map { it.method })
+                assertEquals(tag, server.requests[1].headers["If-Match"])
+            }
+        }
+    }
+
+    @Test
+    fun `a changed account after listing or after upload stops before the next request`() {
+        for (cutoff in listOf(1, 2)) {
+            Server(listing(), metadata(7), listing(revision.id)).use { server ->
+                assertThrows(IllegalStateException::class.java) {
+                    DriveHttpPolicy.publishSnapshot(drive(server), "fixture", payload, null, null) {
+                        check(server.requests.size < cutoff)
+                    }
+                }
+                assertEquals(cutoff, server.requests.size)
+            }
+        }
+    }
+
+    @Test
+    fun `conflict stops before confirmation and cannot leak the response into diagnostics`() {
+        val conflict = json("""{"error":{"message":"fixture-private"}}""").newBuilder().code(412).build()
+        Server(listing(revision.id), conflict).use { server ->
+            val error = assertThrows(IOException::class.java) {
+                DriveHttpPolicy.publishSnapshot(drive(server), "fixture", payload, revision, tag) {}
+            }
+            assertEquals("Google Drive HTTP 412", error.message)
+            assertEquals(null, error.cause)
+            assertEquals(2, server.requests.size)
+        }
+    }
+
+    @Test
+    fun `deletion requires an empty confirmed listing and does not chase a new revision`() {
+        for (changed in listOf(false, true)) {
+            val last = if (changed) listing("rival") else listing()
+            Server(listing(revision.id), metadata(7), MockResponse.Builder().code(204).build(), last).use { server ->
+                if (changed) {
+                    assertThrows(IllegalStateException::class.java) {
+                        DriveHttpPolicy.deleteUniqueSnapshot(drive(server), "fixture") {}
+                    }
+                } else {
+                    assertEquals(true, DriveHttpPolicy.deleteUniqueSnapshot(drive(server), "fixture") {})
+                }
+                assertEquals(listOf("GET", "GET", "DELETE", "GET"), server.requests.map { it.method })
+                assertEquals(tag, server.requests[2].headers["If-Match"])
+            }
         }
     }
 

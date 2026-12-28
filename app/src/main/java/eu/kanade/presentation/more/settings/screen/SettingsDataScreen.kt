@@ -866,22 +866,23 @@ object SettingsDataScreen : SearchableSettings {
     private fun getGoogleDriveDisconnect(service: GoogleDriveService): Preference.PreferenceItem.TextPreference {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        var pendingEpoch by remember { mutableStateOf<Long?>(null) }
-        val epoch = pendingEpoch
-        if (epoch != null) {
+        // KMK --> Bind a confirmation to the selected account, including restored connection preferences.
+        var pendingConnection by remember { mutableStateOf<GoogleDriveService.Connection?>(null) }
+        val connection = pendingConnection
+        if (connection != null) {
             AlertDialog(
-                onDismissRequest = { pendingEpoch = null },
+                onDismissRequest = { pendingConnection = null },
                 title = { Text(stringResource(SYMR.strings.pref_google_drive_disconnect)) },
                 text = { Text(stringResource(SYMR.strings.pref_google_drive_disconnect_message)) },
                 dismissButton = {
-                    TextButton(onClick = { pendingEpoch = null }) { Text(stringResource(MR.strings.action_cancel)) }
+                    TextButton(onClick = { pendingConnection = null }) { Text(stringResource(MR.strings.action_cancel)) }
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        pendingEpoch = null
+                        pendingConnection = null
                         scope.launch {
                             try {
-                                service.disconnect(epoch)
+                                service.disconnect(connection)
                                 context.toast(SYMR.strings.google_drive_disconnected)
                             } catch (e: CancellationException) {
                                 throw e
@@ -895,8 +896,9 @@ object SettingsDataScreen : SearchableSettings {
         }
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(SYMR.strings.pref_google_drive_disconnect),
-            onClick = { pendingEpoch = GoogleDriveService.currentConnectionEpoch() },
+            onClick = { pendingConnection = service.captureConnection() },
         )
+        // KMK <--
     }
 
     @Composable

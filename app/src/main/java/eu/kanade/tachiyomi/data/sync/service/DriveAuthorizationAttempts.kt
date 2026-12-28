@@ -8,12 +8,18 @@ import java.util.Base64
 internal class DriveAuthorizationAttempts(
     private val elapsedMillis: () -> Long,
     private val random: SecureRandom = SecureRandom(),
+    // KMK --> A restore may change the selected account without going through the settings screen.
+    private val requestRevision: () -> String = { "" },
+    // KMK <--
 ) {
     internal class Attempt(
         val state: String,
         val verifier: String,
         val previousRefreshToken: String,
         val startedAt: Long,
+        // KMK -->
+        val revision: String = "",
+        // KMK <--
     ) {
         val challenge: String
             get() = Base64.getUrlEncoder().withoutPadding()
@@ -26,7 +32,9 @@ internal class DriveAuthorizationAttempts(
 
     @Synchronized
     fun begin(previousRefreshToken: String): Attempt =
-        Attempt(randomValue(), randomValue(), previousRefreshToken, elapsedMillis()).also {
+        // KMK -->
+        Attempt(randomValue(), randomValue(), previousRefreshToken, elapsedMillis(), requestRevision()).also {
+            // KMK <--
             active = it
             consumed = false
         }
@@ -49,9 +57,16 @@ internal class DriveAuthorizationAttempts(
         return attempt
     }
 
+    // KMK -->
+    @Synchronized
+    fun awaitingExchange(attempt: Attempt): Boolean = active === attempt && consumed && isFresh(attempt)
+    // KMK <--
+
     @Synchronized
     fun complete(attempt: Attempt, commit: () -> Unit): Boolean {
-        if (active !== attempt || !consumed || !isFresh(attempt)) return false
+        // KMK -->
+        if (!awaitingExchange(attempt)) return false
+        // KMK <--
         active = null
         commit()
         return true
@@ -82,7 +97,9 @@ internal class DriveAuthorizationAttempts(
     fun connectionEpoch(): Long = connectionEpoch
 
     private fun isFresh(attempt: Attempt): Boolean =
-        elapsedMillis() - attempt.startedAt in 0L..600_000L
+        // KMK -->
+        elapsedMillis() - attempt.startedAt in 0L..600_000L && requestRevision() == attempt.revision
+    // KMK <--
 
     private fun randomValue(): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
