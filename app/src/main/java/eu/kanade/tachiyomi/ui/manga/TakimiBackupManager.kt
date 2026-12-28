@@ -1206,7 +1206,13 @@ object TakimiBackupManager {
                 ) {
                     rejectBridge()
                 }
-                registrations += TakimiChapterBridgeStore.PortableRegistration(newPrimaryId, donorId, b, existing)
+                registrations += TakimiChapterBridgeStore.PortableRegistration(
+                    primary = newPrimaryId,
+                    donor = donorId,
+                    link = b,
+                    expected = existing,
+                    createdDonor = existingDonorId == null,
+                )
             }
             caller.ensureActive()
             if (!TakimiChapterBridgeStore.restoreLinks(batch, registrations)) rejectBridge()

@@ -31,6 +31,10 @@ import eu.kanade.tachiyomi.ui.manga.TakimiPortableTachibkSnapshot
 import eu.kanade.tachiyomi.ui.manga.TakimiScanlatorPinStore
 import eu.kanade.tachiyomi.ui.reader.TakimiBannerFilterStore
 import eu.kanade.tachiyomi.ui.reader.TakimiScanEnhancer
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import tachiyomi.core.common.preference.AndroidPreferenceStore
@@ -187,14 +191,37 @@ class PortableSectionsTest {
         verifyRollback()
         check(MangaNotesStore.notesMap.value[owner.id] == "local-v2")
 
-        // Now fail the last shared editor after the bridge was persisted. A later edit must survive.
-        val faulty = FailAfterWrite(prefs) { MangaNotesStore.setNote(owner.id, "keep-edit") }
+        // The reader sees the newly registered link before the editor reports failure.
+        // Its donor will cease to exist on rollback, while the newer local note must survive.
+        var provisionalRead = false
+        val faulty = InterceptCommit(prefs) {
+            val provisional = checkNotNull(TakimiChapterBridgeStore.getLinkForPrimary(owner.id))
+            TakimiChapterBridgeStore.onBridgeChapterRead(provisional.bridgeMangaId, 9.0)
+            provisionalRead = TakimiChapterBridgeStore.getLinkForPrimary(owner.id)?.isChapterReadViaBridge(9.0) == true
+            MangaNotesStore.setNote(owner.id, "keep-edit")
+        }
         val failed = TakimiBackupManager.restorePortableSnapshot(snapshot, listOf(owner), AndroidPreferenceStore(context, faulty))
         check(failed.restoreFailures == mapOf("portable_metadata_commit" to 1)) { failed.toString() }
+        check(provisionalRead)
         verifyRollback()
         check(MangaNotesStore.notesMap.value[owner.id] == "keep-edit")
 
         val retry = snapshot.copy(mangaMeta = listOf(metadata.copy(note = null)))
+        // Cancellation after the final editor write must not split a successful SQLite commit
+        // from its JSON graph. Check before any retry can repair a missing link.
+        coroutineScope {
+            val operation = launch {
+                val caller = currentCoroutineContext().job
+                val late = InterceptCommit(prefs, commitResult = true) { caller.cancel() }
+                TakimiBackupManager.restorePortableSnapshot(retry, listOf(owner, second), AndroidPreferenceStore(context, late))
+            }
+            operation.join()
+            check(operation.isCancelled)
+        }
+        val committed = checkNotNull(getManga.await(donorUrl, donorSource))
+        val committedLink = checkNotNull(TakimiChapterBridgeStore.getLinkForPrimary(owner.id))
+        check(committedLink.bridgeMangaId == committed.id && !committedLink.isChapterReadViaBridge(9.0))
+        check(owner.id.toString() in prefs.getStringSet(SourceRadar.IGNORED_MANGA_PREF_KEY, null).orEmpty())
         repeat(2) {
             val result = TakimiBackupManager.restorePortableSnapshot(retry, listOf(owner))
             check(result.success) { result.toString() }
@@ -214,7 +241,7 @@ class PortableSectionsTest {
         // A reader changes one previously established link during the failed commit.
         // Keep this progress, undo the second link, and expose the partial rollback.
         val changed = snapshot.copy(bridges = snapshot.bridges.map { it.copy(maxBridgedChapter = 5.0) })
-        val concurrent = FailAfterWrite(prefs) { TakimiChapterBridgeStore.onBridgeChapterRead(donor.id, 9.0) }
+        val concurrent = InterceptCommit(prefs) { TakimiChapterBridgeStore.onBridgeChapterRead(donor.id, 9.0) }
         val conflict = TakimiBackupManager.restorePortableSnapshot(changed, listOf(owner, second), AndroidPreferenceStore(context, concurrent))
         check(conflict.restoreFailures == mapOf("portable_metadata_commit" to 1, "portable_rollback" to 1)) { conflict.toString() }
         check(TakimiChapterBridgeStore.getLinkForPrimary(owner.id)?.isChapterReadViaBridge(9.0) == true)
@@ -268,7 +295,7 @@ class PortableSectionsTest {
         check(keys.all { prefs.all[it] == before[it] })
 
         // A disk failure can be reported after Android has already published in-memory changes.
-        val faulty = FailAfterWrite(prefs) { MangaNotesStore.setNote(owner.id, "newer") }
+        val faulty = InterceptCommit(prefs) { MangaNotesStore.setNote(owner.id, "newer") }
         val result = TakimiBackupManager.restorePortableSnapshot(snapshot, listOf(owner), AndroidPreferenceStore(context, faulty))
         check(result.restoreFailures == mapOf("portable_metadata_commit" to 1))
         check(keys.all { prefs.all[it] == before[it] })
@@ -296,21 +323,22 @@ class PortableSectionsTest {
         check(TakimiMetadataStore.getRating(owner.id) == 8)
     }
 
-    private class FailAfterWrite(
+    private class InterceptCommit(
         private val target: SharedPreferences,
+        private val commitResult: Boolean = false,
         private val afterWrite: () -> Unit,
     ) : SharedPreferences by target {
-        private var fail = true
+        private var intercept = true
 
         override fun edit(): SharedPreferences.Editor {
             val actual = target.edit()
-            if (!fail) return actual
-            fail = false
+            if (!intercept) return actual
+            intercept = false
             return object : SharedPreferences.Editor by actual {
                 override fun commit(): Boolean {
                     check(actual.commit())
                     afterWrite()
-                    return false
+                    return commitResult
                 }
             }
         }

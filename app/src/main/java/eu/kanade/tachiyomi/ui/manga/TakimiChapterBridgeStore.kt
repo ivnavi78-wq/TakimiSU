@@ -541,6 +541,7 @@ object TakimiChapterBridgeStore {
         val donor: Long,
         val link: PortableBridgeLink,
         val expected: ChapterBridgeLink?,
+        val createdDonor: Boolean,
     )
 
     /** One verified write for the entire graph, even if several shadow donors were allocated. */
@@ -595,9 +596,15 @@ object TakimiChapterBridgeStore {
         var complete = true
         for (entry in registrations) {
             val id = entry.primary
-            when (current[id]) {
-                entry.expected -> continue
-                applied[id] -> if (entry.expected == null) next.remove(id) else next[id] = entry.expected
+            val live = current[id]
+            when {
+                live == entry.expected -> continue
+                live == applied[id] -> if (entry.expected == null) next.remove(id) else next[id] = entry.expected
+                // SQLite rolled back this donor. A concurrent read cannot keep a provisional
+                // ID alive because SQLite may allocate it to another title. Never undo a reassignment.
+                entry.createdDonor && entry.expected == null && live != null &&
+                    live.bridgeMangaId == entry.donor && live.bridgeSourceId == entry.link.bridgeSourceId &&
+                    live.bridgeUrl == entry.link.bridgeUrl -> next.remove(id)
                 else -> complete = false
             }
         }
