@@ -1,6 +1,6 @@
 name: R7A Android integration
 on:
-# Verify privacy and Drive changes on fresh profiles before testing persistent data.
+# Test SyncYomi initialization, UUID and sequence validators, redirects and recovery.
   workflow_dispatch:
   push:
     branches: [fix/build187-feedback]

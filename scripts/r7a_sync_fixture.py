@@ -32,7 +32,24 @@ class Handler(BaseHTTPRequestHandler):
     def authorized(self):
         return self.headers.get("X-API-Token") == MARKER
 
+    def revision(self):
+        # Paired clients include older builds which only accept quoted ETags.
+        if self.path.startswith("/shared/"):
+            return f'"{VERSION}"'
+        if VERSION % 2:
+            return f"uuid=00000000-0000-4000-8000-{VERSION:012d}"
+        return f"seq={VERSION}"
+
     def do_POST(self):
+        global SNAPSHOT
+        if self.path == "/api/sync/v2/merge":
+            if (not self.authorized() or self.headers.get("X-Device-ID") != "takimisu-v1-bootstrap"
+                    or self.headers.get("Content-Length") != "0" or self.headers.get("X-Sync-Full") is not None):
+                return self.reply(400)
+            with LOCK:
+                if SNAPSHOT is None:
+                    SNAPSHOT = b""
+                return self.reply(200, etag=self.revision())
         size = int(self.headers.get("Content-Length", -1))
         if not 0 < size <= 4096 or len(self.rfile.read(size)) != size:
             return self.reply(400)
@@ -64,8 +81,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         with LOCK:
             if SNAPSHOT is None:
+                if self.path == "/api/sync/content":
+                    self.send_response(404)
+                    self.send_header("Deprecation", "true")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 return self.reply(404)
-            self.reply(200, SNAPSHOT, f'"{VERSION}"')
+            self.reply(200, SNAPSHOT, self.revision())
 
     def do_PUT(self):
         global SNAPSHOT, VERSION
@@ -81,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
             if SNAPSHOT is None:
                 if self.headers.get("If-None-Match") != "*":
                     return self.reply(428)
-            elif self.headers.get("If-Match") != f'"{VERSION}"':
+            elif self.headers.get("If-Match") != self.revision():
                 return self.reply(412)
             if self.path.startswith("/conflict/"):
                 return self.reply(412)

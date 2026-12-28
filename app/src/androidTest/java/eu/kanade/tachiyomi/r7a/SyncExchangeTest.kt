@@ -121,7 +121,7 @@ class SyncExchangeTest {
             .header("X-API-Token", "synthetic-sync-credential")
             .build()
         val client = OkHttpClient.Builder().followRedirects(false).build()
-        val (stored) = SyncHttpPolicy.pull(client.newCall(request), Injekt.get<ProtoBuf>()) {}
+        val (stored) = SyncHttpPolicy.pull(client.newCall(request), Injekt.get<ProtoBuf>(), SyncHttpPolicy.Protocol.SYNCYOMI) {}
         val received = checkNotNull(stored?.backup)
         val keys = received.backupPreferences.map { it.key }
         check("reader_fixture" in keys && "pref_connections_password_42" !in keys && "webdav_password" !in keys)
@@ -421,7 +421,7 @@ class SyncExchangeTest {
         check(history.getReadingSessions(setOf(id)).isEmpty())
         val request = Request.Builder().url("$host/api/sync/content")
             .header("X-API-Token", "synthetic-sync-credential").build()
-        val (stored) = SyncHttpPolicy.pull(OkHttpClient().newCall(request), Injekt.get<ProtoBuf>()) {}
+        val (stored) = SyncHttpPolicy.pull(OkHttpClient().newCall(request), Injekt.get<ProtoBuf>(), SyncHttpPolicy.Protocol.SYNCYOMI) {}
         check(checkNotNull(stored?.backup).backupManga.single { it.url == "/repeat" }.history == archived.history)
 
         // Explicit restore is allowed and a subsequent sync must leave it intact.
