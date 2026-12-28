@@ -76,6 +76,8 @@ internal object BackupPreferencePolicy {
         "privateSettings",
         "sync_privateSettings",
         "auto_upload_logs",
+        "verbose_logging",
+        "eh_log_level",
         "takimisu_update_diagnostics_consent_v1",
         "analytics",
         "crashlytics",
@@ -89,7 +91,7 @@ internal object BackupPreferencePolicy {
         return key.substring(start)
     }
 
-    private fun isDeviceOnly(raw: String): Boolean = Preference.isAppState(raw) || raw in deviceOnlyKeys
+    private fun isDeviceOnly(raw: String): Boolean = Preference.isAppState(raw) || raw in deviceOnlyKeys || raw.startsWith("eh_debug_toggle_")
     // KMK <--
 
     fun allowApp(key: String, includePrivate: Boolean, forSync: Boolean = false): Boolean {
@@ -99,6 +101,8 @@ internal object BackupPreferencePolicy {
         if (isDeviceOnly(rawKey) || rawKey in legacyEncryptionState) return false
         if (rawKey.startsWith("connection_google_drive_")) return false
         if (rawKey.startsWith("google_drive_") || rawKey.startsWith("track_pkce_code_verifier_")) return false
+        // A custom compression proxy receives the original page URLs. Keep its selection and endpoint together.
+        if (rawKey == "data_saver_server" || rawKey == "data_saver") return includePrivate && !forSync
         if (isConnectionCredential(rawKey) || rawKey in legacyPrivateAppKeys) return includePrivate && !forSync
         if (forSync && isSyncConfiguration(rawKey)) return false
         if (rawKey in legacyPrivateSettings || rawKey.startsWith("pref_mangasync_") || rawKey.startsWith("track_token_")) return includePrivate
