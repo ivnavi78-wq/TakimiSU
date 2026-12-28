@@ -1,5 +1,9 @@
 package eu.kanade.tachiyomi.data.backup
 
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
+import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
+import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -150,6 +154,7 @@ class BackupPreferencePolicyTest {
         for (key in listOf("google_drive_refresh_token", "connection_google_drive_access_token", "track_pkce_code_verifier_1")) {
             val marked = Preference.privateKey(key)
             assertFalse(BackupPreferencePolicy.allowApp(marked, true), key)
+            assertFalse(BackupPreferencePolicy.allowApp(Preference.privateKey(marked), true), key)
             assertFalse(BackupPreferencePolicy.allowApp(marked, true, forSync = true), key)
         }
         for (key in listOf("connection_webdav_password", "sync_client_api_key", "discord_accounts")) {
@@ -214,6 +219,64 @@ class BackupPreferencePolicyTest {
                 assertFalse(BackupPreferencePolicy.allowApp(key, includePrivate))
                 assertFalse(BackupPreferencePolicy.allowApp(key, includePrivate, forSync = true))
             }
+        }
+    }
+
+    @Test
+    fun consentStaysLocalForBothNamespaces() {
+        for (name in listOf("privateSettings", "sync_privateSettings", "auto_upload_logs", "takimisu_update_diagnostics_consent_v1", "analytics", "crashlytics")) {
+            for (key in listOf(name, Preference.privateKey(name), Preference.privateKey(Preference.privateKey(name)))) {
+                for (includePrivate in listOf(false, true)) {
+                    assertFalse(BackupPreferencePolicy.allowApp(key, includePrivate), key)
+                    assertFalse(BackupPreferencePolicy.allowApp(key, includePrivate, forSync = true), key)
+                    assertFalse(BackupPreferencePolicy.allowSource(key, includePrivate), key)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun structuredExtensionSettingsAreTransferredOnlyAsAWhole() {
+        for (value in listOf(
+            """{"profiles":[{"description":"abc"},{"credentials":{"accessToken":"legacy"}}]}""",
+            """{"data":"{\"password\":\"legacy\"}"}""",
+            """{"server":{"auth":{"access_token":"legacy"}}}""",
+            """{"host":"https://account:password@example.invalid/"}""",
+            "https://example.invalid/share?sort=rating&access%5Ftoken=legacy",
+            "https://example.invalid/#token=legacy",
+            "HTTP://legacy:password@localhost",
+            "Authorization: Basic legacy",
+            "Bearer legacy",
+            "X-User: test\r\nCookie: session=legacy",
+            "X-API-KEY: legacy",
+            """{"broken":{"password":"legacy" """,
+        )) {
+            val row = BackupPreference("unknown_provider_bundle", StringPreferenceValue(value))
+            val group = BackupPreference("filters", StringSetPreferenceValue(setOf("test", value)))
+            for (setting in listOf(row, group)) {
+                assertFalse(BackupPreferencePolicy.allowSource(setting, includePrivate = false))
+                assertTrue(BackupPreferencePolicy.allowSource(setting, includePrivate = true))
+            }
+        }
+    }
+
+    @Test
+    fun publicExtensionDisplaySettingsStillRoundTrip() {
+        for (value in listOf(
+            """{"sort":"date","flags":["id","password"],"token_color":"blue","show_username":true}""",
+            """[{"label":"server","path":"https://example.invalid/?lang=ru"}]""",
+            "https://example.invalid/list?filters=token&cookie_notice_seen=1",
+            "Article: How to refresh a token",
+            "Cookie monster",
+            "Bearer",
+        )) {
+            val row = BackupPreference("public", StringPreferenceValue(value))
+            assertTrue(BackupPreferencePolicy.allowSource(row, includePrivate = false))
+        }
+        assertTrue(BackupPreferencePolicy.allowSource(BackupPreference("layout", IntPreferenceValue(3)), false))
+        for (name in listOf("site.apiKeyHeader", "account.address_1", "server.hostname", "profile.idToken", "sessionCookie", "X-API-Key")) {
+            assertFalse(BackupPreferencePolicy.allowSource(name, includePrivate = false), name)
+            assertTrue(BackupPreferencePolicy.allowSource(name, includePrivate = true), name)
         }
     }
     // KMK <--

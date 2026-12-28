@@ -18,17 +18,46 @@ public abstract class HttpSource {
     public abstract boolean getSupportsLatest();
 }
 JAVA
+# Compile against the Android ConfigurableSource ABI without packaging any host classes.
+cat > PreferenceScreen.java <<'JAVA'
+package androidx.preference;
+public class PreferenceScreen {}
+JAVA
+cat > ConfigurableSource.java <<'JAVA'
+package eu.kanade.tachiyomi.source;
+public interface ConfigurableSource {
+    void setupPreferenceScreen(androidx.preference.PreferenceScreen screen);
+}
+JAVA
 cat > Fixture.java <<'JAVA'
 package dev.takimisu.fixture;
-public final class Fixture extends eu.kanade.tachiyomi.source.online.HttpSource {
+public final class Fixture extends eu.kanade.tachiyomi.source.online.HttpSource
+        implements eu.kanade.tachiyomi.source.ConfigurableSource {
+    public void setupPreferenceScreen(androidx.preference.PreferenceScreen screen) {}
+
+    // Synthetic values only. Exercise opaque extensions which do not use the host's private prefix.
+    public void populateFixture(android.content.SharedPreferences prefs) {
+        if (!prefs.edit()
+                .putString("language", "ru")
+                .putString("layout", "{\"sort\":\"date\",\"show_username\":true}")
+                .putString("server.hostname", "fixture.invalid")
+                .putString("TokenStore", "fixture-private")
+                .putString("bundle", "{\"accounts\":[{\"access_token\":\"fixture-private\"}]}")
+                .putString("profile", "https://fixture.invalid/?api_key=fixture-private")
+                .putStringSet("headers", new java.util.HashSet<String>(
+                        java.util.Arrays.asList("Accept: */*", "Authorization: Bearer fixture-private")))
+                .putBoolean("auto_upload_logs", true)
+                .putBoolean("sync_privateSettings", true)
+                .commit()) throw new IllegalStateException();
+    }
     public String getName() { return "R7A fixture"; }
     public String getLang() { return "en"; }
     public String getBaseUrl() { return "https://localhost"; }
     public boolean getSupportsLatest() { return false; }
 }
 JAVA
-javac --release 8 -d classes HttpSource.java Fixture.java
-jar cf stub.jar -C classes eu
+javac --release 8 -cp "$platform" -d classes HttpSource.java PreferenceScreen.java ConfigurableSource.java Fixture.java
+jar cf stub.jar -C classes eu -C classes androidx
 "$sdk_tools/d8" --min-api 36 --lib "$platform" --classpath stub.jar --output dex classes/dev/takimisu/fixture/Fixture.class
 for key in old new; do
   keytool -genkeypair -alias fixture -keystore "$key.p12" -storetype PKCS12 -storepass android -keypass android \

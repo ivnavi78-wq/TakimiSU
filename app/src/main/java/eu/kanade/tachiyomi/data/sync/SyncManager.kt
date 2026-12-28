@@ -452,7 +452,7 @@ class SyncManager(
             // The remote device may sync private settings even when this one doesn't
             backupPreferences = remoteBackup.backupPreferences.filter { BackupPreferencePolicy.allowApp(it.key, syncOptions.privateSettings, forSync = true) },
             backupSourcePreferences = remoteBackup.backupSourcePreferences.map {
-                it.copy(prefs = it.prefs.filter { pref -> BackupPreferencePolicy.allowSource(pref.key, syncOptions.privateSettings) })
+                it.copy(prefs = it.prefs.filter { pref -> BackupPreferencePolicy.allowSource(pref, syncOptions.privateSettings) })
             },
             // KMK <--
             backupExtensionStores = remoteBackup.backupExtensionStores,

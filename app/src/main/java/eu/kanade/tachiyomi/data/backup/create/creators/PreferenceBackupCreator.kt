@@ -43,9 +43,10 @@ class PreferenceBackupCreator(
             .map {
                 BackupSourcePreferences(
                     it.preferenceKey(),
-                    it.sourcePreferences().all
-                        .filterKeys { key -> BackupPreferencePolicy.allowSource(key, includePrivatePreferences) }
-                        .toBackupPreferences(),
+                    // KMK --> Apply the same typed policy used for merged and inbound snapshots.
+                    it.sourcePreferences().all.toBackupPreferences()
+                        .filter { pref -> BackupPreferencePolicy.allowSource(pref, includePrivatePreferences) },
+                    // KMK <--
                 )
             }
             .filter { it.prefs.isNotEmpty() }

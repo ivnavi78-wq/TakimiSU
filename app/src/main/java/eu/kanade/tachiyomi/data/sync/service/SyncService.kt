@@ -57,7 +57,7 @@ abstract class SyncService(
             backup.backupPreferences.all {
                 BackupPreferencePolicy.allowApp(it.key, exchangeSettings.privateSettings, forSync = true)
             } && backup.backupSourcePreferences.all { source ->
-                source.prefs.all { BackupPreferencePolicy.allowSource(it.key, exchangeSettings.privateSettings) }
+                source.prefs.all { BackupPreferencePolicy.allowSource(it, exchangeSettings.privateSettings) }
             },
         ) { "Outgoing snapshot contains excluded preferences" }
     }
@@ -121,9 +121,11 @@ abstract class SyncService(
             backupCategories = mergedCategoriesList,
             backupSources = mergedSourcesList,
             backupPreferences = mergedPreferencesList.filter { BackupPreferencePolicy.allowApp(it.key, includePrivate, forSync = true) },
+            // KMK -->
             backupSourcePreferences = mergedSourcePreferencesList.map { source ->
-                source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it.key, includePrivate) })
+                source.copy(prefs = source.prefs.filter { BackupPreferencePolicy.allowSource(it, includePrivate) })
             }.filter { it.prefs.isNotEmpty() },
+            // KMK <--
             backupExtensionStores = stores.values.map { it.last() },
             backupFeeds = (
                 remoteSyncData.backup?.backupFeeds.orEmpty() +
