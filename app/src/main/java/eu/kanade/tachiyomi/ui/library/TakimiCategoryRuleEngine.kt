@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.system.LogPrivacy
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -490,7 +491,9 @@ object TakimiCategoryRuleEngine {
             if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
                 loaded = true
             } else {
-                Log.e("TakimiCategoryRules", "Cannot read category rules", e)
+                // KMK -->
+                Log.e("TakimiCategoryRules", "Cannot read category rules [${LogPrivacy.failure(e)}]")
+                // KMK <--
             }
         } catch (e: Exception) {
             Log.e("TakimiCategoryRules", "Cannot read category rules")

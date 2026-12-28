@@ -150,7 +150,6 @@ open class DiscordWebSocketImpl(
                 d = presence,
             )
             val message = json.encodeToString(response)
-            Timber.tag(TAG).d("Sending message: $message")
             // KMK --> Do not race a completed close with a final presence update.
             val rtn = synchronized(lifecycleLock) {
                 if (closed) return
@@ -159,13 +158,17 @@ open class DiscordWebSocketImpl(
             // KMK <--
             if (rtn != true) xLogE("Failed to send ${OpCode.PRESENCE_UPDATE}")
         } catch (e: TimeoutCancellationException) {
-            Timber.tag(TAG).e("Timeout waiting for Discord connection - skipping activity update: ${e.message}")
+            // KMK -->
+            Timber.tag(TAG).e("Timeout waiting for Discord connection - skipping activity update")
+            // KMK <--
             // KMK --> A caller cancellation must not resume its stale activity work.
         } catch (e: CancellationException) {
             throw e
             // KMK <--
         } catch (e: Exception) {
-            Timber.tag(TAG).e("Error sending Discord activity: ${e.message}")
+            // KMK -->
+            Timber.tag(TAG).e("Error sending Discord activity")
+            // KMK <--
         }
     }
 
@@ -200,7 +203,6 @@ open class DiscordWebSocketImpl(
             // KMK --> Late callbacks after explicit close must not process even a READY/HELLO.
             if (closed) return
             // KMK <--
-            Timber.tag(TAG).d("Message received : $text")
 
             val map = json.decodeFromString<Res>(text)
             // KMK --> Serialize state changes and sends with the terminal close.
@@ -232,14 +234,18 @@ open class DiscordWebSocketImpl(
 
         @Suppress("MagicNumber")
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            Timber.tag(TAG).i("Server Closed : $code $reason")
+            // KMK -->
+            Timber.tag(TAG).i("Server closed with code $code")
+            // KMK <--
             if (code == 4000) {
                 scope.cancel()
             }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            Timber.tag(TAG).e("Failure : ${t.message}")
+            // KMK -->
+            Timber.tag(TAG).e("Discord WebSocket failed")
+            // KMK <--
             // KMK --> An intentional close is terminal regardless of the later I/O error message.
             synchronized(lifecycleLock) {
                 scope.cancel()

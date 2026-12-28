@@ -1,12 +1,16 @@
 package eu.kanade.tachiyomi.r7a
 
+import com.elvishew.xlog.XLog
 import eu.kanade.tachiyomi.network.NetworkHelper
 import exh.log.xLogE
+import exh.log.xLogJson
 import exh.log.xLogW
+import exh.log.xLogXML
 import logcat.LogPriority
 import okhttp3.Request
 import org.junit.Test
 import tachiyomi.core.common.util.system.logcat
+import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.IOException
@@ -42,7 +46,13 @@ class NetworkPrivacyTest {
         xLogE("GET $target", failure)
         xLogW("Authorization: Bearer $marker")
         xLogE("error\n$marker")
+        xLogJson("{\"data\":\"$marker\"")
+        xLogXML("<document>$marker")
+        XLog.tag(target).build().e("Redirect")
+        Timber.tag(target).e(failure, "Redirect")
+        Timber.tag("PrivacyTest").e("Authorization: Bearer $marker")
         // Positive controls make a missing printer or truncated log window a test failure.
+        Timber.tag("PrivacyTest").e("r2-timber-control")
         xLogE("r2-xlog-control")
         logcat(LogPriority.WARN) { "r2-logcat-control" }
     }

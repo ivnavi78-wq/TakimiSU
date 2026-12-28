@@ -111,7 +111,16 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         super<Application>.onCreate()
         patchInjekt()
         // KMK -->
-        if (isDebugBuildType) Timber.plant(Timber.DebugTree())
+        if (isDebugBuildType) {
+            Timber.plant(
+                object : Timber.DebugTree() {
+                    override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                        val safe = if (t == null) LogPrivacy.message(message) else LogPrivacy.failure(t)
+                        super.log(priority, LogPrivacy.tag(tag.orEmpty()), safe, null)
+                    }
+                },
+            )
+        }
         // KMK <--
 
         GlobalExceptionHandler.initialize(applicationContext, CrashActivity::class.java)
@@ -491,6 +500,11 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         val logConfig = LogConfiguration.Builder()
             .logLevel(logLevel)
+            // KMK --> Built-in JSON and XML formatters can report parser failures outside the printer.
+            .jsonFormatter { LogPrivacy.OMITTED }
+            .xmlFormatter { LogPrivacy.OMITTED }
+            .throwableFormatter { LogPrivacy.failure(it) }
+            // KMK <--
             .disableStackTrace()
             .disableBorder()
             .build()

@@ -73,11 +73,15 @@ class DiscordRPCService : Service() {
             try {
                 discordScope.launchIO { setScreen(this@DiscordRPCService) }
             } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Error setting initial screen: ${e.message}")
+                // KMK -->
+                Timber.tag(TAG).e("Error setting initial screen")
+                // KMK <--
                 stopSelf()
             }
         } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to initialize Discord RPC: ${e.message}")
+            // KMK -->
+            Timber.tag(TAG).e("Failed to initialize Discord RPC")
+            // KMK <--
             connectionsPreferences.enableDiscordRPC().set(false)
             stopSelf()
         }
@@ -135,7 +139,9 @@ class DiscordRPCService : Service() {
             }
             Timber.tag(TAG).i("Discord RPC restarted successfully")
         } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to restart Discord RPC: ${e.message}")
+            // KMK -->
+            Timber.tag(TAG).e("Failed to restart Discord RPC")
+            // KMK <--
             stopSelf()
         }
     }
@@ -197,7 +203,9 @@ class DiscordRPCService : Service() {
                     try {
                         context.startService(stopIntent)
                     } catch (e: Exception) {
-                        Timber.tag(TAG).e(e, "Failed to stop Discord RPC service: ${e.message}")
+                        // KMK -->
+                        Timber.tag(TAG).e("Failed to stop Discord RPC service")
+                        // KMK <--
                     }
                 }, delay)
             } else {
@@ -207,7 +215,9 @@ class DiscordRPCService : Service() {
                 try {
                     context.startService(stopIntent)
                 } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Failed to stop Discord RPC service: ${e.message}")
+                    // KMK -->
+                    Timber.tag(TAG).e("Failed to stop Discord RPC service")
+                    // KMK <--
                 }
             }
         }
@@ -221,7 +231,9 @@ class DiscordRPCService : Service() {
                 try {
                     context.startForegroundService(restartIntent)
                 } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Failed to send restart intent: ${e.message}")
+                    // KMK -->
+                    Timber.tag(TAG).e("Failed to send restart intent")
+                    // KMK <--
                     // Fallback to stop/start if service isn't running
                     stop(context, 0L)
                     handler.postDelayed({ start(context, connectionsManager) }, 1000L)
@@ -382,7 +394,9 @@ class DiscordRPCService : Service() {
             }
 
             if (readerData.thumbnailUrl == null || readerData.mangaId == null) {
-                Timber.tag(TAG).w("Missing required data for reader activity: thumbnailUrl=${readerData.thumbnailUrl}, mangaId=${readerData.mangaId}")
+                // KMK -->
+                Timber.tag(TAG).w("Missing required data for reader activity")
+                // KMK <--
                 return
             }
 
@@ -413,7 +427,9 @@ class DiscordRPCService : Service() {
                     }
                 }
             } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Error setting reader activity: ${e.message}")
+                // KMK -->
+                Timber.tag(TAG).e("Error setting reader activity")
+                // KMK <--
             }
         }
 
@@ -483,7 +499,9 @@ class DiscordRPCService : Service() {
                             ?.let { id -> "$EXTERNAL_PREFIX$id" }
                     }
             } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Error getting Discord URI: ${e.message}")
+                // KMK -->
+                Timber.tag(TAG).e("Error getting Discord URI")
+                // KMK <--
                 null
             }
         }

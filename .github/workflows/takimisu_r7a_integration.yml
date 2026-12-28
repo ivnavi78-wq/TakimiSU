@@ -356,7 +356,7 @@ jobs:
               failed=1
             fi
             if [[ "$suite" == *Privacy*Test || "$suite" == *.SyncExchangeTest || "$suite" == *.DriveSessionTest ]]; then
-              adb logcat -b main -d -v raw | python3 scripts/r7a_sync_fixture.py --check-logs "$method" >> evidence/private-logs.txt || failed=1
+              adb logcat -b main -d -v brief | python3 scripts/r7a_sync_fixture.py --check-logs "$method" >> evidence/private-logs.txt || failed=1
             fi
             if [[ "$method" == compareScanRendering ]]; then
               adb exec-out run-as "$package" cat files/scan-rendering.json > evidence/scan-rendering.json || failed=1

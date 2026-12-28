@@ -98,7 +98,7 @@ def check_logs(method, lines):
     markers = (MARKER, LOG_MARKER, "api-fixture", "dav-fixture", "access-one", "refresh-one", "access-two",
                "refresh-two", "new-access", "new-refresh", "invalid-fixture", "legacy-marker", "fixture-private",
                "fixture-access", "fixture-refresh", "fixture-next", "fixture-other")
-    controls = {"r2-xlog-control", "r2-logcat-control"} if method == "protectNetworkMessages" else set()
+    controls = {"r2-timber-control", "r2-xlog-control", "r2-logcat-control"} if method == "protectNetworkMessages" else set()
     started = False
     count = 0
     leaked = False

@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.guava.await
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.system.LogPrivacy
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
@@ -32,7 +33,9 @@ class TakimiAutoFreezeJob(context: Context, parameters: WorkerParameters) :
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(NAME, "Automatic freeze failed", e)
+            // KMK -->
+            Log.e(NAME, "Automatic freeze failed [${LogPrivacy.failure(e)}]")
+            // KMK <--
             Result.retry()
         }
     }

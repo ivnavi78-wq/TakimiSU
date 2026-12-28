@@ -57,7 +57,9 @@ class Discord(id: Long) : ConnectionsService(id) {
                 emptyList()
             }
         } catch (e: Exception) {
-            Timber.e(e, "Failed to parse Discord accounts")
+            // KMK -->
+            Timber.e("Failed to parse Discord accounts")
+            // KMK <--
             emptyList()
         }
     }

@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.LogPrivacy
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.interactor.GetLibraryManga
@@ -354,7 +355,9 @@ object TakimiReleasePredictor {
         runCatching { computePredictionsLocked() }
             .onFailure {
                 if (it is CancellationException) throw it
-                Log.w("TakimiReleasePredictor", "Cannot refresh prediction cache", it)
+                // KMK -->
+                Log.w("TakimiReleasePredictor", "Cannot refresh prediction cache [${LogPrivacy.failure(it)}]")
+                // KMK <--
             }
         Unit
     }

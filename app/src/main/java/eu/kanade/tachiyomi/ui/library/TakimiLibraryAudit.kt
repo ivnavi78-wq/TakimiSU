@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tachiyomi.core.common.util.TakimiTitleEngine
+import tachiyomi.core.common.util.system.LogPrivacy
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -827,7 +828,9 @@ object TakimiLibraryAudit {
             if (names != null && names.none { it == file.name || it == file.name + ".bak" || it == file.name + ".new" }) {
                 loaded = true
             } else {
-                Log.e("TakimiLibraryAudit", "Cannot read audit state", e)
+                // KMK -->
+                Log.e("TakimiLibraryAudit", "Cannot read audit state [${LogPrivacy.failure(e)}]")
+                // KMK <--
             }
         } catch (e: Exception) {
             Log.e("TakimiLibraryAudit", "Cannot read audit state")

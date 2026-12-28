@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.util.system.LogPrivacy
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.history.interactor.GetHistory
@@ -62,7 +63,9 @@ object TakimiDownloadCleaner {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.e("TakimiDownloadCleaner", "Auto cleanup failed", e)
+                // KMK -->
+                android.util.Log.e("TakimiDownloadCleaner", "Auto cleanup failed [${LogPrivacy.failure(e)}]")
+                // KMK <--
             } finally {
                 isCleaning.set(false)
             }

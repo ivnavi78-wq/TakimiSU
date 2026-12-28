@@ -121,6 +121,7 @@ import kotlinx.coroutines.launch
 import okio.source
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.LogPrivacy
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.i18n.MR
@@ -143,7 +144,9 @@ object TakimiBootstrap {
         val prefStore = Injekt.get<PreferenceStore>()
         fun safeInit(name: String, block: () -> Unit) {
             runCatching(block).onFailure {
-                android.util.Log.e("TakimiBootstrap", "Init failed: $name", it)
+                // KMK -->
+                android.util.Log.e("TakimiBootstrap", "Init failed: $name [${LogPrivacy.failure(it)}]")
+                // KMK <--
             }
         }
         safeInit("SourceRadar") { SourceRadar.initCacheDir(context, prefStore) }

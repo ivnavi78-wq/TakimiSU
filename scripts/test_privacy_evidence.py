@@ -33,7 +33,7 @@ class EvidenceTest(unittest.TestCase):
         self.assertIsNone(traffic_delta(before, dict(before, rows=0)))
 
     def test_missing_control_and_leaked_secrets_fail_without_reprinting(self):
-        events = ["r7a-start-protectNetworkMessages", "r2-xlog-control", "r2-logcat-control"]
+        events = ["r7a-start-protectNetworkMessages", "r2-timber-control", "r2-xlog-control", "r2-logcat-control"]
         with redirect_stdout(io.StringIO()) as output:
             check_logs("protectNetworkMessages", events)
             for invalid in (events[1:], events[:-1], events + [LOG_MARKER], events + ["fixture-private"]):

@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.LogPrivacy
 import java.io.File
 
 @Serializable
@@ -132,10 +133,14 @@ object TakimiMarathonStore {
                 _queue.value = emptyList()
                 loaded = true
             } else {
-                Log.e("TakimiMarathonStore", "Cannot read marathon queue", e)
+                // KMK -->
+                Log.e("TakimiMarathonStore", "Cannot read marathon queue [${LogPrivacy.failure(e)}]")
+                // KMK <--
             }
         } catch (e: Exception) {
-            Log.e("TakimiMarathonStore", "Cannot read marathon queue", e)
+            // KMK -->
+            Log.e("TakimiMarathonStore", "Cannot read marathon queue [${LogPrivacy.failure(e)}]")
+            // KMK <--
         }
     }
 
@@ -153,7 +158,9 @@ object TakimiMarathonStore {
             throw e
         } catch (e: Exception) {
             loaded = false
-            Log.e("TakimiMarathonStore", "Cannot verify marathon queue", e)
+            // KMK -->
+            Log.e("TakimiMarathonStore", "Cannot verify marathon queue [${LogPrivacy.failure(e)}]")
+            // KMK <--
             false
         }
     }
