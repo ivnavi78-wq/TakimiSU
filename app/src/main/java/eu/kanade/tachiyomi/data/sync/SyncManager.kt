@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
@@ -168,6 +169,20 @@ class SyncManager(
                 {
                     if (syncOptions.libraryEntries && syncOptions.categories) {
                         mangasQueries.getSyncCategoryLinks(includeRead).executeAsList()
+                    } else {
+                        emptyList()
+                    }
+                },
+                {
+                    if (syncOptions.libraryEntries && syncOptions.categories) {
+                        sync_linksQueries.getSelectedCategoryLinks(includeRead).executeAsList()
+                    } else {
+                        emptyList()
+                    }
+                },
+                {
+                    if (syncOptions.libraryEntries && syncOptions.tracking) {
+                        sync_linksQueries.getSelectedTrackLinks(includeRead).executeAsList()
                     } else {
                         emptyList()
                     }
@@ -399,6 +414,16 @@ class SyncManager(
                 } else {
                     emptyMap()
                 }
+                val categoryLinks = if (syncOptions.categories) {
+                    sync_linksQueries.getCategoryLinks(mangaIds).executeAsList().groupBy { it.manga_id }
+                } else {
+                    emptyMap()
+                }
+                val trackLinks = if (syncOptions.tracking) {
+                    sync_linksQueries.getTrackLinks(mangaIds).executeAsList().groupBy { it.manga_id }
+                } else {
+                    emptyMap()
+                }
                 // A non-library owner may be restored although it was absent from our upload.
                 val hidden = if (syncOptions.chapters) mangaIds.filterNot { it in chapterExports } else emptyList()
                 val chapters = if (hidden.isEmpty()) {
@@ -426,6 +451,8 @@ class SyncManager(
                         sessions[id].orEmpty().sortedBy { it.session_id },
                         tracks[id].orEmpty().sortedBy { it.sync_id },
                         categories[id].orEmpty().map { it.category_id }.sorted(),
+                        categoryLinks[id].orEmpty(),
+                        trackLinks[id].orEmpty(),
                     )
                 }
             }
@@ -566,6 +593,8 @@ class SyncManager(
     // KMK -->
     private data class FilterState(
         val categoryNames: Set<String> = emptySet(),
+        val categoryLinks: Map<String, Pair<Long, Boolean>> = emptyMap(),
+        val trackLinks: Set<BackupTrackLink> = emptySet(),
         val history: List<BackupHistory> = emptyList(),
         val tracks: List<Track> = emptyList(),
         val resetAt: Long = 0L,
@@ -590,9 +619,18 @@ class SyncManager(
         }
         val ids = sameVersion.map { it.first.id }.distinct()
         if (ids.isEmpty()) return@await emptyMap()
+        val names = if (options.categories) {
+            categoriesQueries.getCategories().executeAsList().filter { it.id != 0L }.associate { it.id to it.name }
+        } else {
+            emptyMap()
+        }
+        val categoryLinks = if (options.categories) {
+            sync_linksQueries.getCategoryLinks(ids).executeAsList().groupBy { it.manga_id }
+                .mapValues { (_, rows) -> rows.associate { names.getValue(it.category_id) to (it.revision to it.removed) } }
+        } else {
+            emptyMap()
+        }
         val categoryNames = if (options.categories) {
-            val names = categoriesQueries.getCategories().executeAsList()
-                .filter { it.id != 0L }.associate { it.id to it.name }
             categoriesQueries.getSyncCategoryIdsByMangaIds(ids).executeAsList().groupBy({ it.manga_id }, { it.category_id })
                 .mapValues { (_, links) -> links.mapNotNull(names::get).toSet() }
         } else {
@@ -649,7 +687,7 @@ class SyncManager(
             emptyMap()
         }
         val trackIds = if (options.tracking) {
-            sameVersion.filter { it.second.tracking.isNotEmpty() }.map { it.first.id }.distinct()
+            sameVersion.filter { it.second.tracking.isNotEmpty() || it.second.trackLinks.isNotEmpty() }.map { it.first.id }.distinct()
         } else {
             emptyList()
         }
@@ -658,9 +696,18 @@ class SyncManager(
         } else {
             emptyMap()
         }
+        val trackLinks = if (trackIds.isNotEmpty()) {
+            sync_linksQueries.getTrackLinks(trackIds).executeAsList().groupBy({ it.manga_id }) {
+                BackupTrackLink(it.sync_id, it.remote_id, it.revision, it.removed)
+            }
+        } else {
+            emptyMap()
+        }
         ids.associateWith { id ->
             FilterState(
                 categoryNames[id].orEmpty(),
+                categoryLinks[id].orEmpty(),
+                trackLinks[id].orEmpty().toSet(),
                 history[id].orEmpty(),
                 tracks[id].orEmpty(),
                 resetByTitle[id] ?: 0L,
@@ -693,6 +740,12 @@ class SyncManager(
             val localNames = requireNotNull(filterState).categoryNames
             val remoteNames = remoteManga.categories.mapNotNull { categoriesByOrder[it]?.name }.toSet()
             if (localNames != remoteNames) return true
+            // KMK --> A newer edit can keep the same visible membership.
+            val remoteLinks = remoteManga.categoryLinks.associate {
+                categoriesByOrder.getValue(it.order).name to (it.revision to it.removed)
+            }
+            if (filterState.categoryLinks != remoteLinks) return true
+            // KMK <--
         }
 
         if (syncOptions.customInfo &&
@@ -713,10 +766,16 @@ class SyncManager(
         ) {
             return true
         }
-        if (syncOptions.tracking && remoteManga.tracking.isNotEmpty() &&
-            !SyncNoOpPolicy.tracksAlreadyApplied(requireNotNull(filterState).tracks, remoteManga.tracking)
-        ) {
-            return true
+        if (syncOptions.tracking && (remoteManga.tracking.isNotEmpty() || remoteManga.trackLinks.isNotEmpty())) {
+            val state = requireNotNull(filterState)
+            if (state.trackLinks != remoteManga.trackLinks.toSet()) return true
+            if (!SyncNoOpPolicy.tracksAlreadyApplied(state.tracks, remoteManga.tracking)) return true
+            if (state.trackLinks.any { edit ->
+                    edit.removed && state.tracks.any { it.trackerId == edit.syncId && it.remoteId == edit.mediaId }
+                }
+            ) {
+                return true
+            }
         }
         // Do not let the no-op shortcut hide changes in other portable details.
         // Merged relationships may require orphan relinking even when payloads match.
@@ -938,9 +997,15 @@ internal fun acceptsSyncEntry(local: Manga?, remote: BackupManga, readEntries: B
  * doesn't overwrite them with the remote device's copy.
  */
 internal fun BackupManga.dropPartsNotSynced(syncOptions: SyncSettings) {
-    if (!syncOptions.categories) categories = emptyList()
+    if (!syncOptions.categories) {
+        categories = emptyList()
+        categoryLinks = emptyList()
+    }
     if (!syncOptions.chapters) chapters = emptyList()
-    if (!syncOptions.tracking) tracking = emptyList()
+    if (!syncOptions.tracking) {
+        tracking = emptyList()
+        trackLinks = emptyList()
+    }
     if (!syncOptions.history) history = emptyList()
     if (!syncOptions.customInfo) {
         customTitle = null

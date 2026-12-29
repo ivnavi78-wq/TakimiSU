@@ -1,9 +1,11 @@
 package eu.kanade.tachiyomi.data.sync
 
 import eu.kanade.domain.sync.models.SyncSettings
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.manga.model.Manga
@@ -24,7 +26,9 @@ class SyncEntrySelectionTest {
             val row = BackupManga(
                 12, "/outside", favorite = false,
                 categories = listOf(1), chapters = listOf(BackupChapter("/c", "one")),
-                history = listOf(BackupHistory("/c", 1000)), tracking = listOf(BackupTracking(1, 1)),
+                history = listOf(BackupHistory("/c", 1000)), tracking = listOf(BackupTracking(1, 1, mediaId = 2)),
+                categoryLinks = listOf(BackupCategoryLink(1, 3, false), BackupCategoryLink(2, 2, true)),
+                trackLinks = listOf(BackupTrackLink(1, 2, 2, false), BackupTrackLink(4, 8, 3, true)),
                 customTitle = "edited", customDescription = "custom", customStatus = 3, customModifiedAt = 42L,
             )
             check(acceptsSyncEntry(null, row, settings.readEntries) == settings.readEntries)
@@ -37,6 +41,8 @@ class SyncEntrySelectionTest {
             check(acceptsSyncEntry(local, row, settings.readEntries))
             row.dropPartsNotSynced(settings)
             check(row.categories.isNotEmpty() == settings.categories)
+            check(row.categoryLinks.isNotEmpty() == settings.categories)
+            check(row.trackLinks.isNotEmpty() == settings.tracking)
             check(row.chapters.isNotEmpty() == settings.chapters)
             check(row.history.isNotEmpty() == settings.history)
             check(row.tracking.isNotEmpty() == settings.tracking)
