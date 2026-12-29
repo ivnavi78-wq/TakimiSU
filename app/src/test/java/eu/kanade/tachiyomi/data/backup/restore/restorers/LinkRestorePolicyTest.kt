@@ -39,6 +39,22 @@ class LinkRestorePolicyTest {
     }
 
     @Test
+    fun `keyed manual assignments are additive even without link revisions`() {
+        val previous = setOf(1L)
+        val restored = setOf(9L)
+        val result = LinkRestorePolicy.categories(
+            previous,
+            emptyList(),
+            restored,
+            emptyList(),
+            isSync = false,
+            hasIdentities = true,
+        )
+        assertEquals(previous + restored, result.active)
+        assertEquals(restored, LinkRestorePolicy.categories(previous, emptyList(), restored, emptyList(), isSync = false).active)
+    }
+
+    @Test
     fun `manual import seeds removals without dropping active local links`() {
         val fresh = LinkRestorePolicy.categories(emptySet(), emptyList(), emptySet(), listOf(dropped), isSync = false)
         assertEquals(listOf(dropped), fresh.writes)

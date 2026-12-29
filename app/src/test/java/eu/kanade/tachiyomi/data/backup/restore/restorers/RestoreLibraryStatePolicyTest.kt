@@ -21,16 +21,17 @@ class RestoreLibraryStatePolicyTest {
         val backup = listOf(BackupCategory("Fixture", order = 7))
         val local = listOf(Category(3, "Fixture", 2, 0, false))
         // KMK -->
-        assertEquals(mapOf(7L to 3L), RestoreConflictPolicy.resolveCategoryIds(listOf(-1L, 7L, 7L), backup, local))
+        val targets = CategoryTargets(backup, local)
+        assertEquals(mapOf(7L to 3L), targets.resolve(listOf(-1L, 7L, 7L)))
+        assertThrows(IllegalStateException::class.java) {
+            targets.resolve(listOf(7L, 8L))
+        }
+        assertThrows(IllegalStateException::class.java) {
+            CategoryTargets(backup, emptyList()).resolve(listOf(7L))
+        }
+        assertThrows(IllegalStateException::class.java) {
+            CategoryTargets(backup, local + local.single().copy(id = 4)).resolve(listOf(7L))
+        }
         // KMK <--
-        assertThrows(IllegalStateException::class.java) {
-            RestoreConflictPolicy.resolveCategoryIds(listOf(7L, 8L), backup, local)
-        }
-        assertThrows(IllegalStateException::class.java) {
-            RestoreConflictPolicy.resolveCategoryIds(listOf(7L), backup, emptyList())
-        }
-        assertThrows(IllegalStateException::class.java) {
-            RestoreConflictPolicy.resolveCategoryIds(listOf(7L), backup, local + local.single().copy(id = 4))
-        }
     }
 }

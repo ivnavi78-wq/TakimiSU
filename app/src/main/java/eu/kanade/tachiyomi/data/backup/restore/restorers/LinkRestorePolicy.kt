@@ -16,9 +16,10 @@ internal object LinkRestorePolicy {
         incoming: Set<Long>,
         incomingLinks: List<BackupCategoryLink>,
         isSync: Boolean,
+        hasIdentities: Boolean = false,
     ): Categories {
         // An old, nonempty assignment list was a replacement. An empty one could mean an omitted section.
-        if (localLinks.isEmpty() && incomingLinks.isEmpty()) {
+        if ((isSync || !hasIdentities) && localLinks.isEmpty() && incomingLinks.isEmpty()) {
             return Categories(incoming.ifEmpty { current }, emptyList())
         }
 

@@ -38,4 +38,20 @@ internal fun TakimiPortableTachibkSnapshot.forRestore(options: RestoreOptions): 
         // never creates a category or moves a title, and rejects mismatches with the local library.
     )
 }
+
+/** Portable settings predate sync keys and still refer to category names in this archive. */
+internal fun TakimiPortableTachibkSnapshot.remapCategories(names: Map<String, String>): TakimiPortableTachibkSnapshot {
+    fun resolve(name: String) = names[name.trim().lowercase()].orEmpty()
+    return copy(
+        categoryRules = categoryRules.map { it.copy(categoryName = resolve(it.categoryName)) },
+        radarBatchCategoryNames = radarBatchCategoryNames.map(::resolve),
+        frozenCategoryName = resolve(frozenCategoryName),
+        frozenRecords = frozenRecords.map {
+            it.copy(
+                originalCategoryNames = it.originalCategoryNames.map(::resolve),
+                frozenCategoryName = resolve(it.frozenCategoryName),
+            )
+        },
+    )
+}
 // KMK <--

@@ -59,6 +59,7 @@ class BackupRestorer(
     // SY <--
     // KMK -->
     private val progressNotificationId: Int = Notifications.ID_RESTORE_PROGRESS,
+    private val beforeCategoryApply: suspend () -> Unit = {},
     // KMK <--
 ) {
 
@@ -126,6 +127,11 @@ class BackupRestorer(
         errors.clear()
         currentCoroutineContext().ensureActive()
         val caller = currentCoroutineContext()
+        // KMK -->
+        if (options.categories) {
+            BackupCategorySnapshotPolicy.validateIdentities(backup.backupCategories, backup.categoryRemovals)
+        }
+        // KMK <--
         if (options.libraryEntries) {
             ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga) { caller.ensureActive() }
             // KMK --> Validate selected link revisions before the first section can commit.
@@ -174,7 +180,12 @@ class BackupRestorer(
             section(checkpoint, "portable_apply") {
                 try {
                     // KMK --> The archive never contained the omitted records. Report them even if another operation fails.
-                    val result = TakimiBackupManager.restorePortableSnapshot(snapshot, Injekt.get<GetFavorites>().await())
+                    val portable = if (options.categories && backup.backupCategories.any { it.syncKey.isNotEmpty() }) {
+                        snapshot.remapCategories(categoriesRestorer.targets(backup.backupCategories).portableNames())
+                    } else {
+                        snapshot
+                    }
+                    val result = TakimiBackupManager.restorePortableSnapshot(portable, Injekt.get<GetFavorites>().await())
                     for ((code, count) in result.restoreFailures) {
                         recordError(code, "Portable metadata: $code ($count)", count)
                     }
@@ -268,7 +279,7 @@ class BackupRestorer(
             if (options.categories) {
                 // KMK -->
                 section(checkpoint, "categories", 1) {
-                    restoreCategories(backup.backupCategories)
+                    restoreCategories(backup)
                 }
                 // KMK <--
             }
@@ -339,10 +350,17 @@ class BackupRestorer(
         }
     }
 
+    // KMK -->
     context(scope: CoroutineScope)
-    private /* KMK --> */suspend /* KMK <-- */ fun restoreCategories(backupCategories: List<BackupCategory>) {
+    private suspend fun restoreCategories(backup: Backup) {
         scope.ensureActive()
-        categoriesRestorer(backupCategories)
+        categoriesRestorer(
+            backup.backupCategories,
+            isSync = isSync,
+            removals = if (isSync) backup.categoryRemovals else emptyList(),
+            beforeApply = beforeCategoryApply,
+        )
+        // KMK <--
 
         restoreProgress += 1
         with(notifier) {
@@ -391,14 +409,17 @@ class BackupRestorer(
         backupMangas: List<BackupManga>,
         backupCategories: List<BackupCategory>,
     ) {
+        // KMK --> One lookup per batch. Deleted category IDs are reserved and cannot be reassigned.
+        val targets = categoriesRestorer.targets(backupCategories)
+        // KMK <--
         mangaRestorer.sortByNew(backupMangas)
             .forEach {
                 ensureActive()
 
                 if (it.favorite) attemptedFavorites++
                 try {
-                    mangaRestorer.restore(it, backupCategories)
                     // KMK -->
+                    mangaRestorer.restore(it, targets)
                     // Count only committed entries; a failed manga transaction is reported as an error.
                     syncDeferredHistoryRows += mangaRestorer.syncDeferredHistoryRows
                     // KMK <--

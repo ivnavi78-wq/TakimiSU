@@ -86,14 +86,12 @@ class PreferenceRestorer(
         backupCategories: List<BackupCategory>? = null,
         restoreAppSecrets: Boolean = false,
     ): Int {
-        val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
         // KMK -->
-        val categoriesByName = allCategories.filterNot(Category::isSystemCategory).groupBy { it.name }
-            .mapNotNull { (name, rows) -> rows.singleOrNull()?.let { name to it } }.toMap()
+        val targets = loadCategoryTargets(backupCategories.orEmpty(), getCategories)
         val backupCategoriesById = BackupCategorySnapshotPolicy.preferenceOwners(backupCategories.orEmpty())
         fun categoryId(id: String): String? {
             if (id == Category.UNCATEGORIZED_ID.toString()) return id
-            return backupCategoriesById[id]?.let { categoriesByName[it.name]?.id?.toString() }
+            return backupCategoriesById[id]?.let { targets.target(it)?.id?.toString() }
         }
         val connectionKeys = SyncSecretStore.portableKeys + setOf(
             "sync_service",

@@ -112,7 +112,14 @@ class MangaRestorer(
     suspend fun restore(
         backupManga: BackupManga,
         backupCategories: List<BackupCategory>,
+        // KMK -->
+    ) = restore(backupManga, loadCategoryTargets(backupCategories, getCategories, handler))
+
+    internal suspend fun restore(
+        backupManga: BackupManga,
+        backupCategories: CategoryTargets,
     ) {
+        // KMK <--
         restoreStage = "identity"
         manualChapterConflicts = 0
         manualHistoryConflicts = 0
@@ -512,7 +519,7 @@ class MangaRestorer(
     private suspend fun restoreMangaDetails(
         manga: Manga,
         backup: BackupManga,
-        backupCategories: List<BackupCategory>,
+        backupCategories: CategoryTargets,
     ) {
         restoreStage = "categories"
         restoreCategories(manga, backup, backupCategories)
@@ -539,14 +546,10 @@ class MangaRestorer(
     private suspend fun restoreCategories(
         manga: Manga,
         backup: BackupManga,
-        backupCategories: List<BackupCategory>,
+        backupCategories: CategoryTargets,
     ) {
-        if (backupCategories.isEmpty() || (backup.categories.isEmpty() && backup.categoryLinks.isEmpty())) return
-        val ids = RestoreConflictPolicy.resolveCategoryIds(
-            backup.categories + backup.categoryLinks.map { it.order },
-            backupCategories,
-            getCategories.await(),
-        )
+        if (backupCategories.isEmpty || (backup.categories.isEmpty() && backup.categoryLinks.isEmpty())) return
+        val ids = backupCategories.resolve(backup.categories + backup.categoryLinks.map { it.order })
         check(BackupLinkPolicy.validCategories(backup) { it in ids }) { "Invalid category link revision" }
         val incoming = backup.categories.mapNotNullTo(mutableSetOf()) { ids[it] }
         val links = backup.categoryLinks.map { it.copy(order = ids.getValue(it.order)) }
@@ -558,7 +561,14 @@ class MangaRestorer(
                 BackupCategoryLink(it.category_id, it.revision, it.removed)
             }
             val active = current.toSet()
-            val result = LinkRestorePolicy.categories(active, local, incoming, links, isSync)
+            val result = LinkRestorePolicy.categories(
+                active,
+                local,
+                incoming,
+                links,
+                isSync,
+                hasIdentities = backupCategories.hasIdentities,
+            )
             if (current.size != active.size) {
                 // Repair duplicate rows from older databases only when a category is restored.
                 mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)

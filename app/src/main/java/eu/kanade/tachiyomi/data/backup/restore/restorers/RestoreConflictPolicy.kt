@@ -1,7 +1,5 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
-import eu.kanade.tachiyomi.data.backup.models.BackupCategory
-import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.model.Chapter
 
 internal object RestoreConflictPolicy {
@@ -67,21 +65,6 @@ internal object RestoreConflictPolicy {
         }
 
     // KMK -->
-    /** Resolve additions and explicit removals together, before changing any category. */
-    fun resolveCategoryIds(
-        orders: List<Long>,
-        backup: List<BackupCategory>,
-        local: List<Category>,
-    ): Map<Long, Long> {
-        val byOrder = backup.groupBy { it.order }
-        val byName = local.filterNot { it.isSystemCategory }.groupBy { it.name }
-        return orders.distinct().filterNot { it == -1L && it !in byOrder }.associateWith { order ->
-            val source = checkNotNull(byOrder[order]?.singleOrNull()) { "Unresolved backup category" }
-            val target = checkNotNull(byName[source.name]?.singleOrNull()) { "Unresolved local category" }
-            target.id
-        }
-    }
-
     /** Manual import adds progress and bookmarks while keeping the local release identity. */
     fun mergeManualProgress(incoming: Chapter, local: Chapter): Chapter =
         local.copy(

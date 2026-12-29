@@ -30,28 +30,9 @@ class DeleteCategory(
             )
         }
 
-        val defaultCategory = libraryPreferences.defaultCategory().get()
-        if (defaultCategory == categoryId.toInt()) {
-            libraryPreferences.defaultCategory().delete()
-        }
-
-        val categoryPreferences = listOf(
-            libraryPreferences.updateCategories(),
-            libraryPreferences.updateCategoriesExclude(),
-            downloadPreferences.removeExcludeCategories(),
-            downloadPreferences.downloadNewChapterCategories(),
-            downloadPreferences.downloadNewChapterCategoriesExclude(),
-            // KMK -->
-            libraryPreferences.filterCategoriesInclude(),
-            libraryPreferences.filterCategoriesExclude(),
-            // KMK <--
-        )
-        val categoryIdString = categoryId.toString()
-        categoryPreferences.forEach { preference ->
-            val ids = preference.get()
-            if (categoryIdString !in ids) return@forEach
-            preference.set(ids.minus(categoryIdString))
-        }
+        // KMK -->
+        clearPreferences(setOf(categoryId))
+        // KMK <--
 
         try {
             categoryRepository.updatePartial(updates)
@@ -61,6 +42,31 @@ class DeleteCategory(
             Result.InternalError(e)
         }
     }
+
+    // KMK -->
+    /** Also used after an atomic batch of synced category removals. */
+    fun clearPreferences(categoryIds: Set<Long>) {
+        if (categoryIds.isEmpty()) return
+        if (libraryPreferences.defaultCategory().get().toLong() in categoryIds) {
+            libraryPreferences.defaultCategory().delete()
+        }
+
+        val categoryPreferences = listOf(
+            libraryPreferences.updateCategories(),
+            libraryPreferences.updateCategoriesExclude(),
+            downloadPreferences.removeExcludeCategories(),
+            downloadPreferences.downloadNewChapterCategories(),
+            downloadPreferences.downloadNewChapterCategoriesExclude(),
+            libraryPreferences.filterCategoriesInclude(),
+            libraryPreferences.filterCategoriesExclude(),
+        )
+        val removed = categoryIds.mapTo(HashSet()) { it.toString() }
+        categoryPreferences.forEach { preference ->
+            val ids = preference.get()
+            if (ids.any { it in removed }) preference.set(ids - removed)
+        }
+    }
+    // KMK <--
 
     sealed interface Result {
         data object Success : Result
