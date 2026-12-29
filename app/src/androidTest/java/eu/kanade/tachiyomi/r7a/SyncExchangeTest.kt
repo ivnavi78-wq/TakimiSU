@@ -301,7 +301,7 @@ class SyncExchangeTest {
                 history = listOf(BackupHistory("/c", 50000, 200, listOf(BackupReadingSession("repeat", 50000, 150)))),
                 tracking = listOf(BackupTracking(99999, 3, mediaId = 11, title = "Fixture", lastChapterRead = 4F)),
                 categoryLinks = listOf(BackupCategoryLink(1, 3, false)),
-                trackLinks = listOf(BackupTrackLink(99999, 11, 3, false)),
+                trackLinks = listOf(BackupTrackLink(99999, 11, 3, false), BackupTrackLink(99999, 22, 4, true)),
             ),
             categories,
         )
@@ -349,15 +349,16 @@ class SyncExchangeTest {
         val ids = listOf(id, removedId)
         suspend fun checkLinks(categoryRevision: Long, trackRevision: Long) = db.await {
             val categoriesByOwner = sync_linksQueries.getCategoryLinks(ids).executeAsList().associateBy { it.manga_id }
-            val tracksByOwner = sync_linksQueries.getTrackLinks(ids).executeAsList().associateBy { it.manga_id }
+            val tracksByMedia = sync_linksQueries.getTrackLinks(ids).executeAsList().associateBy { it.manga_id to it.remote_id }
+            val previous = tracksByMedia.getValue(id to 22L)
+            check(previous.sync_id == 99999L && previous.removed && previous.revision == trackRevision + 1)
             for (owner in ids) {
                 val removed = owner == removedId
                 val offset = if (removed) 1L else 0L
                 val category = categoriesByOwner.getValue(owner)
                 check(category.removed == removed && category.revision == categoryRevision + offset)
-                val track = tracksByOwner.getValue(owner)
-                check(track.removed == removed && track.revision == trackRevision + offset)
-                check(track.sync_id == 99999L && track.remote_id == 11L)
+                val track = tracksByMedia.getValue(owner to 11L)
+                check(track.sync_id == 99999L && track.removed == removed && track.revision == trackRevision + offset)
             }
         }
         checkLinks(3, 3)
@@ -394,7 +395,7 @@ class SyncExchangeTest {
                 check(edits.getRevisionStrict(id) == revision)
             }
             // Replace only the clocks with an older copy during each guard. Neither value list changes.
-            suspend fun staleDuring(stage: SyncStage, table: String) {
+            suspend fun staleDuring(stage: SyncStage, table: String, rows: Int) {
                 val stamp = sync.lastSyncTimestamp().get()
                 val failure = runCatching {
                     manager.syncData { step ->
@@ -403,11 +404,11 @@ class SyncExchangeTest {
                 }.exceptionOrNull()
                 check(failure is IllegalStateException && failure.message == "Local sync state changed; retry required")
                 check(sync.lastSyncTimestamp().get() == stamp)
-                check(writes() == "${table}_UPDATE,${table}_UPDATE")
+                check(writes().split(',') == List(rows) { "${table}_UPDATE" })
                 db.await(true) { sql("DELETE FROM sync_write_probe") }
             }
-            staleDuring(SyncStage.PRE_UPLOAD_CHECK, "category_link_state")
-            staleDuring(SyncStage.POST_UPLOAD_CHECK, "track_link_state")
+            staleDuring(SyncStage.PRE_UPLOAD_CHECK, "category_link_state", rows = 2)
+            staleDuring(SyncStage.POST_UPLOAD_CHECK, "track_link_state", rows = 3)
             // Disabled sections must retain both the cloud copy and the older local revisions.
             sync.setSyncSettings(full.copy(categories = false, tracking = false))
             exchange()

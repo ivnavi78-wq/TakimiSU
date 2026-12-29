@@ -409,8 +409,15 @@ class ParallelSyncTest {
         check(categories.await(id).single().name == "Move-$role")
         val moved = seedLinks("/moved")
         val cleared = seedLinks("/cleared")
+        val relinked = seedLinks("/relinked")
         if (first) {
-            setCategories.awaitStrict(moved, listOf(categories.await().single { it.name == "To" }.id))
+            // An explicit replacement names the old media. The other client is still reading 44.
+            val replacement = BackupTracking(99999, 7, mediaId = 55, title = "Replacement", lastChapterRead = 2F)
+            tracks.insert(replacement.getTrackImpl().copy(mangaId = relinked))
+            val from = categories.await(moved).single().id
+            val to = categories.await().single { it.name == "To" }.id
+            check(setCategories.awaitIfUnchanged(moved, source, "/moved", setOf(from), listOf(to)))
+            check(!setCategories.awaitIfUnchanged(moved, source, "/moved", setOf(from), emptyList()))
             disconnect(cleared)
             // B receives this active binding. A removes it before reading B's stale snapshot.
             val stale = seedLinks("/stale")
@@ -423,18 +430,21 @@ class ParallelSyncTest {
             val failure = runCatching { manager.syncData() }.exceptionOrNull()
             check(failure is IllegalStateException && failure.message == "Conflicting tracker binding")
             check(sync.lastSyncTimestamp().get() == stamp && binding() == 22L)
+            check(tracks.getTracksByMangaId(relinked).single().let { it.remoteId == 44L && it.lastChapterRead == 5.0 })
             // Reconcile the old, unversioned fixture without synthesizing a new user action.
             db.await(true) { manga_syncQueries.delete(id, 99999L) }
             attach(11, 3)
             exchange()
         }
         barrier("binding-reconciled")
-        if (first) {
+        val legacyLinks = if (first) {
             val previous = pull("shared/$role")
             val stale = previous.backupManga.single { it.url == "/stale" }
             check(stale.categories.size == 1 && stale.tracking.single().mediaId == 44L)
+            // The #226 test never turns these pages and its writer drops unknown link fields.
             val legacy = mixed && previous.backupManga.single { it.url == "/moved" }.chapters.single().lastPageRead == 0L
             check(stale.categoryLinks.isEmpty() == legacy && stale.trackLinks.isEmpty() == legacy)
+            checkPublishedLinks(previous, sync.getSyncSettings(), legacyWriter = legacy)
             exchange()
             val local = checkNotNull(owner("/stale")).id
             check(categories.await(local).isEmpty() && tracks.getTracksByMangaId(local).isEmpty())
@@ -444,16 +454,18 @@ class ParallelSyncTest {
             check(sent.categories.isEmpty() && sent.tracking.isEmpty())
             check(sent.categoryLinks.single().let { it.removed && it.revision == 2L })
             check(sent.trackLinks.single() == BackupTrackLink(99999, 44, 2, true))
+            legacy
+        } else {
+            false
         }
         check(binding() == 11L)
         check(categories.await(id).single().name == "Move-b")
         check(categories.await(moved).single().name == "To")
         check(categories.await(cleared).isEmpty() && tracks.getTracksByMangaId(cleared).isEmpty())
-        // The #226 test never turns these pages and its writer drops unknown link fields.
         suspend fun page(owner: Long) = Injekt.get<GetChaptersByMangaId>().awaitStrict(owner).single().lastPageRead
-        val legacyLinks = first && mixed && page(moved) == 0L
         val expectedPage = if (legacyLinks) 0L else 2L
-        check(page(moved) == expectedPage && page(cleared) == expectedPage)
+        check(page(moved) == expectedPage && page(cleared) == expectedPage && page(relinked) == expectedPage)
+        check(tracks.getTracksByMangaId(relinked).single().let { it.remoteId == 55L && it.lastChapterRead == 2.0 })
         val track = tracks.getTracksByMangaId(moved).single()
         check(track.remoteId == 44L && track.lastChapterRead == if (legacyLinks) 0.0 else 5.0)
         barrier("moved")
@@ -463,6 +475,7 @@ class ParallelSyncTest {
     private fun checkPublishedLinks(data: Backup, selected: SyncSettings, legacyWriter: Boolean) {
         val moved = data.backupManga.single { it.url == "/moved" }
         val cleared = data.backupManga.single { it.url == "/cleared" }
+        val relinked = data.backupManga.single { it.url == "/relinked" }
         check(cleared.categories.isEmpty() && cleared.tracking.isEmpty())
         if (selected.categories) {
             val from = data.backupCategories.single { it.name == "From" }.order
@@ -479,14 +492,17 @@ class ParallelSyncTest {
         if (!selected.categories || legacyWriter) check(moved.categoryLinks.isEmpty() && cleared.categoryLinks.isEmpty())
         if (selected.tracking) {
             check(moved.tracking.single().mediaId == 44L)
+            check(relinked.tracking.single().let { it.syncId == 99999 && it.mediaId == 55L && it.lastChapterRead == 2F })
         } else {
-            check(moved.tracking.isEmpty())
+            check(moved.tracking.isEmpty() && relinked.tracking.isEmpty())
         }
         if (selected.tracking && !legacyWriter) {
             check(moved.trackLinks.single() == BackupTrackLink(99999, 44, 1, false))
-            check(cleared.trackLinks.single() == BackupTrackLink(99999, 44, 2, true))
+            val detached = BackupTrackLink(99999, 44, 2, true)
+            check(cleared.trackLinks.single() == detached)
+            check(relinked.trackLinks.sortedBy { it.mediaId } == listOf(detached, BackupTrackLink(99999, 55, 1, false)))
         } else {
-            check(moved.trackLinks.isEmpty() && cleared.trackLinks.isEmpty())
+            check(moved.trackLinks.isEmpty() && cleared.trackLinks.isEmpty() && relinked.trackLinks.isEmpty())
         }
     }
 

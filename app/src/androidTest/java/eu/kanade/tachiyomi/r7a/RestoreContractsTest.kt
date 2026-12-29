@@ -1076,13 +1076,14 @@ class RestoreContractsTest {
         }
     }
 
-    private val archiveTracks = listOf(BackupTrackLink(99998, 41, 3, false), BackupTrackLink(99999, 42, 4, true))
+    // The later removal of media 42 must not affect the current binding to 41 on the same service.
+    private val archiveTracks = listOf(BackupTrackLink(99998, 41, 3, false), BackupTrackLink(99998, 42, 4, true))
 
     private fun checkArchiveLinks(row: BackupManga, kept: Long, dropped: Long) {
         check(row.categories == listOf(kept))
         check(row.categoryLinks.sortedBy { it.removed } == listOf(BackupCategoryLink(kept, 3, false), BackupCategoryLink(dropped, 4, true)))
         check(row.tracking.single().mediaId == 41L)
-        check(row.trackLinks.sortedBy { it.syncId } == archiveTracks)
+        check(row.trackLinks.sortedBy { it.mediaId } == archiveTracks)
     }
 
     @Test
@@ -1172,7 +1173,7 @@ class RestoreContractsTest {
         check(restorer.restore(manual, RestoreOptions(categories = false), notifyCompletion = false) == 0)
         val withoutShelves = exported()
         check(withoutShelves.categories.isEmpty() && withoutShelves.categoryLinks.isEmpty())
-        check(withoutShelves.trackLinks.sortedBy { it.syncId } == archiveTracks)
+        check(withoutShelves.trackLinks.sortedBy { it.mediaId } == archiveTracks)
 
         // Recreate the two shelves after other category inserts. Both local IDs and orders change.
         execute("DELETE FROM mangas WHERE _id = ${title("/archive").id}")
@@ -1191,7 +1192,7 @@ class RestoreContractsTest {
             val copy = exported()
             check(copy.categories.isEmpty() && copy.tracking.isEmpty())
             check(copy.categoryLinks.size == 2 && copy.categoryLinks.all { it.removed && it.revision == 4L })
-            check(copy.trackLinks.sortedBy { it.syncId } == archiveTracks.map { it.copy(removed = true, revision = 4) })
+            check(copy.trackLinks.sortedBy { it.mediaId } == archiveTracks.map { it.copy(removed = true, revision = 4) })
         }
     }
 }

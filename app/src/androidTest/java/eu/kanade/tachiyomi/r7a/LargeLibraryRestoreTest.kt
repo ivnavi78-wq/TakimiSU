@@ -18,6 +18,8 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
+import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreInputStore
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
@@ -299,7 +301,7 @@ class LargeLibraryRestoreTest {
     }
 
     private suspend fun requireEmptyLibrary() {
-        for (table in listOf("mangas", "chapters", "history", "mangas_categories")) {
+        for (table in listOf("mangas", "chapters", "history", "mangas_categories", "category_link_state", "track_link_state")) {
             check(scalar("SELECT count(*) FROM $table") == 0L) { "Expected empty $table" }
         }
         check(scalar("SELECT count(*) FROM categories WHERE _id <> 0") == 0L)
@@ -330,6 +332,10 @@ class LargeLibraryRestoreTest {
                 )
             }
             execute("INSERT INTO mangas_categories(manga_id,category_id) SELECT _id,991 FROM mangas WHERE source=$SOURCE")
+            // Alternate edited and legacy rows in every export batch. Restored manga and category IDs differ.
+            val edited = "FROM mangas WHERE source=$SOURCE AND (date_added-$TIME)%2=0"
+            execute("INSERT INTO category_link_state(manga_id,category_id,revision,removed) SELECT _id,991,3,0 $edited")
+            execute("INSERT INTO track_link_state(manga_id,sync_id,remote_id,revision,removed) SELECT _id,99999,_id,4,1 $edited")
             execute(
                 """
                 INSERT INTO history(chapter_id,last_read,time_read)
@@ -350,6 +356,12 @@ class LargeLibraryRestoreTest {
             check(manga.source == SOURCE && manga.favorite && manga.title == "Тайтл $i")
             check(manga.notes == "Note $i" && manga.dateAdded == TIME + i)
             check(manga.categories.single() == 1L)
+            if (i % 2 == 0) {
+                check(manga.categoryLinks.single() == BackupCategoryLink(1, 3, false))
+                check(manga.trackLinks.single() == BackupTrackLink(99999, FIRST_ID + i, 4, true))
+            } else {
+                check(manga.categoryLinks.isEmpty() && manga.trackLinks.isEmpty())
+            }
             val history = manga.history.single()
             check(history.url == "/r9/$i/chapter/${chapterCount(i)}")
             check(history.lastRead == TIME + i + 10000 && history.readDuration == 37000L)
@@ -373,6 +385,20 @@ class LargeLibraryRestoreTest {
             ) == TITLES.toLong(),
         )
         val shelf = scalar("SELECT _id FROM categories WHERE name='$SHELF'")
+        val edited = (TITLES + 1) / 2L
+        check(scalar("SELECT count(*) FROM category_link_state") == edited)
+        check(scalar("SELECT count(*) FROM track_link_state") == edited)
+        check(
+            scalar(
+                """
+                SELECT count(*) FROM mangas m
+                JOIN category_link_state c ON c.manga_id=m._id
+                JOIN track_link_state t ON t.manga_id=m._id
+                WHERE (m.date_added-$TIME)%2=0 AND c.category_id=$shelf AND c.revision=3 AND c.removed=0
+                  AND t.sync_id=99999 AND t.remote_id=m.date_added-$TIME+$FIRST_ID AND t.revision=4 AND t.removed=1
+                """.trimIndent(),
+            ) == edited,
+        )
         val seen = BooleanArray(TITLES)
         val chapters = Injekt.get<GetChaptersByMangaId>()
         for (item in Injekt.get<GetLibraryManga>().await()) {
