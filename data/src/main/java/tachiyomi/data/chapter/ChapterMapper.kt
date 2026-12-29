@@ -22,6 +22,9 @@ object ChapterMapper {
         @Suppress("UNUSED_PARAMETER")
         isSyncing: Long,
         memo: JsonObject,
+        // KMK -->
+        bookmarkVersion: Long,
+        // KMK <--
     ): Chapter = Chapter(
         id = id,
         mangaId = mangaId,
@@ -38,5 +41,8 @@ object ChapterMapper {
         lastModifiedAt = lastModifiedAt,
         version = version,
         memo = memo,
+        // KMK -->
+        bookmarkVersion = bookmarkVersion,
+        // KMK <--
     )
 }

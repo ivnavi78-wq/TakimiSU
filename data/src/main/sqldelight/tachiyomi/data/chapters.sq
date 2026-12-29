@@ -18,6 +18,9 @@ CREATE TABLE chapters(
     version INTEGER NOT NULL DEFAULT 0,
     is_syncing INTEGER NOT NULL DEFAULT 0,
     memo BLOB AS JsonObject NOT NULL DEFAULT (CAST('{}' AS BLOB)),
+    -- KMK -->
+    bookmark_version INTEGER NOT NULL DEFAULT 0,
+    -- KMK <--
     FOREIGN KEY(manga_id) REFERENCES mangas (_id)
     ON DELETE CASCADE
 );
@@ -36,6 +39,7 @@ BEGIN
   WHERE _id = new._id;
 END;
 
+-- KMK -->
 CREATE TRIGGER update_chapter_and_manga_version AFTER UPDATE ON chapters
 WHEN new.is_syncing = 0 AND (
     new.read != old.read OR
@@ -43,14 +47,24 @@ WHEN new.is_syncing = 0 AND (
     new.last_page_read != old.last_page_read
 )
 BEGIN
-    -- Update the chapter version
-    UPDATE chapters SET version = version + 1
+    -- Independent progress and bookmark changes still invalidate the owner once.
+    UPDATE chapters SET
+        version = CASE
+            WHEN new.read != old.read OR new.last_page_read != old.last_page_read THEN version + 1
+            ELSE version
+        END,
+        bookmark_version = CASE
+            WHEN new.bookmark = old.bookmark THEN old.bookmark_version
+            WHEN old.bookmark_version >= 9223372036854775806 THEN RAISE(ABORT, 'Bookmark version overflow')
+            ELSE old.bookmark_version + 1
+        END
     WHERE _id = new._id;
 
     -- Update the manga version
     UPDATE mangas SET version = version + 1
     WHERE _id = new.manga_id AND (SELECT is_syncing FROM mangas WHERE _id = new.manga_id) = 0;
 END;
+-- KMK <--
 
 getChapterById:
 SELECT *
@@ -97,7 +111,7 @@ ORDER BY C.manga_id, C._id;
 -- Intentionally retain duplicates so the caller can detect ambiguous identities.
 getSyncChapterComparisonByMangaId:
 -- KMK -->
-SELECT url, name, scanlator, chapter_number, version, read, bookmark, last_page_read, date_upload
+SELECT url, name, scanlator, chapter_number, version, read, bookmark, last_page_read, date_upload, bookmark_version
 -- KMK <--
 FROM chapters
 WHERE manga_id = :mangaId;
@@ -211,8 +225,10 @@ SET is_syncing = 0
 WHERE is_syncing = 1;
 
 insert:
-INSERT INTO chapters(manga_id, url, name, scanlator, read, bookmark, last_page_read, chapter_number, source_order, date_fetch, date_upload, last_modified_at, version, is_syncing, memo)
-VALUES (:mangaId, :url, :name, :scanlator, :read, :bookmark, :lastPageRead, :chapterNumber, :sourceOrder, :dateFetch, :dateUpload, 0, :version, 0, :memo);
+-- KMK -->
+INSERT INTO chapters(manga_id, url, name, scanlator, read, bookmark, last_page_read, chapter_number, source_order, date_fetch, date_upload, last_modified_at, version, is_syncing, memo, bookmark_version)
+VALUES (:mangaId, :url, :name, :scanlator, :read, :bookmark, :lastPageRead, :chapterNumber, :sourceOrder, :dateFetch, :dateUpload, 0, :version, 0, :memo, :bookmarkVersion);
+-- KMK <--
 
 update:
 UPDATE chapters
@@ -229,7 +245,10 @@ SET manga_id = coalesce(:mangaId, manga_id),
     date_upload = coalesce(:dateUpload, date_upload),
     version = coalesce(:version, version),
     is_syncing = coalesce(:isSyncing, is_syncing),
-    memo = coalesce(:memo, memo)
+    -- KMK -->
+    memo = coalesce(:memo, memo),
+    bookmark_version = coalesce(:bookmarkVersion, bookmark_version)
+    -- KMK <--
 WHERE _id = :chapterId;
 
 -- KMK -->
@@ -247,7 +266,8 @@ SET name = :name,
     date_upload = :dateUpload,
     version = :version,
     is_syncing = 1,
-    memo = :memo
+    memo = :memo,
+    bookmark_version = :bookmarkVersion
 WHERE _id = :chapterId;
 -- KMK <--
 

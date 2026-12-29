@@ -19,6 +19,10 @@ data class Chapter(
     val lastModifiedAt: Long,
     val version: Long,
     val memo: JsonObject,
+    // KMK -->
+    // Zero means no independent bookmark change is known, including legacy backups.
+    val bookmarkVersion: Long = 0L,
+    // KMK <--
 ) {
     val isRecognizedNumber: Boolean
         get() = chapterNumber >= 0f

@@ -129,7 +129,10 @@ def benchmark_sync_comparison(db, title_count=TITLES):
     db.execute("CREATE TABLE IF NOT EXISTS excluded_scanlators(manga_id INTEGER, scanlator TEXT)")
     old_sql = query("chapters", "getChaptersByMangaId")
     new_sql = query("chapters", "getSyncChapterComparisonByMangaId")
-    columns = ("url", "name", "scanlator", "chapter_number", "version", "read", "bookmark", "last_page_read", "date_upload")
+    # KMK -->
+    columns = ("url", "name", "scanlator", "chapter_number", "version", "read", "bookmark",
+               "last_page_read", "date_upload", "bookmark_version")
+    # KMK <--
     sample = range(1, title_count + 1, 20)
     old_steps = new_steps = old_cells = new_cells = 0
     for manga_id in sample:

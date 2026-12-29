@@ -66,7 +66,7 @@ def changes():
     # Evenly spaced page edits across the whole table. Change the indexed URL for every fifth edit.
     defaults = dict(mangaId=None, url=None, name=None, scanlator=None, read=None, bookmark=None,
                     chapterNumber=None, sourceOrder=None, dateFetch=None, dateUpload=None, version=None,
-                    isSyncing=None, memo=None)
+                    isSyncing=None, memo=None, bookmarkVersion=None)
     for number, row in enumerate(range(1, CHAPTERS + 1, STRIDE)):
         yield dict(defaults, chapterId=row, lastPageRead=91, url=None if number % 5 else f"/changed/{row}")
 

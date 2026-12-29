@@ -1,0 +1,30 @@
+-- KMK -->
+-- Do not infer a bookmark change from a legacy chapter version or rewrite old rows.
+ALTER TABLE chapters ADD COLUMN bookmark_version INTEGER NOT NULL DEFAULT 0;
+
+DROP TRIGGER IF EXISTS update_chapter_and_manga_version;
+CREATE TRIGGER update_chapter_and_manga_version AFTER UPDATE ON chapters
+WHEN new.is_syncing = 0 AND (
+    new.read != old.read OR
+    new.bookmark != old.bookmark OR
+    new.last_page_read != old.last_page_read
+)
+BEGIN
+    -- Independent progress and bookmark changes still invalidate the owner once.
+    UPDATE chapters SET
+        version = CASE
+            WHEN new.read != old.read OR new.last_page_read != old.last_page_read THEN version + 1
+            ELSE version
+        END,
+        bookmark_version = CASE
+            WHEN new.bookmark = old.bookmark THEN old.bookmark_version
+            WHEN old.bookmark_version >= 9223372036854775806 THEN RAISE(ABORT, 'Bookmark version overflow')
+            ELSE old.bookmark_version + 1
+        END
+    WHERE _id = new._id;
+
+    -- Update the manga version
+    UPDATE mangas SET version = version + 1
+    WHERE _id = new.manga_id AND (SELECT is_syncing FROM mangas WHERE _id = new.manga_id) = 0;
+END;
+-- KMK <--

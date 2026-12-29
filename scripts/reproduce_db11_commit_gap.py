@@ -73,7 +73,7 @@ def apply_sql(db, case):
         db.execute(query("chapters", "insert"), dict(
             mangaId=owner, url="/c", name="chapter", scanlator=None, read=0, bookmark=1,
             lastPageRead=0, chapterNumber=1, sourceOrder=0, dateFetch=0, dateUpload=0,
-            version=1, memo=b"{}",
+            version=1, memo=b"{}", bookmarkVersion=0,
         ))
     for table in ("mangas", "chapters"):
         db.execute(query(table, "resetIsSyncingForManga"), {"mangaId": owner})

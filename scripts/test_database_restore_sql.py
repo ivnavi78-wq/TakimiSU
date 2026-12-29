@@ -80,7 +80,7 @@ class RestoreSqlTest(unittest.TestCase):
         guards = state()
         previous = self.db.execute(export).fetchall()
         for change in ("name='new'", "scanlator='new'", "date_upload=900",
-                       "source_order=12", "memo=CAST('{\"note\":1}' AS BLOB)"):
+                       "source_order=12", "memo=CAST('{\"note\":1}' AS BLOB)", "bookmark_version=3"):
             self.db.execute("UPDATE chapters SET " + change + " WHERE _id=1")
             self.assertEqual(state(), guards)
             current = self.db.execute(export).fetchall()
@@ -332,7 +332,7 @@ class RestoreSqlTest(unittest.TestCase):
         insert = query("chapters", "insert")
         args = dict(mangaId=999, url="/new", name="new", scanlator=None, read=0, bookmark=0,
                     lastPageRead=0, chapterNumber=2, sourceOrder=1, dateFetch=0, dateUpload=0,
-                    version=1, memo=b'{}')
+                    version=1, memo=b'{}', bookmarkVersion=0)
         with self.assertRaisesRegex(sqlite3.IntegrityError, "FOREIGN KEY"):
             with self.db:
                 self.db.execute(remove, (1,))
@@ -356,14 +356,15 @@ class RestoreSqlTest(unittest.TestCase):
         self.clear_flags(1)
         sql = query("chapters", "updateSyncChapterState")
         args = dict(name="release-b", scanlator=None, chapterNumber=2, read=0, bookmark=1,
-                    lastPageRead=3, sourceOrder=5, dateUpload=200, version=8, memo=b'{"note":"kept"}', chapterId=1)
+                    lastPageRead=3, sourceOrder=5, dateUpload=200, version=8, memo=b'{"note":"kept"}',
+                    chapterId=1, bookmarkVersion=5)
         self.db.execute(sql, args)
         self.assertEqual(self.db.execute(
             "SELECT _id,name,scanlator,chapter_number,read,bookmark,last_page_read,version FROM chapters WHERE _id=1"
         ).fetchone(), (1, "release-b", None, 2, 0, 1, 3, 8))
         self.assertEqual(self.db.execute(
-            "SELECT source_order,date_upload,memo,is_syncing FROM chapters WHERE _id=1"
-        ).fetchone(), (5, 200, b'{"note":"kept"}', 1))
+            "SELECT source_order,date_upload,memo,is_syncing,bookmark_version FROM chapters WHERE _id=1"
+        ).fetchone(), (5, 200, b'{"note":"kept"}', 1, 5))
         self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (7,))
         self.assertEqual(self.db.execute("SELECT chapter_id,session_id FROM reading_sessions").fetchall(),
                          [(1, "release-owner")])
@@ -448,7 +449,8 @@ class RestoreSqlTest(unittest.TestCase):
                                            "bookmarkUnmask": 0, "bookmarkMask": 0})
             names = [column[0] for column in cursor.description]
             columns = [names.index(name) for name in (
-                "url", "name", "scanlator", "chapter_number", "version", "read", "bookmark", "last_page_read", "date_upload"
+                "url", "name", "scanlator", "chapter_number", "version", "read", "bookmark", "last_page_read",
+                "date_upload", "bookmark_version"
             )]
             expected = sorted(tuple(row[i] for i in columns) for row in cursor.fetchall())
             actual = sorted(self.db.execute(new, {"mangaId": manga_id}).fetchall())
@@ -885,6 +887,80 @@ class RestoreSqlTest(unittest.TestCase):
                 db.execute(f"UPDATE {table} SET {change}, is_syncing=0 WHERE _id=1")
             self.assertEqual(db.execute(f"SELECT * FROM {table}").fetchall(), before)
 
+    def test_migration_54_preserves_legacy_rows_and_matches_fresh_bookmark_clocks(self):
+        migration = (SQL.parent / "migrations/54.sqm").read_text(encoding="utf-8")
+        legacy = (SQL.parent / "migrations/31.sqm").read_text(encoding="utf-8")
+        trigger = "update_chapter_and_manga_version"
+        trigger_sql = "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?"
+        expected_trigger = self.db.execute(trigger_sql, (trigger,)).fetchone()
+        update = query("chapters", "update")
+        defaults = dict.fromkeys(re.findall(r":(\w+)", update))
+        state = """SELECT c.bookmark,c.bookmark_version,c.last_page_read,c.version,m.version
+                   FROM chapters c JOIN mangas m ON m._id=c.manga_id WHERE c._id=1"""
+        for migrated in (False, True):
+            for recursive in (False, True):
+                with self.subTest(migrated=migrated, recursive=recursive):
+                    db = self.version_db("fresh", recursive)
+                    if migrated:
+                        db.execute(f"DROP TRIGGER {trigger}")
+                        db.execute("ALTER TABLE chapters DROP COLUMN bookmark_version")
+                        db.execute(re.search(rf"CREATE TRIGGER {trigger}\b.*?\nEND;", legacy, re.DOTALL).group())
+                    db.execute("UPDATE chapters SET bookmark=1 WHERE _id=2")
+                    if migrated:
+                        rows = "SELECT * FROM chapters ORDER BY _id"
+                        before = db.execute(rows).fetchall()
+                        changes = db.total_changes
+                        db.executescript("BEGIN;\n" + migration + "\nCOMMIT;")
+                        self.assertEqual(db.total_changes, changes)
+                        self.assertEqual(db.execute(rows).fetchall(), [row + (0,) for row in before])
+                        self.assertEqual(db.execute(trigger_sql, (trigger,)).fetchone(), expected_trigger)
+                        self.assertEqual(db.execute("PRAGMA table_info(chapters)").fetchall(),
+                                         self.db.execute("PRAGMA table_info(chapters)").fetchall())
+                    for table in ("mangas", "chapters"):
+                        db.execute(query(table, "resetIsSyncingForManga"), {"mangaId": 1})
+                    for delta, expected in (
+                        (dict(bookmark=1), (1, 1, 0, 7, 8)),
+                        (dict(bookmark=1), (1, 1, 0, 7, 8)),
+                        (dict(lastPageRead=1), (1, 1, 1, 8, 9)),
+                        (dict(lastPageRead=2), (1, 1, 2, 9, 10)),
+                        (dict(bookmark=0, read=1), (0, 2, 2, 10, 11)),
+                        (dict(read=0, lastPageRead=0), (0, 2, 0, 11, 12)),
+                    ):
+                        db.execute(update, dict(defaults, chapterId=1, isSyncing=0, **delta))
+                        self.assertEqual(db.execute(state).fetchone(), expected)
+                    self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+
+    def test_restored_bookmark_clock_round_trips_without_local_increments(self):
+        insert = query("chapters", "insert")
+        sync = query("chapters", "updateSyncChapterState")
+        partial = query("chapters", "update")
+        payload = dict(mangaId=1, url="/restored", name="new", scanlator=None, read=0, bookmark=1,
+                       lastPageRead=0, chapterNumber=2, sourceOrder=1, dateFetch=0, dateUpload=0,
+                       version=10, memo=b'{}', bookmarkVersion=0)
+        for revision in (0, 5):
+            row_id = self.db.execute(insert, dict(payload, bookmarkVersion=revision)).lastrowid
+            state = "SELECT bookmark, bookmark_version, version FROM chapters WHERE _id=?"
+            self.assertEqual(self.db.execute(state, (row_id,)).fetchone(), (1, revision, 10))
+            for sql, flag, clock in ((sync, 0, 8), (partial, 1, 9)):
+                for _ in range(2):
+                    self.db.execute(sql, dict(payload, chapterId=row_id, isSyncing=1, bookmark=flag, bookmarkVersion=clock))
+                    self.clear_flags(1)
+                    self.assertEqual(self.db.execute(state, (row_id,)).fetchone(), (flag, clock, 10))
+            self.db.execute("UPDATE chapters SET bookmark=0 WHERE _id=?", (row_id,))
+            self.assertEqual(self.db.execute(state, (row_id,)).fetchone(), (0, 10, 10))
+
+    def test_bookmark_revision_overflow_aborts_the_entire_change(self):
+        self.clear_flags(1)
+        self.db.execute("UPDATE chapters SET bookmark_version=? WHERE _id=1", (2**63 - 2,))
+        self.db.execute("UPDATE chapters SET last_page_read=3 WHERE _id=1")
+        state = """SELECT c.bookmark,c.bookmark_version,c.last_page_read,c.version,m.version
+                   FROM chapters c JOIN mangas m ON m._id=c.manga_id WHERE c._id=1"""
+        before = self.db.execute(state).fetchone()
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "Bookmark version overflow"):
+            self.db.execute("UPDATE chapters SET bookmark=1, last_page_read=4 WHERE _id=1")
+        self.assertEqual(self.db.execute(state).fetchone(), before)
+
     WRITABLE_LAYOUTS = (("legacy", False), ("migrated", False), ("migrated", True),
                         ("fresh", False), ("fresh", True))
 
@@ -946,7 +1022,7 @@ class RestoreSqlTest(unittest.TestCase):
                     target.execute(update, args)
                     target.execute(query("chapters", "updateSyncChapterState"), dict(
                         chapterId=1, name="fixture", scanlator=None, chapterNumber=1, read=0, bookmark=0,
-                        lastPageRead=page, sourceOrder=1, dateUpload=0, version=chapter_version, memo=b"{}"))
+                        lastPageRead=page, sourceOrder=1, dateUpload=0, version=chapter_version, memo=b"{}", bookmarkVersion=0))
                     for table in ("mangas", "chapters"):
                         target.execute(query(table, "resetIsSyncingForManga"), {"mangaId": 1})
                 self.assertEqual(target.execute(projection).fetchone(), expected)

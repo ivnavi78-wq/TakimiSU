@@ -33,6 +33,10 @@ class ChapterRepositoryImpl(
     }
 
     private fun Database.insertChapter(chapter: Chapter): Chapter {
+        // KMK -->
+        // A newly bookmarked local chapter is a change. Restore inserts the original clock directly.
+        val bookmarkVersion = chapter.bookmarkVersion.coerceAtLeast(chapter.bookmark.toLong())
+        // KMK <--
         chaptersQueries.insert(
             chapter.mangaId,
             chapter.url,
@@ -47,9 +51,14 @@ class ChapterRepositoryImpl(
             chapter.dateUpload,
             chapter.version,
             chapter.memo,
+            // KMK -->
+            bookmarkVersion,
+            // KMK <--
         )
         val lastInsertId = chaptersQueries.selectLastInsertedRowId().executeAsOne()
-        return chapter.copy(id = lastInsertId)
+        // KMK -->
+        return chapter.copy(id = lastInsertId, bookmarkVersion = bookmarkVersion)
+        // KMK <--
     }
 
     override suspend fun update(chapterUpdate: ChapterUpdate) {
@@ -84,6 +93,10 @@ class ChapterRepositoryImpl(
             version = chapterUpdate.version,
             isSyncing = 0,
             memo = chapterUpdate.memo?.let(MemoColumnAdapter::encode),
+            // KMK -->
+            // The database advances the current clock only if the stored flag actually changes.
+            bookmarkVersion = null,
+            // KMK <--
         )
     }
 
@@ -145,7 +158,8 @@ class ChapterRepositoryImpl(
         // Preserve user-owned chapter state even if release metadata looks similar.
         val retainedIds = if (preserveMissingState) {
             live.asSequence().filter {
-                it.id in removedSet && (it.read || it.bookmark || it.lastPageRead > 0L || it.memo.isNotEmpty())
+                // Preserve explicit removals too, so a stale peer cannot reinsert a bookmark.
+                it.id in removedSet && (it.read || it.bookmark || it.bookmarkVersion > 0L || it.lastPageRead > 0L || it.memo.isNotEmpty())
             }.map { it.id }.toMutableSet()
         } else {
             mutableSetOf()
