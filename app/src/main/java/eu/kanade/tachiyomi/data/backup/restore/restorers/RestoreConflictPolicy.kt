@@ -66,23 +66,22 @@ internal object RestoreConflictPolicy {
             localDate
         }
 
-    /** Refuse a partial mapping rather than deleting the user's remaining category links. */
+    // KMK -->
+    /** Resolve additions and explicit removals together, before changing any category. */
     fun resolveCategoryIds(
         orders: List<Long>,
         backup: List<BackupCategory>,
         local: List<Category>,
-    ): List<Long> {
+    ): Map<Long, Long> {
         val byOrder = backup.groupBy { it.order }
         val byName = local.filterNot { it.isSystemCategory }.groupBy { it.name }
-        return orders.distinct().mapNotNull { order ->
-            if (order == -1L && order !in byOrder) return@mapNotNull null
+        return orders.distinct().filterNot { it == -1L && it !in byOrder }.associateWith { order ->
             val source = checkNotNull(byOrder[order]?.singleOrNull()) { "Unresolved backup category" }
             val target = checkNotNull(byName[source.name]?.singleOrNull()) { "Unresolved local category" }
             target.id
-        }.distinct()
+        }
     }
 
-    // KMK -->
     /** Manual import adds progress and bookmarks while keeping the local release identity. */
     fun mergeManualProgress(incoming: Chapter, local: Chapter): Chapter =
         local.copy(

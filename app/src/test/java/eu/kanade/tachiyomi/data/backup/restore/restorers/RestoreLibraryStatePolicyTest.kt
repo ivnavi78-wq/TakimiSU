@@ -20,7 +20,9 @@ class RestoreLibraryStatePolicyTest {
     fun `category mapping must resolve all assignments before replacement`() {
         val backup = listOf(BackupCategory("Fixture", order = 7))
         val local = listOf(Category(3, "Fixture", 2, 0, false))
-        assertEquals(listOf(3L), RestoreConflictPolicy.resolveCategoryIds(listOf(-1L, 7L, 7L), backup, local))
+        // KMK -->
+        assertEquals(mapOf(7L to 3L), RestoreConflictPolicy.resolveCategoryIds(listOf(-1L, 7L, 7L), backup, local))
+        // KMK <--
         assertThrows(IllegalStateException::class.java) {
             RestoreConflictPolicy.resolveCategoryIds(listOf(7L, 8L), backup, local)
         }

@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
+import eu.kanade.tachiyomi.data.backup.models.BackupLinkPolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
@@ -127,6 +128,15 @@ class BackupRestorer(
         val caller = currentCoroutineContext()
         if (options.libraryEntries) {
             ReadingSessionRestorePolicy.validateSnapshot(backup.backupManga) { caller.ensureActive() }
+            // KMK --> Validate selected link revisions before the first section can commit.
+            for (manga in backup.backupManga) {
+                caller.ensureActive()
+                check(BackupLinkPolicy.validTracks(manga)) { "Invalid tracker link revision" }
+                if (options.categories && backup.backupCategories.isEmpty()) {
+                    check(manga.categoryLinks.isEmpty()) { "Missing category definitions for link revisions" }
+                }
+            }
+            // KMK <--
         }
         if (options.categories && options.libraryEntries && backup.backupCategories.isNotEmpty()) {
             // Reject unresolved selected category links before any restore mutation.

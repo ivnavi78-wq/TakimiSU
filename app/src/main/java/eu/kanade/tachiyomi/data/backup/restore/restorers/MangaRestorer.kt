@@ -4,13 +4,15 @@ import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.backup.LocalHistoryResetPolicy
 import eu.kanade.tachiyomi.data.backup.historyResetTimes
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
+import eu.kanade.tachiyomi.data.backup.models.BackupLinkPolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupMergedMangaReference
-import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
 import exh.EXHMigrations
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.currentCoroutineContext
@@ -20,6 +22,7 @@ import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.UpdateStrategyColumnAdapter
 import tachiyomi.data.manga.MangaMapper
 import tachiyomi.data.manga.MergedMangaMapper
+import tachiyomi.data.track.insertTrackRow
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
@@ -30,7 +33,6 @@ import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.interactor.GetTracks
-import tachiyomi.domain.track.interactor.InsertTrack
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.ZonedDateTime
@@ -45,7 +47,6 @@ class MangaRestorer(
     private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
     private val updateManga: UpdateManga = Injekt.get(),
     private val getTracks: GetTracks = Injekt.get(),
-    private val insertTrack: InsertTrack = Injekt.get(),
     fetchInterval: FetchInterval = Injekt.get(),
     // SY -->
     private val setCustomMangaInfo: SetCustomMangaInfo = Injekt.get(),
@@ -168,19 +169,9 @@ class MangaRestorer(
             }
             // KMK <--
 
-            restoreMangaDetails(
-                manga = restoredManga,
-                chapters = backupManga.chapters,
-                categories = backupManga.categories,
-                backupCategories = backupCategories,
-                history = backupManga.history,
-                tracks = backupManga.tracking,
-                excludedScanlators = backupManga.excludedScanlators,
-                // SY -->
-                mergedMangaReferences = backupManga.mergedMangaReferences,
-                flatMetadata = backupManga.flatMetadata,
-                // SY <--
-            )
+            // KMK --> Keep section data together with its independent link revisions.
+            restoreMangaDetails(restoredManga, backupManga, backupCategories)
+            // KMK <--
 
             // Both manual restore and sync write with is_syncing = 1.
             // Clear the flag before committing the manga transaction, otherwise future
@@ -517,74 +508,71 @@ class MangaRestorer(
         }
     }
 
+    // KMK -->
     private suspend fun restoreMangaDetails(
         manga: Manga,
-        chapters: List<BackupChapter>,
-        categories: List<Long>,
+        backup: BackupManga,
         backupCategories: List<BackupCategory>,
-        history: List<BackupHistory>,
-        tracks: List<BackupTracking>,
-        excludedScanlators: List<String>,
-        // SY -->
-        mergedMangaReferences: List<BackupMergedMangaReference>,
-        flatMetadata: BackupFlatMetadata?,
-        // SY <--
-    ): Manga {
+    ) {
         restoreStage = "categories"
-        restoreCategories(manga, categories, backupCategories)
+        restoreCategories(manga, backup, backupCategories)
         restoreStage = "chapters"
-        restoreChapters(manga, chapters)
+        restoreChapters(manga, backup.chapters)
         restoreStage = "tracking"
-        restoreTracking(manga, tracks)
+        restoreTracking(manga, backup)
         restoreStage = "history"
-        restoreHistory(manga, history)
+        restoreHistory(manga, backup.history)
         restoreStage = "scanlators"
-        restoreExcludedScanlators(manga, excludedScanlators)
+        restoreExcludedScanlators(manga, backup.excludedScanlators)
         restoreStage = "fetch_interval"
         updateManga.awaitUpdateFetchInterval(manga, now, currentFetchWindow)
         // SY -->
         restoreStage = "merged"
-        restoreMergedMangaReferencesForManga(manga.id, mergedMangaReferences)
+        restoreMergedMangaReferencesForManga(manga.id, backup.mergedMangaReferences)
         restoreStage = "flat_metadata"
-        flatMetadata?.let { restoreFlatMetadata(manga.id, it) }
+        backup.flatMetadata?.let { restoreFlatMetadata(manga.id, it) }
         // SY <--
-
-        return manga
     }
+    // KMK <--
 
-    /**
-     * Restores the categories a manga is in.
-     * Only if [backupCategories] is provided and user chooses to restore it.
-     *
-     * @param manga the manga whose categories have to be restored.
-     * @param categories the categories to restore.
-     */
+    // KMK -->
     private suspend fun restoreCategories(
         manga: Manga,
-        categories: List<Long>,
+        backup: BackupManga,
         backupCategories: List<BackupCategory>,
     ) {
-        if (categories.isEmpty() || backupCategories.isEmpty()) return
-        val mangaCategoriesToUpdate = RestoreConflictPolicy.resolveCategoryIds(
-            categories,
+        if (backupCategories.isEmpty() || (backup.categories.isEmpty() && backup.categoryLinks.isEmpty())) return
+        val ids = RestoreConflictPolicy.resolveCategoryIds(
+            backup.categories + backup.categoryLinks.map { it.order },
             backupCategories,
             getCategories.await(),
         )
+        check(BackupLinkPolicy.validCategories(backup) { it in ids }) { "Invalid category link revision" }
+        val incoming = backup.categories.mapNotNullTo(mutableSetOf()) { ids[it] }
+        val links = backup.categoryLinks.map { it.copy(order = ids.getValue(it.order)) }
 
-        if (mangaCategoriesToUpdate.isNotEmpty()) {
-            handler.await(true) {
-                val current = categoriesQueries.getSyncCategoryIdsByMangaIds(listOf(manga.id)).executeAsList()
-                    .map { it.category_id }
-                if (current.size == mangaCategoriesToUpdate.size && current.toSet() == mangaCategoriesToUpdate.toSet()) {
-                    return@await
-                }
+        handler.await(true) {
+            val current = categoriesQueries.getSyncCategoryIdsByMangaIds(listOf(manga.id)).executeAsList()
+                .map { it.category_id }
+            val local = sync_linksQueries.getCategoryLinks(listOf(manga.id)).executeAsList().map {
+                BackupCategoryLink(it.category_id, it.revision, it.removed)
+            }
+            val active = current.toSet()
+            val result = LinkRestorePolicy.categories(active, local, incoming, links, isSync)
+            if (current.size != active.size) {
+                // Repair duplicate rows from older databases only when a category is restored.
                 mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
-                mangaCategoriesToUpdate.forEach { categoryId ->
-                    mangas_categoriesQueries.insert(manga.id, categoryId)
-                }
+                result.active.forEach { categoryId -> mangas_categoriesQueries.insert(manga.id, categoryId) }
+            } else if (active != result.active) {
+                for (id in active - result.active) mangas_categoriesQueries.deleteMangaCategory(manga.id, id)
+                for (id in result.active - active) mangas_categoriesQueries.insert(manga.id, id)
+            }
+            for (link in result.writes) {
+                sync_linksQueries.putCategoryLink(manga.id, link.order, link.revision, link.removed)
             }
         }
     }
+    // KMK <--
 
     private suspend fun restoreHistory(manga: Manga, backupHistory: List<BackupHistory>) {
         if (backupHistory.isEmpty()) return
@@ -730,54 +718,62 @@ class MangaRestorer(
         }
     }
 
-    private suspend fun restoreTracking(manga: Manga, backupTracks: List<BackupTracking>) {
-        if (backupTracks.isEmpty()) return
-        TrackerRestorePolicy.validate(backupTracks)
+    // KMK -->
+    private suspend fun restoreTracking(manga: Manga, backup: BackupManga) {
+        if (backup.tracking.isEmpty() && backup.trackLinks.isEmpty()) return
+        TrackerRestorePolicy.validate(backup.tracking)
+        check(BackupLinkPolicy.validTracks(backup)) { "Invalid tracker link revision" }
         val localTracks = getTracks.awaitStrict(manga.id)
-        val dbTrackByTrackerId = localTracks.associateBy { it.trackerId }
-        check(dbTrackByTrackerId.size == localTracks.size) { "Ambiguous local tracker identity" }
+        val current = localTracks.associateBy { it.trackerId }
+        check(current.size == localTracks.size) { "Ambiguous local tracker identity" }
+        val incoming = backup.tracking.associateBy { it.syncId.toLong() }
+        val links = backup.trackLinks.associateBy { it.syncId }
 
-        val (existingTracks, newTracks) = backupTracks
-            .mapNotNull {
-                val track = it.getTrackImpl()
-                val dbTrack = dbTrackByTrackerId[track.trackerId]
-                    ?: // New track
-                    return@mapNotNull track.copy(
-                        id = 0, // Let DB assign new ID
-                        mangaId = manga.id,
-                    )
-
-                val merged = TrackerRestorePolicy.mergeExisting(dbTrack, track)
-                merged.takeUnless { it == dbTrack }
+        handler.await(true) {
+            val local = sync_linksQueries.getTrackLinks(listOf(manga.id)).executeAsList().associate {
+                it.sync_id to BackupTrackLink(it.sync_id, it.remote_id, it.revision, it.removed)
             }
-            .partition { it.id > 0 }
-
-        if (newTracks.isNotEmpty()) {
-            insertTrack.awaitAllStrict(newTracks)
-        }
-        if (existingTracks.isNotEmpty()) {
-            handler.await(true) {
-                existingTracks.forEach { track ->
-                    manga_syncQueries.update(
-                        track.mangaId,
-                        track.trackerId,
-                        track.remoteId,
-                        track.libraryId,
-                        track.title,
-                        track.lastChapterRead,
-                        track.totalChapters,
-                        track.status,
-                        track.score,
-                        track.remoteUrl,
-                        track.startDate,
-                        track.finishDate,
-                        track.private,
-                        track.id,
-                    )
+            for (id in incoming.keys + links.keys) {
+                val previous = current[id]
+                val result = LinkRestorePolicy.binding(previous, local[id], incoming[id]?.getTrackImpl(), links[id], isSync)
+                val track = result.track
+                val link = result.link
+                if (track != previous) {
+                    when {
+                        track == null -> {
+                            check(link != null && link.removed && link.mediaId == previous?.remoteId)
+                            manga_syncQueries.delete(manga.id, id)
+                        }
+                        previous == null -> insertTrackRow(track.copy(id = 0, mangaId = manga.id))
+                        else -> manga_syncQueries.update(
+                            track.mangaId,
+                            track.trackerId,
+                            track.remoteId,
+                            track.libraryId,
+                            track.title,
+                            track.lastChapterRead,
+                            track.totalChapters,
+                            track.status,
+                            track.score,
+                            track.remoteUrl,
+                            track.startDate,
+                            track.finishDate,
+                            track.private,
+                            track.id,
+                        )
+                    }
+                }
+                if (link != local[id]) {
+                    if (link == null) {
+                        sync_linksQueries.clearTrackLink(manga.id, id)
+                    } else {
+                        sync_linksQueries.putTrackLink(manga.id, id, link.mediaId, link.revision, link.removed)
+                    }
                 }
             }
         }
     }
+    // KMK <--
 
     // SY -->
     /**
