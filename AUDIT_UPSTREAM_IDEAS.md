@@ -1,5 +1,11 @@
 # TakimiSU — полезные upstream-идеи и решения о переносе
 
+## UP-015 · перенос закладки главы · 29 декабря 2026 года
+
+SYNC-02 · P1 · [сравнение и проверка №226](audit/acceptance-226.md). Для ручного восстановления сохранено объединение отметок, как в [Mihon](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/data/src/main/java/tachiyomi/data/backup/RestoreRepositoryImpl.kt). Его [BackupChapter](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/data/backup/models/BackupChapter.kt) хранит флаг 5, поле 12 оставлено незадействованным.
+
+В [Komikku](https://github.com/komikku-app/komikku/blob/fe08057440d1cab4e400e3a1919cfbe7bbbd8cbb/data/src/main/sqldelight/tachiyomi/data/chapters.sq) и [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/data/src/main/sqldelight/tachiyomi/data/chapter.sq) изменения чтения и закладки увеличивают общую версию главы. [Выбор Komikku](https://github.com/komikku-app/komikku/blob/fe08057440d1cab4e400e3a1919cfbe7bbbd8cbb/app/src/main/java/eu/kanade/tachiyomi/data/sync/service/SyncService.kt) и [выбор SY](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/data/sync/service/SyncService.kt) опираются на общую версию. Для обмена TakimiSU оставляет совместимые поля 5 и 12 и отдельно переносит версию закладки в поле 600. Реализация самостоятельная. Прежняя программа при повторной сериализации может утратить это поле.
+
 ## UP-014 · условное создание снимка SyncYomi · 28 декабря 2026 года
 
 Частично внедрено · SYNC-05 / SYNC-02 · P1. [Сервер SyncYomi 1.9.1](https://github.com/SyncYomi/SyncYomi/tree/d9144ce3cb89a00a3ddde3774792cadb28d70c36) · [проверка №225](audit/acceptance-225.md). Для начальной ревизии используется пустой запрос v2 и проверка v1. Весь перенос через v2 отложен. При обмене двух синтетических снимков на этой версии сервера пропала первая запись BackupFeed с полем 610. Перед сменой протокола проверить дополнительные поля, удаление категорий, привязки трекеров и совместимость с прежними клиентами. Реализация HTTP в TakimiSU самостоятельная, исходный код сервера не переносился.

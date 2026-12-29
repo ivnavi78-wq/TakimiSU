@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "as_of": "2026-12-28",
-  "snapshot": "Кандидат №225 · 6826dd6a5, Build №143, Android №77. R2 и P-003. Фильтрация настроек, откат Мостов, смена аккаунта Drive и первая запись SyncYomi. Принято 36/85 пакетов. Канал обновлений остаётся на №219. См. audit/acceptance-225.md и audit/remaining.md.",
+  "as_of": "2026-12-29",
+  "snapshot": "Кандидат №226 · d80f53808, Build №144, Android №78. Закладки и прогресс глав, совместимость со старым клиентом, проверка SyncYomi и WebDAV. Принято 36/85 пакетов. Канал обновлений остаётся на №219. См. audit/acceptance-226.md и audit/remaining.md.",
   "phases": [
     "audit",
     "implementation",
@@ -2065,7 +2065,7 @@
           {
             "task": "Подтвердить сходимость двух одновременно работающих устройств при изменении порядка событий",
             "state": "done",
-            "evidence": "ParallelSyncTest.interleavedExchange использует два разных AVD Android 36, две локальные БД и общий SyncYomi-стенд. PairServer.verify требует два конкретных 412 для устаревших валидаторов и проверяет порядок повторных записей. Обе БД в итоге содержат избранное с отметкой 300 и непрочитанную главу версии 9 без закладки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md"
+            "evidence": "ParallelSyncTest.interleavedExchange использует два разных AVD Android 36, две локальные БД и общий SyncYomi-стенд. PairServer.verify требует два конкретных 412 для устаревших валидаторов и проверяет порядок повторных записей. Обе БД в итоге содержат избранное с отметкой 300 и непрочитанную главу версии 9 без закладки. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Пары одинаковых и разных клиентов сверяют закладку главы при конфликте с перелистываниями и снятие без чтения. Ограничения старого клиента учтены в SYNC-02. · d80f53808, Build №144, Android №78. См. audit/acceptance-226.md."
           }
         ],
         "acceptance": [
@@ -2387,7 +2387,7 @@
           {
             "task": "Complete independent field/deletion clock review",
             "state": "done",
-            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33 Проверены триггеры SQLite и выбор закладки в обоих направлениях. Независимые изменения и снятие отметки неразличимы. Разобраны категории, привязки трекеров и время добавления. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33 Проверены триггеры SQLite и выбор закладки в обоих направлениях. Независимые изменения и снятие отметки неразличимы. Разобраны категории, привязки трекеров и время добавления. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md. Воспроизведены оба направления потери закладки и страницы. Удаление последней категории и отвязка трекера по-прежнему дают пустые секции без версии. · d80f53808, Build №144, Android №78. См. audit/acceptance-226.md."
           }
         ],
         "implementation": [
@@ -2414,7 +2414,7 @@
           {
             "task": "Independent per-field clocks/tombstones and deterministic convergence",
             "state": "partial",
-            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33 Воспроизведён конфликт между закладкой версии 1 и чтением версии 2. Для решения требуется отдельная запись изменения по полю. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33 Воспроизведён конфликт между закладкой версии 1 и чтением версии 2. Для решения требуется отдельная запись изменения по полю. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md. Версия закладки хранится в схеме 55 и поле 600 BackupChapter. Сохранена совместимость двух старых значений. Пустой список категорий или трекеров не доказывает удаление. · d80f53808, Build №144, Android №78. См. audit/acceptance-226.md."
           },
           {
             "task": "Combine session ownership validation and deduplication; avoid redundant chapter merge and result collections",
@@ -2435,8 +2435,8 @@
           },
           {
             "task": "Independent deletion/clock mixed-version cases",
-            "state": "partial",
-            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
+            "state": "done",
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33 Добавлены случаи независимого снятия и чтения, повтора с устаревшей копией, потери поля в старой модели, трёх участников и двух одновременно запущенных поколений клиента. · d80f53808, Build №144, Android №78. См. audit/acceptance-226.md."
           },
           {
             "task": "Author ordered session merge and cross-chapter conflicting ID regression",
@@ -2453,7 +2453,7 @@
           {
             "task": "Verify all remaining convergence fixtures",
             "state": "partial",
-            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33"
+            "evidence": "audit/audit-70.md#sync-02 · c078e2486, Verify #101, Android #33 Проверены обе пары, изменение одной версии при одинаковом флаге, повтор без записей и ручной импорт. Полная сходимость разделов ещё не подтверждена. · d80f53808, Build №144, Android №78. См. audit/acceptance-226.md."
           },
           {
             "task": "Verify SIMPLE-06 backup and sync simplification block, both added fixtures",
@@ -2470,7 +2470,7 @@
           {
             "task": "Legacy snapshot and mixed versions",
             "state": "partial",
-            "evidence": "Одновременно проверены предыдущий и новый APK в отдельном профиле пары. Проверка старых снимков и удалений всех независимых полей остаётся отдельной задачей. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Проверены текущая пара и обмен с №213 на эмуляторах, конфликты идентификаторов категорий и трекеров. Отдельные часы полей и удаления не закрыты. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Пары одинаковых и смешанных версий прошли существующие сценарии. Конфликт двух независимых действий на уровне главы остаётся открытым. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
+            "evidence": "Одновременно проверены предыдущий и новый APK в отдельном профиле пары. Проверка старых снимков и удалений всех независимых полей остаётся отдельной задачей. · baadc7658, Build №126, Android №59 · повторы и границы в audit/candidate-review.md Проверены текущая пара и обмен с №213 на эмуляторах, конфликты идентификаторов категорий и трекеров. Отдельные часы полей и удаления не закрыты. · 7154bab6d, Build №134, Android №67. См. audit/acceptance-216.md. Пары одинаковых и смешанных версий прошли существующие сценарии. Конфликт двух независимых действий на уровне главы остаётся открытым. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md. Обмен с №225 проверяет в том числе возврат старой отметки без чтения. Новый клиент повторно публикует снятие. Старый способен вернуть отметку. Независимые удаления категорий и трекеров остаются открытыми. · d80f53808, Build №144, Android №78. См. audit/acceptance-226.md."
           }
         ],
         "acceptance": [
@@ -2793,14 +2793,14 @@
           {
             "task": "Real disposable WebDAV and SyncYomi accounts with conditional writes",
             "state": "done",
-            "evidence": "Отдельные локальные профили SyncYomi 1.9.1 и WsgiDAV 4.4.1. Условные записи на обоих, 10 гонок SyncYomi, 24 гонки и четыре потери ответа WebDAV. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
+            "evidence": "Отдельные локальные профили SyncYomi 1.9.1 и WsgiDAV 4.4.1. Условные записи на обоих, 10 гонок SyncYomi, 24 гонки и четыре потери ответа WebDAV. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md. SyncYomi 1.9.1 сохранил все 101 байт v1 с полями версий после фонового импорта и перезапуска. Воспроизведены 192 пары конкурирующих PUT на rclone и Apache и 24 потери ответа. · d80f53808, Build №144, Android №78. См. audit/acceptance-226.md."
           }
         ],
         "acceptance": [
           {
             "task": "Protocol/compatibility evidence and all failures documented",
             "state": "partial",
-            "evidence": "Зафиксированы условия, при которых ненадёжный ETag и одновременное создание файла на WsgiDAV дают ложный успех. Нужны проверка на втором провайдере и решение для старых серверов. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md."
+            "evidence": "Зафиксированы условия, при которых ненадёжный ETag и одновременное создание файла на WsgiDAV дают ложный успех. Нужны проверка на втором провайдере и решение для старых серверов. · 6826dd6a5, Build №143, Android №77. См. audit/acceptance-225.md. Два успеха на одну ревизию возможны в обоих многопоточных WebDAV. Последовательный контроль Apache Digest дал один успех и 412 во всех 48 парах. Старый SyncYomi и совместный обмен с v2 остаются открытыми. · d80f53808, Build №144, Android №78. См. audit/acceptance-226.md."
           }
         ]
       }

@@ -1,5 +1,11 @@
 # TakimiSU — открытые задачи аудита
 
+## R2 · закладки и прогресс глав · кандидат №226 · 29 декабря 2026 года
+
+[Проверки и ограничения](audit/acceptance-226.md) · [Build №144](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366157) · [Android №78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366027) · [Остаток](audit/remaining.md)
+
+В SYNC-02 разделить смену категории и чтение. Исходная категория A, версия 1. На первом устройстве перенести в B, на втором дважды перелистнуть. Проверить также снятие последней категории и отвязку трекера при выключенных разделах и в смешанной паре. В P-003 проверить перезапуск после записи графа перед фиксацией SQLite.
+
 ## R2 · приватность и синхронизация · кандидат №225 · 28 декабря 2026 года
 
 [Проверки и ограничения](audit/acceptance-225.md) · [Build №143](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52377108251) · [Android №77](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52377108137) · [Остаток](audit/remaining.md)

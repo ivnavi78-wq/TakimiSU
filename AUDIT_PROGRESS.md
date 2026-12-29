@@ -1,5 +1,11 @@
 # TakimiSU — единый реестр прогресса аудита
 
+## R2 · закладки и прогресс глав · кандидат №226 · 29 декабря 2026 года
+
+[Проверки и ограничения](audit/acceptance-226.md) · [Build №144](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366157) · [Android №78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366027) · [Остаток](audit/remaining.md)
+
+По этапам **89,4%** всего, **89,7%** без R10 и **87,9%** в R2. Принято **36 из 85** пакетов. Открыто 49, включая 14 с приоритетом P0. Добавлены доказательства для SYNC-02, SYNC-05 и P-009. Состав и веса задач сохранены.
+
 ## R2 · приватность и синхронизация · кандидат №225 · 28 декабря 2026 года
 
 [Проверки и ограничения](audit/acceptance-225.md) · [Build №143](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52377108251) · [Android №77](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52377108137) · [Остаток](audit/remaining.md)

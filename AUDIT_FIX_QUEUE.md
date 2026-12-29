@@ -1,5 +1,11 @@
 # TakimiSU targeted fix queue
 
+## R2 · закладки и прогресс глав · кандидат №226 · 29 декабря 2026 года
+
+[Проверки и ограничения](audit/acceptance-226.md) · [Build №144](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366157) · [Android №78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366027) · [Остаток](audit/remaining.md)
+
+Исправлены потеря отметки при перелистывании и откат страницы при смене отметки. Старый клиент может заново публиковать закладку при равном прогрессе. Для WebDAV сохраняется риск двух одновременных успешных записей.
+
 ## R2 · приватность и синхронизация · кандидат №225 · 28 декабря 2026 года
 
 [Проверки и ограничения](audit/acceptance-225.md) · [Build №143](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52377108251) · [Android №77](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52377108137) · [Остаток](audit/remaining.md)
