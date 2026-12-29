@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryRemoval
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
@@ -87,6 +88,8 @@ class NativeBackupReaderTest {
                 backupExtensionStores = listOf(BackupExtensionStore("url", "store", null, "key", "site", null, null, null)),
                 backupSavedSearches = listOf(search),
                 backupFeeds = listOf(BackupFeed(42, true, search)),
+                backupCategories = listOf(BackupCategory("Shelf", 5, 9, syncKey = "a".repeat(32), revision = 4)),
+                categoryRemovals = listOf(BackupCategoryRemoval("b".repeat(32), 8)),
             ),
         )
         val first = title(1, "a".repeat(20_000))

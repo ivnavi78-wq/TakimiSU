@@ -13,6 +13,8 @@ class BackupCategory(
     @ProtoNumber(100) var flags: Long = 0,
     // KMK -->
     @ProtoNumber(900) var hidden: Boolean = false,
+    @ProtoNumber(901) var syncKey: String = "",
+    @ProtoNumber(902) var revision: Long = 0,
     // KMK <--
     // SY specific values
     /*@ProtoNumber(600) var mangaOrder: List<Long> = emptyList(),*/
@@ -28,6 +30,15 @@ class BackupCategory(
         /*mangaOrder = this@BackupCategory.mangaOrder*/
     )
 }
+
+// KMK -->
+/** No category name or device-local ID is required to propagate an explicit removal. */
+@Serializable
+data class BackupCategoryRemoval(
+    @ProtoNumber(1) val syncKey: String,
+    @ProtoNumber(2) val revision: Long,
+)
+// KMK <--
 
 val backupCategoryMapper = { category: Category ->
     BackupCategory(

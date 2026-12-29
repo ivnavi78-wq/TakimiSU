@@ -27,7 +27,7 @@ internal class BackupObjectBudget(private var remaining: Long) {
                     }
                     if (remaining < 0L) throw BackupMemoryLimitException()
                 }
-            } else if (tag == 2 || tag in 101..106 || tag == 600 || tag == 610) {
+            } else if (tag == 2 || tag in 101..106 || tag == 600 || tag == 610 || tag == 611) {
                 remaining -= 256L
             }
             if (remaining < 0L) throw BackupMemoryLimitException()

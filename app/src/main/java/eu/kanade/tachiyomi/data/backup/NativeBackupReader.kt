@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryRemoval
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -88,6 +89,7 @@ internal object NativeBackupReader {
     private class Fields {
         private val manga = ArrayList<BackupManga>()
         private val categories = ArrayList<BackupCategory>()
+        private val removals = ArrayList<BackupCategoryRemoval>()
         private val sources = ArrayList<BackupSource>()
         private val preferences = ArrayList<BackupPreference>()
         private val sourcePreferences = ArrayList<BackupSourcePreferences>()
@@ -98,6 +100,7 @@ internal object NativeBackupReader {
         fun append(row: Backup) {
             if (row.backupManga.isNotEmpty()) manga.addAll(row.backupManga)
             if (row.backupCategories.isNotEmpty()) categories.addAll(row.backupCategories)
+            if (row.categoryRemovals.isNotEmpty()) removals.addAll(row.categoryRemovals)
             if (row.backupSources.isNotEmpty()) sources.addAll(row.backupSources)
             if (row.backupPreferences.isNotEmpty()) preferences.addAll(row.backupPreferences)
             if (row.backupSourcePreferences.isNotEmpty()) sourcePreferences.addAll(row.backupSourcePreferences)
@@ -111,6 +114,7 @@ internal object NativeBackupReader {
             return tail.copy(
                 backupManga = manga,
                 backupCategories = categories,
+                categoryRemovals = removals,
                 backupSources = sources,
                 backupPreferences = preferences,
                 backupSourcePreferences = sourcePreferences,
