@@ -766,6 +766,7 @@ class SyncManager(
                 localChapter.bookmark != remoteChapter.bookmark ||
                 localChapter.last_page_read != remoteChapter.lastPageRead ||
                 // KMK -->
+                localChapter.bookmark_version != remoteChapter.bookmarkVersion ||
                 localChapter.date_upload != RestoreConflictPolicy.publicationDate(localChapter.date_upload, remoteChapter.dateUpload) ||
                 localChapter.name != remoteChapter.name ||
                 localChapter.scanlator?.ifBlank { null } != remoteChapter.scanlator?.ifBlank { null } ||
@@ -875,7 +876,7 @@ internal suspend fun Database.requireChapterExports(owners: Collection<Long>, ex
         context.ensureActive()
         var previousOwner: Long? = null
         var index = 0
-        val rows = chaptersQueries.getBackupChaptersByMangaIds(ids) { _, owner, url, name, scanlator, read, bookmark, page, number, order, fetch, upload, modified, version, _, memo ->
+        val rows = chaptersQueries.getBackupChaptersByMangaIds(ids) { _, owner, url, name, scanlator, read, bookmark, page, number, order, fetch, upload, modified, version, _, memo, bookmarkVersion ->
             if (previousOwner != owner) {
                 previousOwner = owner
                 index = 0
@@ -887,7 +888,7 @@ internal suspend fun Database.requireChapterExports(owners: Collection<Long>, ex
                     copy.read == read && copy.bookmark == bookmark && copy.lastPageRead == page &&
                     copy.chapterNumber == number.toFloat() && copy.sourceOrder == order &&
                     copy.dateFetch == fetch && copy.dateUpload == upload && copy.lastModifiedAt == modified &&
-                    copy.version == version &&
+                    copy.version == version && copy.bookmarkVersion == bookmarkVersion &&
                     copy.memo.contentEquals(if (memo.isEmpty()) JsonObjectEmptyBytes else MemoColumnAdapter.encode(memo)),
             ) { "Local chapter changed during sync; retry required" }
         }.executeAsList()

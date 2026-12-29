@@ -16,6 +16,21 @@ import org.junit.jupiter.api.Test
 class SyncSnapshotPolicyTest {
     // KMK -->
     @Test
+    fun `invalid bookmark clocks are rejected even on first upload`() {
+        fun snapshot(clock: Long) = Backup(
+            listOf(BackupManga(1, "/one", chapters = listOf(BackupChapter("/one/1", "One", bookmarkVersion = clock)))),
+        )
+        SyncSnapshotPolicy.validate(snapshot(0))
+        SyncSnapshotPolicy.validate(snapshot(1))
+        for (clock in listOf(-1L, Long.MIN_VALUE, Long.MAX_VALUE)) {
+            val failure = assertThrows(SyncSnapshotPolicy.InvalidSnapshot::class.java) {
+                SyncSnapshotPolicy.validate(snapshot(clock))
+            }
+            assertEquals("bookmark_version", failure.reason)
+        }
+    }
+
+    @Test
     @Suppress("DEPRECATION")
     fun `legacy and modern tracker ids may coexist only when they identify the same media`() {
         fun snapshot(legacy: Int, current: Long): Backup {

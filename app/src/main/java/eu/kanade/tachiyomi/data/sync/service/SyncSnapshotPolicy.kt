@@ -44,6 +44,7 @@ internal object SyncSnapshotPolicy {
         var duplicateRows = 0
         for (manga in backup.backupManga) {
             validateCondition(CustomMetadataPolicy.valid(manga), "custom_revision")
+            validateCondition(manga.chapters.all { it.hasValidBookmarkVersion() }, "bookmark_version")
             TrackerRestorePolicy.validate(manga.tracking)
             // An old and a new reader must not resolve the same tracker row to different titles.
             @Suppress("DEPRECATION")

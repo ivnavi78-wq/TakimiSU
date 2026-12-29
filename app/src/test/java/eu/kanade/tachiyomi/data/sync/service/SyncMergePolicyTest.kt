@@ -51,6 +51,71 @@ class SyncMergePolicyTest {
         assertFalse(SyncMergePolicy.mergeChapter(newer, older, false).bookmark)
     }
 
+    // KMK -->
+    @Test
+    fun `a bookmark and two page turns survive in either order including replay and later removal`() {
+        val mark = BackupChapter("same", "one", bookmark = true, bookmarkVersion = 1)
+        val pages = BackupChapter("same", "one", lastPageRead = 2, version = 2)
+        val removal = BackupChapter("same", "one", bookmarkVersion = 2)
+        val read = BackupChapter("same", "one", lastPageRead = 12, read = true, version = 12, bookmark = true, bookmarkVersion = 1)
+        val reset = BackupChapter("same", "one", version = 13, bookmark = true, bookmarkVersion = 1)
+
+        fun merge(a: BackupChapter, b: BackupChapter, marked: Boolean, clock: Long, progress: BackupChapter): BackupChapter {
+            val result = SyncMergePolicy.mergeChapter(a, b, false)
+            for (chapter in listOf(result, SyncMergePolicy.mergeChapter(b, a, true))) {
+                assertEquals(marked, chapter.bookmark)
+                assertEquals(clock, chapter.bookmarkVersion)
+                assertEquals(progress.version, chapter.version)
+                assertEquals(progress.lastPageRead, chapter.lastPageRead)
+                assertEquals(progress.read, chapter.read)
+            }
+            return result
+        }
+
+        val marked = merge(mark, pages, true, 1, pages)
+        val cleared = merge(marked, removal, false, 2, pages)
+        val finished = merge(cleared, read, false, 2, read)
+        val unread = merge(finished, reset, false, 2, reset)
+        for (stale in listOf(mark, removal, read, marked, cleared, finished, unread)) {
+            merge(unread, stale, false, 2, reset)
+        }
+    }
+
+    @Test
+    fun `merging three peers in any order converges on the same progress and bookmark`() {
+        fun state(c: BackupChapter) = listOf(c.read, c.lastPageRead, c.version, c.bookmark, c.bookmarkVersion)
+        fun merge(a: BackupChapter, b: BackupChapter) = SyncMergePolicy.mergeChapter(a, b, false)
+        val cases = buildList {
+            for (revision in 0L..2L) {
+                for (progress in 0L..2L) {
+                    for (marked in listOf(true, false)) {
+                        add(
+                            BackupChapter(
+                                "/same",
+                                "One",
+                                bookmark = marked,
+                                bookmarkVersion = revision,
+                                version = progress,
+                                read = marked,
+                                lastPageRead = if (marked) 3 else 7,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        for (a in cases) {
+            assertEquals(state(a), state(merge(a, a)))
+            for (b in cases) {
+                assertEquals(state(merge(a, b)), state(merge(b, a)))
+                for (c in cases) {
+                    assertEquals(state(merge(merge(a, b), c)), state(merge(a, merge(b, c))))
+                }
+            }
+        }
+    }
+    // KMK <--
+
     @Test
     fun `category remapping rejects dangling orders but permits implicit system category`() {
         val original = mapOf(7L to BackupCategory("Fixture", order = 7))

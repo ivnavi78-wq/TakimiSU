@@ -151,7 +151,17 @@ internal object SyncMergePolicy {
             name = winner.name,
             scanlator = winner.scanlator,
             read = if (tied) local.read || remote.read else winner.read,
-            bookmark = RestoreConflictPolicy.syncedBookmark(local.bookmark, local.version, remote.bookmark, remote.version),
+            // KMK -->
+            bookmark = RestoreConflictPolicy.syncedBookmark(
+                local.bookmark,
+                local.version,
+                remote.bookmark,
+                remote.version,
+                local.bookmarkVersion,
+                remote.bookmarkVersion,
+            ),
+            bookmarkVersion = maxOf(local.bookmarkVersion, remote.bookmarkVersion),
+            // KMK <--
             lastPageRead = if (tied) maxOf(local.lastPageRead, remote.lastPageRead) else winner.lastPageRead,
             dateFetch = winner.dateFetch,
             // KMK -->
