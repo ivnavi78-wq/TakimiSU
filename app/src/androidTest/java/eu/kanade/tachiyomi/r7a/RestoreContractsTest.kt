@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
@@ -24,10 +25,13 @@ import eu.kanade.tachiyomi.data.backup.models.BackupMergedMangaReference
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
+import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
+import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.sync.applyRemoteRemoval
 import eu.kanade.tachiyomi.data.sync.requireChapterExports
@@ -56,6 +60,8 @@ import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.CustomMangaRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
+import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -66,6 +72,7 @@ import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.track.repository.TrackRepository
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -1069,17 +1076,32 @@ class RestoreContractsTest {
         }
     }
 
+    private val archiveTracks = listOf(BackupTrackLink(99998, 41, 3, false), BackupTrackLink(99999, 42, 4, true))
+
+    private fun checkArchiveLinks(row: BackupManga, kept: Long, dropped: Long) {
+        check(row.categories == listOf(kept))
+        check(row.categoryLinks.sortedBy { it.removed } == listOf(BackupCategoryLink(kept, 3, false), BackupCategoryLink(dropped, 4, true)))
+        check(row.tracking.single().mediaId == 41L)
+        check(row.trackLinks.sortedBy { it.syncId } == archiveTracks)
+    }
+
     @Test
     fun seedNativeRotation() = runBlocking {
         val url = "/archive"
+        val shelves = listOf(BackupCategory("Kept shelf", 81), BackupCategory("Dropped shelf", 82))
+        CategoriesRestorer()(shelves)
         val row = BackupManga(
             source,
             url,
             "rotation",
             chapters = listOf(BackupChapter("/c", "first", bookmark = true)),
             history = listOf(BackupHistory("/c", 50000, 200)),
+            categories = listOf(81),
+            categoryLinks = listOf(BackupCategoryLink(81, 3, false), BackupCategoryLink(82, 4, true)),
+            tracking = listOf(BackupTracking(99998, 3, mediaId = 41, title = "Current")),
+            trackLinks = archiveTracks,
         )
-        import(row)
+        MangaRestorer(false).restore(row, shelves)
         val owner = title(url)
         val creator = MangaBackupCreator()
         repeat(32) { bits ->
@@ -1092,6 +1114,8 @@ class RestoreContractsTest {
             )
             val saved = creator(listOf(owner, owner), options).single()
             check(saved.chapters.isNotEmpty() == options.chapters && saved.history.isNotEmpty() == options.history)
+            check(saved.categories.isNotEmpty() == options.categories && saved.categoryLinks.isNotEmpty() == options.categories)
+            check(saved.tracking.isNotEmpty() == options.tracking && saved.trackLinks.isNotEmpty() == options.tracking)
         }
         execute("UPDATE mangas SET url = '/changed' WHERE _id = ${owner.id}")
         check(runCatching { creator(listOf(owner), BackupOptions()) }.isFailure)
@@ -1137,11 +1161,38 @@ class RestoreContractsTest {
         val saved = decoder.decode(Uri.parse(paths.last()))
         val restored = saved.backupManga.single { it.url == "/archive" }
         check(restored.history.single().readDuration == 200L && restored.chapters.single().bookmark)
-        val id = title("/archive").id
-        execute("DELETE FROM mangas WHERE _id = $id")
+        val manual = decoder.decode(Uri.fromFile(previous))
+        for (archive in listOf(manual, saved)) {
+            val orders = archive.backupCategories.associate { it.name to it.order }
+            checkArchiveLinks(archive.backupManga.single { it.url == "/archive" }, orders.getValue("Kept shelf"), orders.getValue("Dropped shelf"))
+        }
         val restorer = BackupRestorer(context, BackupNotifier(context), false)
+        suspend fun exported() = MangaBackupCreator()(listOf(title("/archive")), BackupOptions()).single()
+        execute("DELETE FROM mangas WHERE _id = ${title("/archive").id}")
+        check(restorer.restore(manual, RestoreOptions(categories = false), notifyCompletion = false) == 0)
+        val withoutShelves = exported()
+        check(withoutShelves.categories.isEmpty() && withoutShelves.categoryLinks.isEmpty())
+        check(withoutShelves.trackLinks.sortedBy { it.syncId } == archiveTracks)
+
+        // Recreate the two shelves after other category inserts. Both local IDs and orders change.
+        execute("DELETE FROM mangas WHERE _id = ${title("/archive").id}")
+        execute("DELETE FROM categories WHERE name IN ('Kept shelf', 'Dropped shelf')")
         check(restorer.restore(saved, RestoreOptions(), notifyCompletion = false) == 0)
-        check(chapters(title("/archive")).single().bookmark)
+        val owner = title("/archive")
+        check(chapters(owner).single().bookmark)
+        val orders = Injekt.get<GetCategories>().await().associate { it.name to it.order }
+        checkArchiveLinks(exported(), orders.getValue("Kept shelf"), orders.getValue("Dropped shelf"))
+
+        // Replaying the older manual file must preserve a subsequent local removal.
+        Injekt.get<SetMangaCategories>().awaitStrict(owner.id, emptyList())
+        Injekt.get<TrackRepository>().delete(owner.id, 99998)
+        repeat(2) {
+            check(restorer.restore(manual, RestoreOptions(), notifyCompletion = false) == 0)
+            val copy = exported()
+            check(copy.categories.isEmpty() && copy.tracking.isEmpty())
+            check(copy.categoryLinks.size == 2 && copy.categoryLinks.all { it.removed && it.revision == 4L })
+            check(copy.trackLinks.sortedBy { it.syncId } == archiveTracks.map { it.copy(removed = true, revision = 4) })
+        }
     }
 }
 // KMK <--

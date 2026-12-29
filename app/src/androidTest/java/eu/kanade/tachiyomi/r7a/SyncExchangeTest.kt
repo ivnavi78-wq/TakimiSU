@@ -10,10 +10,12 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
@@ -298,6 +300,20 @@ class SyncExchangeTest {
                 chapters = listOf(BackupChapter("/c", "One", read = true, bookmark = true, version = 2, bookmarkVersion = 3)),
                 history = listOf(BackupHistory("/c", 50000, 200, listOf(BackupReadingSession("repeat", 50000, 150)))),
                 tracking = listOf(BackupTracking(99999, 3, mediaId = 11, title = "Fixture", lastChapterRead = 4F)),
+                categoryLinks = listOf(BackupCategoryLink(1, 3, false)),
+                trackLinks = listOf(BackupTrackLink(99999, 11, 3, false)),
+            ),
+            categories,
+        )
+        MangaRestorer(true).restore(
+            BackupManga(
+                source,
+                "/unlinked",
+                "Unlinked",
+                version = 4,
+                favoriteModifiedAt = 500,
+                categoryLinks = listOf(BackupCategoryLink(1, 4, true)),
+                trackLinks = listOf(BackupTrackLink(99999, 11, 4, true)),
             ),
             categories,
         )
@@ -315,7 +331,10 @@ class SyncExchangeTest {
         suspend fun progress() = Injekt.get<GetTracks>().awaitStrict(id).single().lastChapterRead
         check(progress() == 4.0)
         val driver = Injekt.get<SqlDriver>()
-        val tables = listOf("mangas", "chapters", "history", "reading_sessions", "manga_sync", "categories", "mangas_categories")
+        val tables = listOf(
+            "mangas", "chapters", "history", "reading_sessions", "manga_sync", "categories", "mangas_categories",
+            "category_link_state", "track_link_state",
+        )
         val operations = listOf("INSERT", "UPDATE", "DELETE")
         fun sql(statement: String) {
             driver.execute(null, statement, 0).value
@@ -326,6 +345,22 @@ class SyncExchangeTest {
                 QueryResult.Value(checkNotNull(rows.getString(0)))
             }, 0).value
         }
+        val removedId = checkNotNull(owner("/unlinked")).id
+        val ids = listOf(id, removedId)
+        suspend fun checkLinks(categoryRevision: Long, trackRevision: Long) = db.await {
+            val categoriesByOwner = sync_linksQueries.getCategoryLinks(ids).executeAsList().associateBy { it.manga_id }
+            val tracksByOwner = sync_linksQueries.getTrackLinks(ids).executeAsList().associateBy { it.manga_id }
+            for (owner in ids) {
+                val removed = owner == removedId
+                val offset = if (removed) 1L else 0L
+                val category = categoriesByOwner.getValue(owner)
+                check(category.removed == removed && category.revision == categoryRevision + offset)
+                val track = tracksByOwner.getValue(owner)
+                check(track.removed == removed && track.revision == trackRevision + offset)
+                check(track.sync_id == 99999L && track.remote_id == 11L)
+            }
+        }
+        checkLinks(3, 3)
         // Database triggers cover all pooled connections and detect UPDATE even when values are unchanged.
         db.await(true) {
             sql("CREATE TABLE sync_write_probe(event TEXT NOT NULL)")
@@ -358,6 +393,41 @@ class SyncExchangeTest {
                 check(changes.isEmpty()) { "Unchanged sync mask $mask wrote $changes" }
                 check(edits.getRevisionStrict(id) == revision)
             }
+            // Replace only the clocks with an older copy during each guard. Neither value list changes.
+            suspend fun staleDuring(stage: SyncStage, table: String) {
+                val stamp = sync.lastSyncTimestamp().get()
+                val failure = runCatching {
+                    manager.syncData { step ->
+                        if (stage == step) sql("UPDATE $table SET revision = revision - 2 WHERE manga_id IN ($id, $removedId)")
+                    }
+                }.exceptionOrNull()
+                check(failure is IllegalStateException && failure.message == "Local sync state changed; retry required")
+                check(sync.lastSyncTimestamp().get() == stamp)
+                check(writes() == "${table}_UPDATE,${table}_UPDATE")
+                db.await(true) { sql("DELETE FROM sync_write_probe") }
+            }
+            staleDuring(SyncStage.PRE_UPLOAD_CHECK, "category_link_state")
+            staleDuring(SyncStage.POST_UPLOAD_CHECK, "track_link_state")
+            // Disabled sections must retain both the cloud copy and the older local revisions.
+            sync.setSyncSettings(full.copy(categories = false, tracking = false))
+            exchange()
+            checkLinks(1, 1)
+            check(writes().isEmpty())
+            sync.setSyncSettings(full.copy(tracking = false))
+            exchange()
+            checkLinks(3, 1)
+            check("track_link_state" !in writes() && "mangas_categories" !in writes())
+            db.await(true) { sql("DELETE FROM sync_write_probe") }
+            sync.setSyncSettings(full.copy(categories = false))
+            exchange()
+            checkLinks(3, 3)
+            check("category_link_state" !in writes() && "manga_sync" !in writes())
+            db.await(true) { sql("DELETE FROM sync_write_probe") }
+            sync.setSyncSettings(full)
+            exchange()
+            checkLinks(3, 3)
+            check(writes().isEmpty())
+
             // The value and progress already match. Only the independent revision from the server is newer.
             suspend fun release() = Injekt.get<GetChaptersByMangaId>().awaitStrict(id).single()
             val before = release()

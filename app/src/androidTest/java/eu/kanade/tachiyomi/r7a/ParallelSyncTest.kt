@@ -8,10 +8,12 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
@@ -27,6 +29,7 @@ import okhttp3.Request
 import org.junit.Test
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -34,6 +37,7 @@ import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.track.interactor.GetTracks
+import tachiyomi.domain.track.repository.TrackRepository
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -57,6 +61,9 @@ class ParallelSyncTest {
     private val db = Injekt.get<DatabaseHandler>()
     private val history = Injekt.get<HistoryRepository>()
     private val chapters = Injekt.get<ChapterRepository>()
+    private val categories = Injekt.get<GetCategories>()
+    private val setCategories = Injekt.get<SetMangaCategories>()
+    private val tracks = Injekt.get<TrackRepository>()
     private val bookmarkUrl = "/bookmarks"
     private val historyUrl = "/retained"
     private val historyChapter = "/retained/1"
@@ -330,20 +337,57 @@ class ParallelSyncTest {
         val localTime = System.currentTimeMillis().coerceAtLeast(clearedAt + 1L)
         if (first) history.recordReadingSession(HistoryUpdate(historyChapterId, Date(localTime), 700, "after"))
         // Reuse the normal exchange in both directions. The old B test has no extra rendezvous.
-        categoryMoveAndRebind()
+        val legacyLinks = categoryMoveAndRebind()
         val newTime = if (first) localTime else checkNotNull(history.getHistoryByMangaId(historyOwner).single().readAt).time
         check(newTime > oldSessions.last().endedAtMillis)
         val fresh = BackupReadingSession("after", newTime, 700)
         checkLocalHistory(historyOwner, historyChapterId, retained + fresh, 1_200)
         val peerSessions = if (first) oldSessions + fresh else listOf(fresh)
-        selectionMatrix(peerSessions, legacyPeer)
+        selectionMatrix(peerSessions, legacyPeer, legacyLinks)
         Log.i("R7A-check", "history reset PASS local_sessions=${retained.size + 1} peer_sessions=${peerSessions.size}")
         File(context.filesDir, "peer-result.txt").writeText("peer=$role masks=64 repeat_ms=${elapsed.joinToString(",")}\n")
     }
 
-    private suspend fun categoryMoveAndRebind() {
+    private suspend fun seedLinks(url: String): Long {
+        MangaRestorer(true).restore(
+            BackupManga(
+                source,
+                url,
+                "Links",
+                version = 1,
+                favoriteModifiedAt = 405,
+                chapters = listOf(BackupChapter("$url/1", "One", version = 1)),
+            ),
+            emptyList(),
+        )
+        val id = checkNotNull(owner(url)).id
+        val from = categories.await().single { it.name == "From" }.id
+        setCategories.awaitStrict(id, listOf(from))
+        val track = BackupTracking(99999, 3, mediaId = 44, title = "Links").getTrackImpl().copy(mangaId = id)
+        tracks.insert(track)
+        if (!first) {
+            val chapter = Injekt.get<GetChaptersByMangaId>().awaitStrict(id).single()
+            for (page in 1L..2L) chapters.update(ChapterUpdate(chapter.id, lastPageRead = page))
+            // Updating progress must not create a new association or block a concurrent unlink.
+            tracks.insert(track.copy(lastChapterRead = 5.0))
+        }
+        return id
+    }
+
+    private suspend fun disconnect(id: Long) {
+        setCategories.awaitStrict(id, emptyList())
+        tracks.delete(id, 99999)
+        check(categories.await(id).isEmpty() && tracks.getTracksByMangaId(id).isEmpty())
+    }
+
+    private suspend fun categoryMoveAndRebind(): Boolean {
         sync.setSyncSettings(options.copy(readEntries = true, categories = true, tracking = true))
-        val shelves = listOf(BackupCategory("Move-$role", order = 1, id = 7))
+        // Orders and IDs for the same two names are deliberately reversed on B.
+        val shelves = listOf(
+            BackupCategory("Move-$role", order = 1, id = 7),
+            BackupCategory("From", order = if (first) 2 else 3, id = 8),
+            BackupCategory("To", order = if (first) 3 else 2, id = 9),
+        )
         CategoriesRestorer()(shelves)
         suspend fun attach(remote: Long, version: Long) {
             MangaRestorer(true).restore(
@@ -362,24 +406,88 @@ class ParallelSyncTest {
         attach(if (first) 11 else 22, if (first) 1 else 2)
         val id = checkNotNull(owner("/binding")).id
         suspend fun binding() = Injekt.get<GetTracks>().awaitStrict(id).single().remoteId
-        check(Injekt.get<GetCategories>().await(id).single().name == "Move-$role")
-        if (first) exchange()
+        check(categories.await(id).single().name == "Move-$role")
+        val moved = seedLinks("/moved")
+        val cleared = seedLinks("/cleared")
+        if (first) {
+            setCategories.awaitStrict(moved, listOf(categories.await().single { it.name == "To" }.id))
+            disconnect(cleared)
+            // B receives this active binding. A removes it before reading B's stale snapshot.
+            val stale = seedLinks("/stale")
+            exchange()
+            disconnect(stale)
+        }
         barrier("binding-created")
         if (!first) {
             val stamp = sync.lastSyncTimestamp().get()
             val failure = runCatching { manager.syncData() }.exceptionOrNull()
             check(failure is IllegalStateException && failure.message == "Conflicting tracker binding")
             check(sync.lastSyncTimestamp().get() == stamp && binding() == 22L)
-            // Simulate explicit reconciliation. A local disconnection is not a remote deletion.
+            // Reconcile the old, unversioned fixture without synthesizing a new user action.
             db.await(true) { manga_syncQueries.delete(id, 99999L) }
             attach(11, 3)
             exchange()
         }
         barrier("binding-reconciled")
-        if (first) exchange()
+        if (first) {
+            val previous = pull("shared/$role")
+            val stale = previous.backupManga.single { it.url == "/stale" }
+            check(stale.categories.size == 1 && stale.tracking.single().mediaId == 44L)
+            val legacy = mixed && previous.backupManga.single { it.url == "/moved" }.chapters.single().lastPageRead == 0L
+            check(stale.categoryLinks.isEmpty() == legacy && stale.trackLinks.isEmpty() == legacy)
+            exchange()
+            val local = checkNotNull(owner("/stale")).id
+            check(categories.await(local).isEmpty() && tracks.getTracksByMangaId(local).isEmpty())
+            val current = pull("shared/$role")
+            checkPublishedLinks(current, sync.getSyncSettings(), legacyWriter = false)
+            val sent = current.backupManga.single { it.url == "/stale" }
+            check(sent.categories.isEmpty() && sent.tracking.isEmpty())
+            check(sent.categoryLinks.single().let { it.removed && it.revision == 2L })
+            check(sent.trackLinks.single() == BackupTrackLink(99999, 44, 2, true))
+        }
         check(binding() == 11L)
-        check(Injekt.get<GetCategories>().await(id).single().name == "Move-b")
+        check(categories.await(id).single().name == "Move-b")
+        check(categories.await(moved).single().name == "To")
+        check(categories.await(cleared).isEmpty() && tracks.getTracksByMangaId(cleared).isEmpty())
+        // The #226 test never turns these pages and its writer drops unknown link fields.
+        suspend fun page(owner: Long) = Injekt.get<GetChaptersByMangaId>().awaitStrict(owner).single().lastPageRead
+        val legacyLinks = first && mixed && page(moved) == 0L
+        val expectedPage = if (legacyLinks) 0L else 2L
+        check(page(moved) == expectedPage && page(cleared) == expectedPage)
+        val track = tracks.getTracksByMangaId(moved).single()
+        check(track.remoteId == 44L && track.lastChapterRead == if (legacyLinks) 0.0 else 5.0)
         barrier("moved")
+        return legacyLinks
+    }
+
+    private fun checkPublishedLinks(data: Backup, selected: SyncSettings, legacyWriter: Boolean) {
+        val moved = data.backupManga.single { it.url == "/moved" }
+        val cleared = data.backupManga.single { it.url == "/cleared" }
+        check(cleared.categories.isEmpty() && cleared.tracking.isEmpty())
+        if (selected.categories) {
+            val from = data.backupCategories.single { it.name == "From" }.order
+            val to = data.backupCategories.single { it.name == "To" }.order
+            check(moved.categories == listOf(to))
+            if (!legacyWriter) {
+                val removed = BackupCategoryLink(from, 2, true)
+                check(moved.categoryLinks.sortedBy { it.removed } == listOf(BackupCategoryLink(to, 1, false), removed))
+                check(cleared.categoryLinks.single() == removed)
+            }
+        } else {
+            check(moved.categories.isEmpty())
+        }
+        if (!selected.categories || legacyWriter) check(moved.categoryLinks.isEmpty() && cleared.categoryLinks.isEmpty())
+        if (selected.tracking) {
+            check(moved.tracking.single().mediaId == 44L)
+        } else {
+            check(moved.tracking.isEmpty())
+        }
+        if (selected.tracking && !legacyWriter) {
+            check(moved.trackLinks.single() == BackupTrackLink(99999, 44, 1, false))
+            check(cleared.trackLinks.single() == BackupTrackLink(99999, 44, 2, true))
+        } else {
+            check(moved.trackLinks.isEmpty() && cleared.trackLinks.isEmpty())
+        }
     }
 
     private suspend fun checkLocalHistory(ownerId: Long, chapterId: Long, expected: List<BackupReadingSession>, duration: Long) {
@@ -408,7 +516,7 @@ class ParallelSyncTest {
         check(row.readingSessions.sortedBy { it.endedAtMillis } == expected)
     }
 
-    private suspend fun selectionMatrix(peerSessions: List<BackupReadingSession>, legacyPeer: Boolean) {
+    private suspend fun selectionMatrix(peerSessions: List<BackupReadingSession>, legacyPeer: Boolean, legacyLinks: Boolean) {
         val categories = listOf(BackupCategory("Shelf-$role", order = 1, id = 7))
         CategoriesRestorer()(categories)
         MangaRestorer(true).restore(
@@ -436,6 +544,7 @@ class ParallelSyncTest {
             exchange()
             barrier("matrix-$mask")
             val data = pull("matrix/$peer/$mask")
+            checkPublishedLinks(data, selected, legacyLinks)
             // The older B has no new assertions. Its own fresh uploads still prove what it persisted.
             if (selected.history) {
                 checkSharedHistory(data.backupManga, peerSessions, 1_200)
