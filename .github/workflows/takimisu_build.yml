@@ -1,5 +1,5 @@
 name: TakimiSU Build
-# Verify tracker replacements and stale copies of formerly linked works in schema 57.
+# Exercise category renames, removals and upgrade compatibility with schema 58.
 # Check installed permissions on all five signed APKs, including merged library manifests.
 # Exercise paginated sources, shared suggestion searches and rapid reader fallback.
 # Cover both ReManga APIs, guest 404s, and foreground searches during a background scan.

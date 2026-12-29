@@ -8,9 +8,12 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryRemoval
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -40,6 +43,9 @@ import org.junit.Test
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.data.DatabaseHandler
+import tachiyomi.domain.category.interactor.CreateCategoryWithName
+import tachiyomi.domain.category.interactor.DeleteCategory
+import tachiyomi.domain.category.interactor.RenameCategory
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.history.repository.HistoryRepository
@@ -103,6 +109,15 @@ class SyncExchangeTest {
         check(result.conflictTitles == 0 && result.deferredHistory == 0 && sync.lastSyncTimestamp().get() > 0)
     }
 
+    private val client = OkHttpClient.Builder().followRedirects(false).build()
+
+    private suspend fun published(): Backup {
+        val request = Request.Builder().url("$host/api/sync/content")
+            .header("X-API-Token", "synthetic-sync-credential").build()
+        val (stored) = SyncHttpPolicy.pull(client.newCall(request), Injekt.get<ProtoBuf>(), SyncHttpPolicy.Protocol.SYNCYOMI) {}
+        return checkNotNull(stored?.backup)
+    }
+
     @Test
     fun sendFirstSnapshot() = runBlocking(Dispatchers.IO) {
         configure()
@@ -119,12 +134,7 @@ class SyncExchangeTest {
         exchange()
         check(store.getString(Preference.appStateKey("unique_device_id"), "").get().isEmpty())
         // Inspect what was actually stored by the server, including a positive control.
-        val request = Request.Builder().url("$host/api/sync/content")
-            .header("X-API-Token", "synthetic-sync-credential")
-            .build()
-        val client = OkHttpClient.Builder().followRedirects(false).build()
-        val (stored) = SyncHttpPolicy.pull(client.newCall(request), Injekt.get<ProtoBuf>(), SyncHttpPolicy.Protocol.SYNCYOMI) {}
-        val received = checkNotNull(stored?.backup)
+        val received = published()
         val keys = received.backupPreferences.map { it.key }
         check("reader_fixture" in keys && "pref_connections_password_42" !in keys && "webdav_password" !in keys)
         check(keys.none { Preference.isPrivate(it) || Preference.isAppState(it) || it.startsWith("connection_") || it.startsWith("sync_") })
@@ -291,7 +301,8 @@ class SyncExchangeTest {
             customInfo = true,
         )
         sync.setSyncSettings(full)
-        val categories = listOf(BackupCategory("Repeated", order = 1, id = 7))
+        val key = "5".repeat(32)
+        val categories = listOf(BackupCategory("Repeated", order = 1, id = 7, syncKey = key, revision = 7))
         CategoriesRestorer()(categories)
         MangaRestorer(true).restore(
             BackupManga(
@@ -333,7 +344,7 @@ class SyncExchangeTest {
         val driver = Injekt.get<SqlDriver>()
         val tables = listOf(
             "mangas", "chapters", "history", "reading_sessions", "manga_sync", "categories", "mangas_categories",
-            "category_link_state", "track_link_state",
+            "category_identity", "category_id_reservation", "category_link_state", "track_link_state",
         )
         val operations = listOf("INSERT", "UPDATE", "DELETE")
         fun sql(statement: String) {
@@ -347,7 +358,9 @@ class SyncExchangeTest {
         }
         val removedId = checkNotNull(owner("/unlinked")).id
         val ids = listOf(id, removedId)
-        suspend fun checkLinks(categoryRevision: Long, trackRevision: Long) = db.await {
+        suspend fun checkLinks(categoryRevision: Long, trackRevision: Long, shelfRevision: Long = 7) = db.await {
+            val definition = category_identityQueries.getIdentities().executeAsList().single { it.sync_key == key }
+            check(definition.revision == shelfRevision)
             val categoriesByOwner = sync_linksQueries.getCategoryLinks(ids).executeAsList().associateBy { it.manga_id }
             val tracksByMedia = sync_linksQueries.getTrackLinks(ids).executeAsList().associateBy { it.manga_id to it.remote_id }
             val previous = tracksByMedia.getValue(id to 22L)
@@ -356,6 +369,7 @@ class SyncExchangeTest {
                 val removed = owner == removedId
                 val offset = if (removed) 1L else 0L
                 val category = categoriesByOwner.getValue(owner)
+                check(category.category_id == definition.category_id)
                 check(category.removed == removed && category.revision == categoryRevision + offset)
                 val track = tracksByMedia.getValue(owner to 11L)
                 check(track.sync_id == 99999L && track.removed == removed && track.revision == trackRevision + offset)
@@ -394,12 +408,12 @@ class SyncExchangeTest {
                 check(changes.isEmpty()) { "Unchanged sync mask $mask wrote $changes" }
                 check(edits.getRevisionStrict(id) == revision)
             }
-            // Replace only the clocks with an older copy during each guard. Neither value list changes.
-            suspend fun staleDuring(stage: SyncStage, table: String, rows: Int) {
+            // Replace only the clocks with an older copy during each guard. The values themselves are unchanged.
+            suspend fun staleDuring(stage: SyncStage, table: String, rows: Int, where: String = "manga_id IN ($id, $removedId)") {
                 val stamp = sync.lastSyncTimestamp().get()
                 val failure = runCatching {
                     manager.syncData { step ->
-                        if (stage == step) sql("UPDATE $table SET revision = revision - 2 WHERE manga_id IN ($id, $removedId)")
+                        if (stage == step) sql("UPDATE $table SET revision = revision - 2 WHERE $where")
                     }
                 }.exceptionOrNull()
                 check(failure is IllegalStateException && failure.message == "Local sync state changed; retry required")
@@ -407,12 +421,13 @@ class SyncExchangeTest {
                 check(writes().split(',') == List(rows) { "${table}_UPDATE" })
                 db.await(true) { sql("DELETE FROM sync_write_probe") }
             }
+            staleDuring(SyncStage.PRE_UPLOAD_CHECK, "category_identity", rows = 1, where = "sync_key = '$key'")
             staleDuring(SyncStage.PRE_UPLOAD_CHECK, "category_link_state", rows = 2)
             staleDuring(SyncStage.POST_UPLOAD_CHECK, "track_link_state", rows = 3)
             // Disabled sections must retain both the cloud copy and the older local revisions.
             sync.setSyncSettings(full.copy(categories = false, tracking = false))
             exchange()
-            checkLinks(1, 1)
+            checkLinks(1, 1, shelfRevision = 5)
             check(writes().isEmpty())
             sync.setSyncSettings(full.copy(tracking = false))
             exchange()
@@ -462,6 +477,12 @@ class SyncExchangeTest {
             exchange()
             check(writes().isEmpty())
 
+            verifyDefinitionSelection()
+            db.await(true) { sql("DELETE FROM sync_write_probe") }
+            exchange()
+            check(writes().isEmpty()) { "Replaying the removal rewrote category state" }
+            checkLinks(3, 3)
+
             verifyLocalHistoryReset(id, saved) {
                 db.await(true) { sql("DELETE FROM sync_write_probe") }
                 exchange()
@@ -473,6 +494,46 @@ class SyncExchangeTest {
                 sql("DROP TABLE sync_write_probe")
             }
         }
+    }
+
+    private suspend fun verifyDefinitionSelection() {
+        val full = sync.getSyncSettings()
+        val excluded = full.copy(categories = false)
+        val create = Injekt.get<CreateCategoryWithName>()
+        val export = CategoriesBackupCreator()
+        check(create.await("Temporary") is CreateCategoryWithName.Result.Success)
+        val original = export().single { it.name == "Temporary" }
+        check(original.revision == 1L && original.syncKey.matches(Regex("[a-f0-9]{32}")))
+        exchange()
+        suspend fun checkOriginal(name: String, revision: Long) {
+            val snapshot = published()
+            val row = snapshot.backupCategories.single { it.syncKey == original.syncKey }
+            check(row.name == name && row.revision == revision && snapshot.categoryRemovals.isEmpty())
+        }
+        checkOriginal("Temporary", 1)
+        sync.setSyncSettings(excluded)
+        check(Injekt.get<RenameCategory>().await(original.id, "Renamed") == RenameCategory.Result.Success)
+        exchange()
+        checkOriginal("Temporary", 1)
+        check(export().single { it.id == original.id }.let { it.name == "Renamed" && it.revision == 2L && it.syncKey == original.syncKey })
+        sync.setSyncSettings(full)
+        exchange()
+        checkOriginal("Renamed", 2)
+
+        // Reuse the name while this section is disabled. Only the old shelf should be visible to the peer.
+        sync.setSyncSettings(excluded)
+        check(Injekt.get<DeleteCategory>().await(original.id) == DeleteCategory.Result.Success)
+        check(create.await("Renamed") is CreateCategoryWithName.Result.Success)
+        val replacement = export().single { it.name == "Renamed" }
+        check(replacement.id != original.id && replacement.syncKey != original.syncKey && replacement.revision == 1L)
+        exchange()
+        checkOriginal("Renamed", 2)
+        sync.setSyncSettings(full)
+        exchange()
+        val uploaded = published()
+        check(uploaded.categoryRemovals.single() == BackupCategoryRemoval(original.syncKey, 3))
+        check(uploaded.backupCategories.single { it.name == "Renamed" }.syncKey == replacement.syncKey)
+        check(export().single { it.name == "Renamed" }.id == replacement.id)
     }
 
     private suspend fun verifyLocalHistoryReset(id: Long, archived: BackupManga, unchangedExchange: suspend () -> Unit) {
@@ -509,10 +570,7 @@ class SyncExchangeTest {
         repeat(2) { exchange() }
         check(history.getHistoryByMangaId(id).single() == reset)
         check(history.getReadingSessions(setOf(id)).isEmpty())
-        val request = Request.Builder().url("$host/api/sync/content")
-            .header("X-API-Token", "synthetic-sync-credential").build()
-        val (stored) = SyncHttpPolicy.pull(OkHttpClient().newCall(request), Injekt.get<ProtoBuf>(), SyncHttpPolicy.Protocol.SYNCYOMI) {}
-        check(checkNotNull(stored?.backup).backupManga.single { it.url == "/repeat" }.history == archived.history)
+        check(published().backupManga.single { it.url == "/repeat" }.history == archived.history)
 
         // Explicit restore is allowed and a subsequent sync must leave it intact.
         importArchive()

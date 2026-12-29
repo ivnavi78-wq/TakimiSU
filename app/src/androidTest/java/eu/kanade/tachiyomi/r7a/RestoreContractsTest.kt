@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
@@ -61,11 +62,13 @@ import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.CustomMangaRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.interactor.RenameCategory
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.model.HistoryUpdate
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
@@ -1079,6 +1082,18 @@ class RestoreContractsTest {
     // The later removal of media 42 must not affect the current binding to 41 on the same service.
     private val archiveTracks = listOf(BackupTrackLink(99998, 41, 3, false), BackupTrackLink(99998, 42, 4, true))
 
+    private fun archiveShelves() = listOf(
+        BackupCategory("Kept shelf", 81, syncKey = "c".repeat(32), revision = 5),
+        BackupCategory("Dropped shelf", 82, syncKey = "d".repeat(32), revision = 6),
+    )
+
+    private fun checkArchiveShelves(categories: List<BackupCategory>) {
+        for (expected in archiveShelves()) {
+            val saved = categories.single { it.syncKey == expected.syncKey }
+            check(saved.name == expected.name && saved.revision == expected.revision)
+        }
+    }
+
     private fun checkArchiveLinks(row: BackupManga, kept: Long, dropped: Long) {
         check(row.categories == listOf(kept))
         check(row.categoryLinks.sortedBy { it.removed } == listOf(BackupCategoryLink(kept, 3, false), BackupCategoryLink(dropped, 4, true)))
@@ -1089,7 +1104,7 @@ class RestoreContractsTest {
     @Test
     fun seedNativeRotation() = runBlocking {
         val url = "/archive"
-        val shelves = listOf(BackupCategory("Kept shelf", 81), BackupCategory("Dropped shelf", 82))
+        val shelves = archiveShelves()
         CategoriesRestorer()(shelves)
         val row = BackupManga(
             source,
@@ -1104,6 +1119,8 @@ class RestoreContractsTest {
         )
         MangaRestorer(false).restore(row, shelves)
         val owner = title(url)
+        val kept = Injekt.get<GetCategories>().await(owner.id).single()
+        Injekt.get<LibraryPreferences>().defaultCategory().set(kept.id.toInt())
         val creator = MangaBackupCreator()
         repeat(32) { bits ->
             val options = BackupOptions(
@@ -1164,31 +1181,64 @@ class RestoreContractsTest {
         check(restored.history.single().readDuration == 200L && restored.chapters.single().bookmark)
         val manual = decoder.decode(Uri.fromFile(previous))
         for (archive in listOf(manual, saved)) {
+            checkArchiveShelves(archive.backupCategories)
+            check(archive.categoryRemovals.isEmpty())
             val orders = archive.backupCategories.associate { it.name to it.order }
             checkArchiveLinks(archive.backupManga.single { it.url == "/archive" }, orders.getValue("Kept shelf"), orders.getValue("Dropped shelf"))
         }
         val restorer = BackupRestorer(context, BackupNotifier(context), false)
         suspend fun exported() = MangaBackupCreator()(listOf(title("/archive")), BackupOptions()).single()
         execute("DELETE FROM mangas WHERE _id = ${title("/archive").id}")
+        // Simulate a destination with unrelated local IDs and no previous deletion for these keys.
+        val keys = archiveShelves().map { it.syncKey }.toSet()
+        val names = archiveShelves().map { it.name }.toSet()
+        val oldIds = manual.backupCategories.filter { it.syncKey in keys }.map { it.id }
+        val defaultCategory = Injekt.get<LibraryPreferences>().defaultCategory()
+        defaultCategory.delete()
+        execute("DELETE FROM category_identity WHERE category_id IN (${oldIds.joinToString()})")
+        execute("DELETE FROM categories WHERE _id IN (${oldIds.joinToString()})")
         check(restorer.restore(manual, RestoreOptions(categories = false), notifyCompletion = false) == 0)
+        val exportShelves = CategoriesBackupCreator()
+        check(defaultCategory.get() == -1)
+        check(exportShelves().none { it.syncKey in keys || it.name in names })
         val withoutShelves = exported()
         check(withoutShelves.categories.isEmpty() && withoutShelves.categoryLinks.isEmpty())
         check(withoutShelves.trackLinks.sortedBy { it.mediaId } == archiveTracks)
 
         // Recreate the two shelves after other category inserts. Both local IDs and orders change.
         execute("DELETE FROM mangas WHERE _id = ${title("/archive").id}")
-        execute("DELETE FROM categories WHERE name IN ('Kept shelf', 'Dropped shelf')")
+        check(restorer.restore(manual, RestoreOptions(), notifyCompletion = false) == 0)
+        val recreated = exportShelves()
+        checkArchiveShelves(recreated)
+        check(recreated.none { it.syncKey in keys && it.id in oldIds })
+        val kept = recreated.single { it.name == "Kept shelf" }
+        check(defaultCategory.get().toLong() == kept.id)
         check(restorer.restore(saved, RestoreOptions(), notifyCompletion = false) == 0)
         val owner = title("/archive")
         check(chapters(owner).single().bookmark)
         val orders = Injekt.get<GetCategories>().await().associate { it.name to it.order }
         checkArchiveLinks(exported(), orders.getValue("Kept shelf"), orders.getValue("Dropped shelf"))
 
+        // The old name is no longer authoritative. A replay must point to the same renamed shelf.
+        defaultCategory.delete()
+        check(Injekt.get<RenameCategory>().await(kept.id, "Local shelf") == RenameCategory.Result.Success)
+        suspend fun checkRenamed() {
+            val all = exportShelves()
+            check(all.none { it.name == kept.name })
+            val renamed = all.single { it.syncKey == kept.syncKey }
+            check(renamed.id == kept.id && renamed.name == "Local shelf" && renamed.revision == kept.revision + 1)
+            check(defaultCategory.get().toLong() == kept.id)
+        }
+        check(restorer.restore(manual, RestoreOptions(), notifyCompletion = false) == 0)
+        checkRenamed()
+        check(Injekt.get<GetCategories>().await(owner.id).single().id == kept.id)
+
         // Replaying the older manual file must preserve a subsequent local removal.
         Injekt.get<SetMangaCategories>().awaitStrict(owner.id, emptyList())
         Injekt.get<TrackRepository>().delete(owner.id, 99998)
         repeat(2) {
             check(restorer.restore(manual, RestoreOptions(), notifyCompletion = false) == 0)
+            checkRenamed()
             val copy = exported()
             check(copy.categories.isEmpty() && copy.tracking.isEmpty())
             check(copy.categoryLinks.size == 2 && copy.categoryLinks.all { it.removed && it.revision == 4L })
