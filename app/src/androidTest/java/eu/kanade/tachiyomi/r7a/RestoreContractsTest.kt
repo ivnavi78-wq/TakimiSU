@@ -57,6 +57,8 @@ import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.CustomMangaRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
@@ -119,8 +121,21 @@ class RestoreContractsTest {
         import(row, true)
         val reset = chapters(owner).single()
         check(!reset.read && !reset.bookmark && reset.lastPageRead == 0L && reset.version == 13L && reset.dateUpload == 75L)
-        execute("UPDATE chapters SET bookmark = 1 WHERE _id = ${reset.id}")
-        check(chapters(owner).single().version == 14L)
+        check(reset.bookmarkVersion == 0L)
+        val repo = Injekt.get<ChapterRepository>()
+        val initial = title(url).version
+        repeat(2) { repo.update(ChapterUpdate(reset.id, bookmark = true)) }
+        val marked = chapters(owner).single()
+        check(marked.bookmark && marked.bookmarkVersion == 1L && marked.version == 13L)
+        check(title(url).version == initial + 1)
+        repo.update(ChapterUpdate(reset.id, bookmark = false))
+        val cleared = chapters(owner).single()
+        check(!cleared.bookmark && cleared.bookmarkVersion == 2L && cleared.version == 13L)
+        // An incomplete source response must not erase the removal before the next export.
+        repo.applySourceRefresh(owner, listOf(cleared), listOf(cleared.id), emptyList(), emptyList())
+        check(chapters(owner).single() == cleared)
+        val exported = MangaBackupCreator()(listOf(owner), BackupOptions()).single().chapters.single()
+        check(!exported.bookmark && exported.bookmarkVersion == 2L && exported.version == 13L)
     }
 
     @Test
@@ -338,6 +353,7 @@ class RestoreContractsTest {
             "date_upload = date_upload + 50",
             "source_order = source_order + 1",
             "memo = CAST('{}' AS BLOB)",
+            "bookmark_version = bookmark_version + 1",
         )
         for (change in fields) {
             val failure = runCatching {

@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreateJob
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.create.BackupRotationTarget
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.openBackupOutput
 import eu.kanade.tachiyomi.data.backup.restore.RestoreMutationGate
@@ -129,7 +130,12 @@ class BackupPublicationTest {
     fun providerCommitAndRotation() = runBlocking<Unit> {
         grants("r7a.export")
         try {
-            MangaRestorer(false).restore(BackupManga(7689123L, "/publication", "SAF"), emptyList())
+            val releases = listOf(
+                BackupChapter("/pinned", "One", bookmark = true, bookmarkVersion = 3),
+                BackupChapter("/removed", "Two", bookmark = false, bookmarkVersion = 4),
+                BackupChapter("/legacy", "Three", bookmark = true),
+            )
+            MangaRestorer(false).restore(BackupManga(7689123L, "/publication", "SAF", chapters = releases), emptyList())
             val creator = BackupCreator(context, false)
             creator.backup(document("previous"), BackupOptions())
             fun contents(id: String) = checkNotNull(resolver.openInputStream(document(id))).use { it.readBytes() }
@@ -147,7 +153,12 @@ class BackupPublicationTest {
             check(contents("previous").contentEquals(previous))
             publish("native", WorkInfo.State.SUCCEEDED)
             for (id in listOf("previous", "native")) {
-                check(BackupDecoder(context).decode(document(id)).backupManga.any { it.url == "/publication" })
+                val saved = BackupDecoder(context).decode(document(id)).backupManga.single { it.url == "/publication" }
+                check(saved.chapters.size == releases.size)
+                for (original in releases) {
+                    val stored = saved.chapters.single { it.url == original.url }
+                    check(stored.bookmark == original.bookmark && stored.bookmarkVersion == original.bookmarkVersion)
+                }
             }
             rotationRace()
         } finally {

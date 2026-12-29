@@ -295,7 +295,7 @@ class SyncExchangeTest {
             BackupManga(
                 source, "/repeat", "Repeated", version = 4, favoriteModifiedAt = 500,
                 categories = listOf(1), customTitle = "Edited", customModifiedAt = 501,
-                chapters = listOf(BackupChapter("/c", "One", read = true, bookmark = true, version = 2)),
+                chapters = listOf(BackupChapter("/c", "One", read = true, bookmark = true, version = 2, bookmarkVersion = 3)),
                 history = listOf(BackupHistory("/c", 50000, 200, listOf(BackupReadingSession("repeat", 50000, 150)))),
                 tracking = listOf(BackupTracking(99999, 3, mediaId = 11, title = "Fixture", lastChapterRead = 4F)),
             ),
@@ -306,7 +306,7 @@ class SyncExchangeTest {
         val id = title.id
         val saved = MangaBackupCreator()(listOf(title), BackupOptions()).single()
         check(saved.history.single().readingSessions.single().id == "repeat")
-        check(saved.categories.isNotEmpty() && saved.chapters.single().bookmark)
+        check(saved.categories.isNotEmpty() && saved.chapters.single().bookmark && saved.chapters.single().bookmarkVersion == 3L)
         val outside = checkNotNull(owner("/selected-entry"))
         check(!outside.favorite && Injekt.get<GetChaptersByMangaId>().awaitStrict(outside.id).single().read)
         val edits = Injekt.get<GetCustomMangaInfo>()
@@ -358,6 +358,25 @@ class SyncExchangeTest {
                 check(changes.isEmpty()) { "Unchanged sync mask $mask wrote $changes" }
                 check(edits.getRevisionStrict(id) == revision)
             }
+            // The value and progress already match. Only the independent revision from the server is newer.
+            suspend fun release() = Injekt.get<GetChaptersByMangaId>().awaitStrict(id).single()
+            val before = release()
+            db.await(true) {
+                sql("UPDATE chapters SET bookmark_version = 1 WHERE _id = ${before.id}")
+                sql("DELETE FROM sync_write_probe")
+            }
+            sync.setSyncSettings(full.copy(chapters = false))
+            exchange()
+            check(release().bookmarkVersion == 1L && writes().isEmpty())
+            sync.setSyncSettings(full)
+            exchange()
+            val restored = release()
+            check(restored.bookmark && restored.bookmarkVersion == 3L && restored.version == before.version)
+            check("chapters_UPDATE" in writes().split(','))
+            db.await(true) { sql("DELETE FROM sync_write_probe") }
+            exchange()
+            check(release() == restored && writes().isEmpty())
+
             // Prove the probe is live and a real change is applied only when tracking is enabled.
             db.await(true) { sql("UPDATE manga_sync SET last_chapter_read = 1 WHERE manga_id = $id") }
             check(writes() == "manga_sync_UPDATE")

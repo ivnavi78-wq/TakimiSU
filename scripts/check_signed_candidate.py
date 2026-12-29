@@ -156,6 +156,24 @@ WHERE m._id BETWEEN 900001 AND 901805 AND m.favorite=1 AND m.source=798887
 """
 
 
+# On both fresh and upgraded installations check the trigger inside a discarded transaction.
+# Keep older APK and rollback observations compatible with the old schema.
+VERIFY_BOOKMARKS = """
+BEGIN IMMEDIATE;
+SELECT count(*) FROM chapters WHERE manga_id BETWEEN 900001 AND 901805 AND bookmark_version=0;
+UPDATE chapters SET bookmark=1 WHERE _id=901805001;
+SELECT bookmark,bookmark_version,version,last_page_read FROM chapters WHERE _id=901805001;
+UPDATE chapters SET last_page_read=2 WHERE _id=901805001;
+UPDATE chapters SET last_page_read=3 WHERE _id=901805001;
+SELECT bookmark,bookmark_version,version,last_page_read FROM chapters WHERE _id=901805001;
+UPDATE chapters SET bookmark=0 WHERE _id=901805001;
+SELECT bookmark,bookmark_version,version,last_page_read FROM chapters WHERE _id=901805001;
+ROLLBACK;
+SELECT bookmark,bookmark_version,version,last_page_read FROM chapters WHERE _id=901805001;
+"""
+BOOKMARK_EXPECTED = ["450000", "1|1|0|1", "1|1|2|3", "0|2|2|3", "0|0|0|1"]
+
+
 def fixture_available():
     if shell("id", "-u") != "0" or shell("command -v sqlite3 || true") != "/system/bin/sqlite3":
         return False
@@ -214,9 +232,17 @@ def inspect_library(result, stage, seed, mark):
     if mark:
         # Distinguish the restored snapshot from merely retaining the newer version's data.
         sql += "UPDATE mangas SET notes='upgraded' WHERE _id BETWEEN 900001 AND 901805;\n" + VERIFY
+    check_bookmarks = stage in ("clean", "upgraded", "reinstalled")
+    if check_bookmarks:
+        sql += VERIFY_BOOKMARKS
     rows = shell("sqlite3 -batch -bail " + LIBRARY + " " + shlex.quote(sql)).splitlines()
     baseline = ["ok", "450000|1805|450000|1805|baseline|baseline"]
     updated = ["ok", "450000|1805|450000|1805|upgraded|upgraded"]
+    if check_bookmarks:
+        if rows[-len(BOOKMARK_EXPECTED):] != BOOKMARK_EXPECTED:
+            raise RuntimeError("Independent bookmark and progress check failed at " + stage)
+        rows = rows[:-len(BOOKMARK_EXPECTED)]
+        result["library"].setdefault("bookmarkVersions", []).append(stage)
     if rows != (baseline + updated if mark else baseline):
         raise RuntimeError("Library snapshot mismatch at " + stage)
     result["library"].update(titles=1805, chapters=450000, history=1805)
