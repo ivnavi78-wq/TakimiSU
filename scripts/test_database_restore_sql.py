@@ -767,7 +767,7 @@ class RestoreSqlTest(unittest.TestCase):
     def link_rows(self, name):
         return self.db.execute(query("sync_links", name).replace(":mangaIds", "(2,1)")).fetchall()
 
-    def test_migration_55_does_not_invent_revisions_and_matches_new_schema(self):
+    def test_link_migrations_keep_legacy_and_v56_revisions_and_match_fresh_schema(self):
         self.init_sync_links()
         migration = (SQL.parent / "migrations/55.sqm").read_text(encoding="utf-8")
         objects = "SELECT name,sql FROM sqlite_master WHERE tbl_name IN ('category_link_state','track_link_state') ORDER BY name"
@@ -778,6 +778,16 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertEqual(self.link_rows("getCategoryLinks"), [])
         self.assertEqual(self.db.execute(query("sync_links", "getCurrentTrackBinding"), dict(mangaId=1, syncId=1)).fetchone(), (42,))
         self.assertEqual(self.db.execute("SELECT category_id FROM mangas_categories").fetchall(), [(3,)])
+        # v56 stored a single revision per service. Keep live and removed records as-is.
+        self.db.execute("INSERT INTO category_link_state VALUES(1,3,8,0)")
+        tracks = [(1, 1, 42, 7, 0), (1, 2, 2**40, 31, 1), (2, 1, 42, 5, 1)]
+        self.db.executemany("INSERT INTO track_link_state VALUES(?,?,?,?,?)", tracks)
+        migration = (SQL.parent / "migrations/56.sqm").read_text(encoding="utf-8")
+        self.db.executescript("BEGIN;\n" + migration + "\nCOMMIT;")
+        self.assertEqual(self.link_rows("getTrackLinks"), tracks)
+        self.assertEqual(self.link_rows("getCategoryLinks"), [(1, 3, 8, 0)])
+        self.assertEqual(self.db.execute("SELECT remote_id FROM manga_sync").fetchall(), [(42,)])
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
         migrated = self.db.execute(objects).fetchall()
         self.db.executescript("DROP TABLE category_link_state; DROP TABLE track_link_state;")
         self.db.executescript(schema("sync_links", "getCategoryLinks"))
@@ -811,12 +821,45 @@ class RestoreSqlTest(unittest.TestCase):
             self.db.execute(query("sync_links", "putTrackLink"), dict(tracker, remoteId=42, revision=12, removed=True))
         self.db.execute(query("sync_links", "advanceTrackLink"), dict(tracker, remoteId=2**40, removed=False))
         self.db.execute(query("sync_links", "advanceCategoryLink"), dict(category, removed=False))
-        self.assertEqual(self.link_rows("getTrackLinks"), [(1, 1, 2**40, 13, 0)])
+        self.assertEqual(self.link_rows("getTrackLinks"), [(1, 1, 42, 12, 1), (1, 1, 2**40, 1, 0)])
         self.assertEqual(self.link_rows("getBackupCategoryLinks"), [(1, 25, 6, 0), (1, 11, 1, 0)])
         self.db.execute(query("sync_links", "clearCategoryLink"), category)
-        self.db.execute(query("sync_links", "clearTrackLink"), tracker)
         self.assertEqual(self.link_rows("getCategoryLinks"), [(1, 4, 1, 0)])
-        self.assertEqual(self.link_rows("getTrackLinks"), [])
+
+    def test_rebinding_preserves_other_removals_and_allows_one_active_track_per_service(self):
+        self.init_sync_links()
+        self.db.executescript(schema("sync_links", "getCategoryLinks"))
+        put = query("sync_links", "putTrackLink")
+        advance = query("sync_links", "advanceTrackLink")
+        tracker = dict(mangaId=1, syncId=1)
+        for _ in range(2):
+            self.db.execute(put, dict(tracker, remoteId=42, revision=7, removed=False))
+        self.db.execute(put, dict(tracker, remoteId=99, revision=11, removed=True))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(advance, dict(tracker, remoteId=88, removed=False))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(put, dict(tracker, remoteId=99, revision=12, removed=False))
+        self.db.execute(advance, dict(tracker, remoteId=42, removed=True))
+        self.db.execute(advance, dict(tracker, remoteId=88, removed=False))
+        self.assertEqual(self.link_rows("getTrackLinks"), [(1, 1, 42, 8, 1), (1, 1, 88, 1, 0), (1, 1, 99, 11, 1)])
+        self.db.execute(advance, dict(tracker, remoteId=88, removed=True))
+        self.db.execute(advance, dict(tracker, remoteId=42, removed=False))
+        self.assertEqual(self.link_rows("getTrackLinks"), [(1, 1, 42, 9, 0), (1, 1, 88, 2, 1), (1, 1, 99, 11, 1)])
+
+    def test_exhausted_rebind_rolls_back_the_previous_removal(self):
+        self.init_sync_links()
+        self.db.executescript(schema("sync_links", "getCategoryLinks"))
+        current = dict(mangaId=1, syncId=1, remoteId=42)
+        target = dict(mangaId=1, syncId=1, remoteId=99)
+        with self.db:
+            self.db.execute(query("sync_links", "putTrackLink"), dict(current, revision=5, removed=False))
+            self.db.execute(query("sync_links", "putTrackLink"), dict(target, revision=2**63 - 2, removed=True))
+        before = self.link_rows("getTrackLinks")
+        with self.assertRaises(sqlite3.IntegrityError), self.db:
+            self.db.execute(query("sync_links", "advanceTrackLink"), dict(current, removed=True))
+            self.db.execute(query("sync_links", "advanceTrackLink"), dict(target, removed=False))
+        self.assertEqual(self.link_rows("getTrackLinks"), before)
+        self.assertEqual(self.db.execute("SELECT remote_id FROM manga_sync").fetchall(), [(42,)])
 
     def test_link_guards_cover_read_and_removed_titles_and_cascade_on_cleanup(self):
         self.init_sync_links()
@@ -828,6 +871,7 @@ class RestoreSqlTest(unittest.TestCase):
         ])
         self.db.executemany(query("sync_links", "putTrackLink"), [
             dict(mangaId=2, syncId=1, remoteId=42, revision=8, removed=True),
+            dict(mangaId=2, syncId=1, remoteId=11, revision=3, removed=True),
             dict(mangaId=1, syncId=2, remoteId=64, revision=2, removed=True),
             dict(mangaId=1, syncId=1, remoteId=42, revision=7, removed=False),
         ])

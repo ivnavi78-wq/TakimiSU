@@ -85,11 +85,13 @@ class TrackRepositoryImpl(
     private fun Database.recordBindingChange(mangaId: Long, syncId: Long, target: Long?) {
         // Look at the actual binding: legacy rows have no revision, and progress updates replace the row.
         val previous = sync_linksQueries.getCurrentTrackBinding(mangaId, syncId).executeAsOneOrNull()
-        val remoteId = target ?: previous ?: return
-        if (remoteId == 0L) {
-            sync_linksQueries.clearTrackLink(mangaId, syncId)
-        } else if (previous != target) {
-            sync_linksQueries.advanceTrackLink(mangaId, syncId, remoteId, target == null)
+        if (previous == target) return
+        // Release the old slot first. A later relink only supersedes its own removal.
+        if (previous != null && previous != 0L) {
+            sync_linksQueries.advanceTrackLink(mangaId, syncId, previous, true)
+        }
+        if (target != null && target != 0L) {
+            sync_linksQueries.advanceTrackLink(mangaId, syncId, target, false)
         }
     }
     // KMK <--

@@ -1,0 +1,21 @@
+-- KMK -->
+-- Preserve each existing revision as the first known edit of that remote title.
+ALTER TABLE track_link_state RENAME TO track_link_state_v56;
+
+CREATE TABLE track_link_state(
+    manga_id INTEGER NOT NULL,
+    sync_id INTEGER NOT NULL,
+    remote_id INTEGER NOT NULL CHECK(remote_id != 0),
+    revision INTEGER NOT NULL CHECK(revision > 0 AND revision < 9223372036854775807),
+    removed INTEGER NOT NULL CHECK(removed IN (0, 1)),
+    PRIMARY KEY(manga_id, sync_id, remote_id),
+    FOREIGN KEY(manga_id) REFERENCES mangas (_id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX idx_track_link_state_active ON track_link_state(manga_id, sync_id) WHERE removed = 0;
+
+INSERT INTO track_link_state(manga_id, sync_id, remote_id, revision, removed)
+SELECT manga_id, sync_id, remote_id, revision, removed FROM track_link_state_v56;
+
+DROP TABLE track_link_state_v56;
+-- KMK <--
