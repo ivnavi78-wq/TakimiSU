@@ -1,0 +1,93 @@
+import kotlin.Boolean;
+
+-- KMK -->
+-- Legacy memberships have no independent revision until explicitly changed.
+CREATE TABLE category_link_state(
+    manga_id INTEGER NOT NULL,
+    category_id INTEGER NOT NULL CHECK(category_id > 0),
+    revision INTEGER NOT NULL CHECK(revision > 0 AND revision < 9223372036854775807),
+    removed INTEGER AS Boolean NOT NULL CHECK(removed IN (0, 1)),
+    PRIMARY KEY(manga_id, category_id),
+    FOREIGN KEY(manga_id) REFERENCES mangas (_id) ON DELETE CASCADE,
+    FOREIGN KEY(category_id) REFERENCES categories (_id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_category_link_state_category_id ON category_link_state(category_id);
+
+-- One slot per service, as in manga_sync. A removal still identifies its remote title.
+CREATE TABLE track_link_state(
+    manga_id INTEGER NOT NULL,
+    sync_id INTEGER NOT NULL,
+    remote_id INTEGER NOT NULL CHECK(remote_id != 0),
+    revision INTEGER NOT NULL CHECK(revision > 0 AND revision < 9223372036854775807),
+    removed INTEGER AS Boolean NOT NULL CHECK(removed IN (0, 1)),
+    PRIMARY KEY(manga_id, sync_id),
+    FOREIGN KEY(manga_id) REFERENCES mangas (_id) ON DELETE CASCADE
+);
+
+getCategoryLinks:
+SELECT * FROM category_link_state
+WHERE manga_id IN :mangaIds
+ORDER BY manga_id, category_id;
+
+getTrackLinks:
+SELECT * FROM track_link_state
+WHERE manga_id IN :mangaIds
+ORDER BY manga_id, sync_id;
+
+getBackupCategoryLinks:
+SELECT L.manga_id, C.sort AS category_order, L.revision, L.removed
+FROM category_link_state L
+JOIN categories C ON L.category_id = C._id
+WHERE L.manga_id IN :mangaIds AND L.category_id > 0
+ORDER BY L.manga_id, L.category_id;
+
+getSelectedCategoryLinks:
+SELECT L.* FROM category_link_state L
+JOIN mangas M ON M._id = L.manga_id
+WHERE M.favorite = 1 OR M.favorite_modified_at > 0
+    OR (:includeRead = 1 AND EXISTS (
+        SELECT 1 FROM chapters R
+        WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
+    ))
+ORDER BY L.manga_id, L.category_id;
+
+getSelectedTrackLinks:
+SELECT L.* FROM track_link_state L
+JOIN mangas M ON M._id = L.manga_id
+WHERE M.favorite = 1 OR M.favorite_modified_at > 0
+    OR (:includeRead = 1 AND EXISTS (
+        SELECT 1 FROM chapters R
+        WHERE R.manga_id = M._id AND (R.read = 1 OR R.last_page_read != 0)
+    ))
+ORDER BY L.manga_id, L.sync_id;
+
+putCategoryLink:
+INSERT INTO category_link_state(manga_id, category_id, revision, removed)
+VALUES (:mangaId, :categoryId, :revision, :removed)
+ON CONFLICT(manga_id, category_id) DO UPDATE SET revision = :revision, removed = :removed;
+
+putTrackLink:
+INSERT INTO track_link_state(manga_id, sync_id, remote_id, revision, removed)
+VALUES (:mangaId, :syncId, :remoteId, :revision, :removed)
+ON CONFLICT(manga_id, sync_id) DO UPDATE SET remote_id = :remoteId, revision = :revision, removed = :removed;
+
+clearCategoryLink:
+DELETE FROM category_link_state WHERE manga_id = :mangaId AND category_id = :categoryId;
+
+clearTrackLink:
+DELETE FROM track_link_state WHERE manga_id = :mangaId AND sync_id = :syncId;
+
+advanceCategoryLink:
+INSERT INTO category_link_state(manga_id, category_id, revision, removed)
+VALUES (:mangaId, :categoryId, 1, :removed)
+ON CONFLICT(manga_id, category_id) DO UPDATE SET revision = revision + 1, removed = :removed;
+
+getCurrentTrackBinding:
+SELECT remote_id FROM manga_sync WHERE manga_id = :mangaId AND sync_id = :syncId;
+
+advanceTrackLink:
+INSERT INTO track_link_state(manga_id, sync_id, remote_id, revision, removed)
+VALUES (:mangaId, :syncId, :remoteId, 1, :removed)
+ON CONFLICT(manga_id, sync_id) DO UPDATE SET remote_id = :remoteId, revision = revision + 1, removed = :removed;
+-- KMK <--

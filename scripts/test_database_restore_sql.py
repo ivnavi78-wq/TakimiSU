@@ -751,6 +751,124 @@ class RestoreSqlTest(unittest.TestCase):
         self.assertEqual(self.db.execute(history).fetchall(), [(1, 1, "/chapter", 0, 20)])
         self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (7,))
 
+    # KMK -->
+    def init_sync_links(self):
+        self.db.executescript(schema("categories", "getCategory"))
+        self.db.executescript(schema("mangas_categories", "insert"))
+        self.db.executescript(schema("manga_sync", "delete"))
+        self.db.executemany("INSERT INTO categories(_id,name,sort,flags,manga_order) VALUES(?,'fixture',?,0,'')",
+                            [(3, 25), (4, 11)])
+        self.db.execute("INSERT INTO mangas_categories(manga_id,category_id) VALUES(1,3)")
+        self.db.execute("""INSERT INTO manga_sync(manga_id,sync_id,remote_id,library_id,title,
+                        last_chapter_read,total_chapters,status,score,remote_url,start_date,finish_date)
+                        VALUES(1,1,42,10,'fixture',3,0,0,0,'fixture',0,0)""")
+        self.db.commit()
+
+    def link_rows(self, name):
+        return self.db.execute(query("sync_links", name).replace(":mangaIds", "(2,1)")).fetchall()
+
+    def test_migration_55_does_not_invent_revisions_and_matches_new_schema(self):
+        self.init_sync_links()
+        migration = (SQL.parent / "migrations/55.sqm").read_text(encoding="utf-8")
+        objects = "SELECT name,sql FROM sqlite_master WHERE tbl_name IN ('category_link_state','track_link_state') ORDER BY name"
+        changes = self.db.total_changes
+        self.db.executescript("BEGIN;\n" + migration + "\nCOMMIT;")
+        self.assertEqual(self.db.total_changes, changes)
+        self.assertEqual(self.link_rows("getTrackLinks"), [])
+        self.assertEqual(self.link_rows("getCategoryLinks"), [])
+        self.assertEqual(self.db.execute(query("sync_links", "getCurrentTrackBinding"), dict(mangaId=1, syncId=1)).fetchone(), (42,))
+        self.assertEqual(self.db.execute("SELECT category_id FROM mangas_categories").fetchall(), [(3,)])
+        migrated = self.db.execute(objects).fetchall()
+        self.db.executescript("DROP TABLE category_link_state; DROP TABLE track_link_state;")
+        self.db.executescript(schema("sync_links", "getCategoryLinks"))
+        self.assertEqual(self.db.execute(objects).fetchall(), migrated)
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_restore_unlinks_one_category_including_legacy_duplicates_without_touching_peers(self):
+        self.init_sync_links()
+        self.db.executescript(schema("sync_links", "getCategoryLinks"))
+        self.db.executemany("INSERT INTO mangas_categories(manga_id,category_id) VALUES(?,?)",
+                            [(1, 3), (2, 3), (1, 4)])
+        self.db.execute("UPDATE mangas SET is_syncing=0")
+        self.db.execute(query("mangas_categories", "deleteMangaCategory"), dict(mangaId=1, categoryId=3))
+        self.assertEqual(self.db.execute("SELECT manga_id,category_id FROM mangas_categories ORDER BY manga_id").fetchall(),
+                         [(1, 4), (2, 3)])
+        self.assertEqual(self.db.execute("SELECT version FROM mangas WHERE _id=1").fetchone(), (7,))
+        self.assertEqual(self.link_rows("getCategoryLinks"), [])
+
+    def test_link_revisions_are_independent_and_track_removals_keep_remote_identity(self):
+        self.init_sync_links()
+        self.db.executescript(schema("sync_links", "getCategoryLinks"))
+        category = dict(mangaId=1, categoryId=3)
+        tracker = dict(mangaId=1, syncId=1)
+        self.db.execute(query("sync_links", "advanceCategoryLink"), dict(category, removed=True))
+        self.db.execute(query("sync_links", "advanceCategoryLink"), dict(category, categoryId=4, removed=False))
+        self.db.execute(query("sync_links", "advanceTrackLink"), dict(tracker, remoteId=42, removed=True))
+        self.assertEqual(self.link_rows("getCategoryLinks"), [(1, 3, 1, 1), (1, 4, 1, 0)])
+        self.assertEqual(self.link_rows("getTrackLinks"), [(1, 1, 42, 1, 1)])
+        for _ in range(2):
+            self.db.execute(query("sync_links", "putCategoryLink"), dict(category, revision=5, removed=True))
+            self.db.execute(query("sync_links", "putTrackLink"), dict(tracker, remoteId=42, revision=12, removed=True))
+        self.db.execute(query("sync_links", "advanceTrackLink"), dict(tracker, remoteId=2**40, removed=False))
+        self.db.execute(query("sync_links", "advanceCategoryLink"), dict(category, removed=False))
+        self.assertEqual(self.link_rows("getTrackLinks"), [(1, 1, 2**40, 13, 0)])
+        self.assertEqual(self.link_rows("getBackupCategoryLinks"), [(1, 25, 6, 0), (1, 11, 1, 0)])
+        self.db.execute(query("sync_links", "clearCategoryLink"), category)
+        self.db.execute(query("sync_links", "clearTrackLink"), tracker)
+        self.assertEqual(self.link_rows("getCategoryLinks"), [(1, 4, 1, 0)])
+        self.assertEqual(self.link_rows("getTrackLinks"), [])
+
+    def test_link_guards_cover_read_and_removed_titles_and_cascade_on_cleanup(self):
+        self.init_sync_links()
+        self.db.executescript(schema("sync_links", "getCategoryLinks"))
+        self.db.executemany(query("sync_links", "putCategoryLink"), [
+            dict(mangaId=2, categoryId=3, revision=4, removed=True),
+            dict(mangaId=1, categoryId=4, revision=9, removed=True),
+            dict(mangaId=1, categoryId=3, revision=4, removed=False),
+        ])
+        self.db.executemany(query("sync_links", "putTrackLink"), [
+            dict(mangaId=2, syncId=1, remoteId=42, revision=8, removed=True),
+            dict(mangaId=1, syncId=2, remoteId=64, revision=2, removed=True),
+            dict(mangaId=1, syncId=1, remoteId=42, revision=7, removed=False),
+        ])
+        self.db.execute("UPDATE mangas SET favorite=0")
+        self.db.execute("UPDATE mangas SET favorite_modified_at=NULL WHERE _id=1")
+        self.db.execute("UPDATE mangas SET favorite_modified_at=500 WHERE _id=2")
+        self.db.execute("UPDATE chapters SET last_page_read=7 WHERE manga_id=1")
+        for kind in ("Category", "Track"):
+            selected = query("sync_links", f"getSelected{kind}Links")
+            all_rows = self.link_rows(f"get{kind}Links")
+            self.assertEqual(self.db.execute(selected, {"includeRead": 1}).fetchall(), all_rows)
+            self.assertEqual(self.db.execute(selected, {"includeRead": 0}).fetchall(), [row for row in all_rows if row[0] == 2])
+        self.assertEqual(self.link_rows("getBackupCategoryLinks"), [(1, 25, 4, 0), (1, 11, 9, 1), (2, 25, 4, 1)])
+        self.db.execute("DELETE FROM categories WHERE _id=4")
+        self.db.execute("DELETE FROM mangas WHERE _id=2")
+        self.assertEqual(self.link_rows("getCategoryLinks"), [(1, 3, 4, 0)])
+        self.assertEqual(self.link_rows("getTrackLinks"), [(1, 1, 42, 7, 0), (1, 2, 64, 2, 1)])
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_invalid_or_exhausted_link_revisions_abort_atomically(self):
+        self.init_sync_links()
+        self.db.executescript(schema("sync_links", "getCategoryLinks"))
+        for kind, key, field in (
+            ("Category", dict(mangaId=1, categoryId=3), "categoryId"),
+            ("Track", dict(mangaId=1, syncId=1, remoteId=42), "remoteId"),
+        ):
+            put = query("sync_links", f"put{kind}Link")
+            for invalid in ({field: 0}, {"removed": 2}, {"revision": 0}, {"revision": 2**63 - 1}):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.db.execute(put, dict(key, revision=1, removed=False) | invalid)
+            with self.db:
+                self.db.execute(put, dict(key, revision=2**63 - 2, removed=False))
+            with self.assertRaises(sqlite3.IntegrityError), self.db:
+                self.db.execute("DELETE FROM manga_sync WHERE manga_id=1")
+                self.db.execute("DELETE FROM mangas_categories WHERE manga_id=1")
+                self.db.execute(query("sync_links", f"advance{kind}Link"), dict(key, removed=True))
+            self.assertEqual(self.link_rows(f"get{kind}Links"), [(*key.values(), 2**63 - 2, 0)])
+            self.assertEqual(self.db.execute("SELECT category_id FROM mangas_categories").fetchall(), [(3,)])
+            self.assertEqual(self.db.execute("SELECT remote_id FROM manga_sync").fetchall(), [(42,)])
+    # KMK <--
+
     def test_sync_tracker_state_observes_progress_binding_and_removal(self):
         self.db.executescript(schema("manga_sync", "delete"))
         self.clear_flags(1)

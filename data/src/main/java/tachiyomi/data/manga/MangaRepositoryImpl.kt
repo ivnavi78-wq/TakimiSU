@@ -3,6 +3,7 @@ package tachiyomi.data.manga
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.StringListColumnAdapter
@@ -103,15 +104,14 @@ class MangaRepositoryImpl(
         }
     }
 
+    // KMK -->
     override suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>) {
         handler.await(inTransaction = true) {
             val target = categoryIds.toSet()
             val current = categoriesQueries.getCategoriesByMangaId(mangaId).executeAsList()
-            if (current.size == target.size && current.map { it.id }.toSet() == target) return@await
-            mangas_categoriesQueries.deleteMangaCategoryByMangaId(mangaId)
-            target.forEach { categoryId ->
-                mangas_categoriesQueries.insert(mangaId, categoryId)
-            }
+            val currentIds = current.map { it.id }.toSet()
+            if (current.size == target.size && currentIds == target) return@await
+            replaceCategories(mangaId, currentIds, target)
         }
     }
 
@@ -128,15 +128,26 @@ class MangaRepositoryImpl(
         val current = categoriesQueries.getCategoriesByMangaId(mangaId).executeAsList()
             .map { it.id }.filter { it > 0L }.toSet()
         if (current != expectedCategoryIds.filter { it > 0L }.toSet()) return@await false
-        val target = categoryIds.distinct()
+        val target = categoryIds.toSet()
         if (target.any { it <= 0L }) return@await false
         val valid = categoriesQueries.getCategories().executeAsList().map { it.id }.toSet()
         if (!valid.containsAll(target)) return@await false
-        if (current == target.toSet()) return@await true
-        mangas_categoriesQueries.deleteMangaCategoryByMangaId(mangaId)
-        target.forEach { mangas_categoriesQueries.insert(mangaId, it) }
+        if (current != target) replaceCategories(mangaId, current, target)
         true
     }
+
+    private fun Database.replaceCategories(mangaId: Long, current: Set<Long>, target: Set<Long>) {
+        // Replacing the join rows must not advance revisions for retained categories.
+        mangas_categoriesQueries.deleteMangaCategoryByMangaId(mangaId)
+        current.forEach { id ->
+            if (id > 0L && id !in target) sync_linksQueries.advanceCategoryLink(mangaId, id, true)
+        }
+        target.forEach { id ->
+            mangas_categoriesQueries.insert(mangaId, id)
+            if (id > 0L && id !in current) sync_linksQueries.advanceCategoryLink(mangaId, id, false)
+        }
+    }
+    // KMK <--
 
     override suspend fun updateFetchScheduleIfUnchanged(expected: Manga, interval: Int, nextUpdate: Long): Boolean =
         handler.await(inTransaction = true) {

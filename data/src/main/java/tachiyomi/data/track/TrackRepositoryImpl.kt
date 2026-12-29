@@ -1,6 +1,7 @@
 package tachiyomi.data.track
 
 import kotlinx.coroutines.flow.Flow
+import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.track.model.Track
 import tachiyomi.domain.track.repository.TrackRepository
@@ -50,14 +51,17 @@ class TrackRepositoryImpl(
         }
     }
 
+    // KMK -->
     override suspend fun delete(mangaId: Long, trackerId: Long) {
-        handler.await {
+        handler.await(inTransaction = true) {
+            recordBindingChange(mangaId, trackerId, null)
             manga_syncQueries.delete(
                 mangaId = mangaId,
                 syncId = trackerId,
             )
         }
     }
+    // KMK <--
 
     override suspend fun insert(track: Track) {
         insertValues(listOf(track))
@@ -67,26 +71,47 @@ class TrackRepositoryImpl(
         insertValues(tracks)
     }
 
+    // KMK -->
     private suspend fun insertValues(tracks: List<Track>) {
         if (tracks.isEmpty()) return
         handler.await(inTransaction = true) {
-            tracks.forEach { mangaTrack ->
-                manga_syncQueries.insert(
-                    mangaId = mangaTrack.mangaId,
-                    syncId = mangaTrack.trackerId,
-                    remoteId = mangaTrack.remoteId,
-                    libraryId = mangaTrack.libraryId,
-                    title = mangaTrack.title,
-                    lastChapterRead = mangaTrack.lastChapterRead,
-                    totalChapters = mangaTrack.totalChapters,
-                    status = mangaTrack.status,
-                    score = mangaTrack.score,
-                    remoteUrl = mangaTrack.remoteUrl,
-                    startDate = mangaTrack.startDate,
-                    finishDate = mangaTrack.finishDate,
-                    private = mangaTrack.private,
-                )
+            tracks.forEach { track ->
+                recordBindingChange(track.mangaId, track.trackerId, track.remoteId)
+                insertTrackRow(track)
             }
         }
     }
+
+    private fun Database.recordBindingChange(mangaId: Long, syncId: Long, target: Long?) {
+        // Look at the actual binding: legacy rows have no revision, and progress updates replace the row.
+        val previous = sync_linksQueries.getCurrentTrackBinding(mangaId, syncId).executeAsOneOrNull()
+        val remoteId = target ?: previous ?: return
+        if (remoteId == 0L) {
+            sync_linksQueries.clearTrackLink(mangaId, syncId)
+        } else if (previous != target) {
+            sync_linksQueries.advanceTrackLink(mangaId, syncId, remoteId, target == null)
+        }
+    }
+    // KMK <--
 }
+
+// KMK -->
+/** Restore supplies its own revision in the same transaction as this write. */
+fun Database.insertTrackRow(track: Track) {
+    manga_syncQueries.insert(
+        mangaId = track.mangaId,
+        syncId = track.trackerId,
+        remoteId = track.remoteId,
+        libraryId = track.libraryId,
+        title = track.title,
+        lastChapterRead = track.lastChapterRead,
+        totalChapters = track.totalChapters,
+        status = track.status,
+        score = track.score,
+        remoteUrl = track.remoteUrl,
+        startDate = track.startDate,
+        finishDate = track.finishDate,
+        private = track.private,
+    )
+}
+// KMK <--

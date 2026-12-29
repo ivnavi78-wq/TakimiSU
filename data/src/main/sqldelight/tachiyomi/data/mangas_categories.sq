@@ -25,3 +25,9 @@ VALUES (:mangaId, :categoryId);
 deleteMangaCategoryByMangaId:
 DELETE FROM mangas_categories
 WHERE manga_id = :mangaId;
+
+-- KMK -->
+deleteMangaCategory:
+DELETE FROM mangas_categories
+WHERE manga_id = :mangaId AND category_id = :categoryId;
+-- KMK <--

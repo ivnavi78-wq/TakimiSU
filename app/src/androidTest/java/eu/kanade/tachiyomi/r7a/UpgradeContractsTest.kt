@@ -104,6 +104,25 @@ class UpgradeContractsTest {
         check(number("SELECT count(*) FROM local_history_global_reset") == 0L)
     }
 
+    private fun SQLiteConnection.verifySyncLinks() {
+        check(number("SELECT count(*) FROM category_link_state") == 0L)
+        check(number("SELECT count(*) FROM track_link_state") == 0L)
+        execSQL("BEGIN")
+        try {
+            execSQL("INSERT INTO categories VALUES(29)")
+            execSQL("INSERT INTO category_link_state VALUES(1,29,1,1)")
+            execSQL("INSERT INTO track_link_state VALUES(1,4,11,2,1)")
+            execSQL("DELETE FROM categories WHERE _id=29")
+            check(number("SELECT count(*) FROM category_link_state") == 0L)
+            check(number("SELECT remote_id FROM track_link_state WHERE manga_id=1 AND removed=1") == 11L)
+            execSQL("DELETE FROM chapters WHERE manga_id=1")
+            execSQL("DELETE FROM mangas WHERE _id=1")
+            check(number("SELECT count(*) FROM track_link_state") == 0L)
+        } finally {
+            execSQL("ROLLBACK")
+        }
+    }
+
     @Test
     fun upgradeBothDrivers() {
         System.loadLibrary("sqlcipher")
@@ -118,6 +137,7 @@ class UpgradeContractsTest {
         val seedStart = SystemClock.elapsedRealtime()
         val before = factory().open(path).use {
             it.execSQL("PRAGMA foreign_keys=ON")
+            it.execSQL("CREATE TABLE categories(_id INTEGER PRIMARY KEY)")
             it.execSQL("CREATE TABLE mangas(_id INTEGER PRIMARY KEY,url TEXT,source INTEGER,description TEXT,favorite INTEGER,last_modified_at INTEGER,version INTEGER,is_syncing INTEGER)")
             it.execSQL(
                 """
@@ -167,6 +187,7 @@ class UpgradeContractsTest {
             check(it.number("PRAGMA user_version") == Database.Schema.version)
             check(it.number("SELECT count(*) FROM mangas WHERE url='/m1' AND source=1") == 3L)
             it.verifyLocalHistoryResets()
+            it.verifySyncLinks()
             it.verifyFixture()
             it.plan("SELECT * FROM mangas WHERE url='/m1' AND source=1", "idx_mangas_url_source")
             it.plan("SELECT * FROM chapters WHERE manga_id=$TITLES AND url='/c498'", "idx_chapters_manga_url")
