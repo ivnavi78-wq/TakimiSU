@@ -66,6 +66,8 @@ class BackupManga(
     @ProtoNumber(9002) var customCleared: Boolean = false,
     // An empty repeated protobuf field is indistinguishable from an omitted genre list.
     @ProtoNumber(9003) var customEmptyGenre: Boolean = false,
+    @ProtoNumber(9004) var categoryLinks: List<BackupCategoryLink> = emptyList(),
+    @ProtoNumber(9005) var trackLinks: List<BackupTrackLink> = emptyList(),
     // KMK <--
 
 ) {

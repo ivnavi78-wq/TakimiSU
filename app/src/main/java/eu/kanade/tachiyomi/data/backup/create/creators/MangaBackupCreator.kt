@@ -2,11 +2,14 @@ package eu.kanade.tachiyomi.data.backup.create.creators
 
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.historyResetTimes
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
+import eu.kanade.tachiyomi.data.backup.models.BackupLinkPolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
 import eu.kanade.tachiyomi.data.backup.models.backupChapterMapper
 import eu.kanade.tachiyomi.data.backup.models.backupMergedMangaReferenceMapper
 import eu.kanade.tachiyomi.data.backup.models.backupTrackMapper
@@ -91,6 +94,22 @@ class MangaBackupCreator(
                 } else {
                     emptyMap()
                 }
+                // KMK --> Read edits in the same transaction and batches as the active rows.
+                val categoryLinks = if (options.categories) {
+                    sync_linksQueries.getBackupCategoryLinks(ids).executeAsList().groupBy({ it.manga_id }) {
+                        BackupCategoryLink(it.category_order, it.revision, it.removed)
+                    }
+                } else {
+                    emptyMap()
+                }
+                val trackLinks = if (options.tracking) {
+                    sync_linksQueries.getTrackLinks(ids).executeAsList().groupBy({ it.manga_id }) {
+                        BackupTrackLink(it.sync_id, it.remote_id, it.revision, it.removed)
+                    }
+                } else {
+                    emptyMap()
+                }
+                // KMK <--
                 val history = if (options.history) {
                     val sessions = historyQueries.getSyncSessionsByMangaIds(ids).executeAsList().groupBy { it.chapter_id }
                     // KMK --> Never advertise a local clear as an event for another device.
@@ -149,6 +168,11 @@ class MangaBackupCreator(
                         this.chapters = chapters[manga.id].orEmpty()
                         this.tracking = tracks[manga.id].orEmpty()
                         this.categories = categories[manga.id].orEmpty()
+                        // KMK -->
+                        this.categoryLinks = categoryLinks[manga.id].orEmpty()
+                        this.trackLinks = trackLinks[manga.id].orEmpty()
+                        check(BackupLinkPolicy.validTracks(this)) { "Tracker binding changed during backup" }
+                        // KMK <--
                         this.excludedScanlators = excludedScanlators[manga.id].orEmpty()
                     }
                 }

@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.backup
 
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupLinkPolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 
 /** Preserve native IDs and orders; never infer category identity from position. */
@@ -46,6 +47,9 @@ internal object BackupCategorySnapshotPolicy {
         fun validate(mangas: List<BackupManga>, checkCancelled: () -> Unit = {}) {
             for (manga in mangas) {
                 checkCancelled()
+                // KMK -->
+                check(BackupLinkPolicy.validCategories(manga) { byOrder[it]?.size == 1 }) { "Invalid category link revision" }
+                // KMK <--
                 for (order in manga.categories) {
                     if (order == -1L && order !in byOrder) continue // implicit default
                     check(byOrder[order]?.size == 1) { "Unresolved or ambiguous backup category order" }

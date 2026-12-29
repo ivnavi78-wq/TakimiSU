@@ -20,6 +20,7 @@ internal class BackupObjectBudget(private var remaining: Long) {
                     remaining -= when (field) {
                         16 -> 256L // chapters
                         18, 600 -> 384L // tracking and merged references
+                        9004, 9005 -> 128L // category and tracker revisions
                         104 -> 128L // history
                         7, 108 -> 64L // genres and excluded scanlators
                         else -> 0L
