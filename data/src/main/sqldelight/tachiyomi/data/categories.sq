@@ -23,6 +23,21 @@ BEGIN SELECT CASE
     END;
 END;
 
+-- KMK -->
+-- Local preferences outlive the category transaction. Never give their ID to another shelf.
+CREATE TABLE category_id_reservation(
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    last_deleted_id INTEGER NOT NULL
+);
+
+INSERT INTO category_id_reservation(singleton, last_deleted_id) VALUES(1, 0);
+
+CREATE TRIGGER reserve_deleted_category_id AFTER DELETE ON categories
+BEGIN
+    UPDATE category_id_reservation SET last_deleted_id = old._id WHERE last_deleted_id < old._id;
+END;
+-- KMK <--
+
 getCategory:
 SELECT _id,name,sort,flags,hidden
 FROM categories
@@ -71,9 +86,14 @@ WHERE MC.manga_id IN :mangaIds
 ORDER BY MC.manga_id, C._id;
 -- KMK <--
 
+-- KMK -->
 insert:
-INSERT INTO categories(name, sort, flags, manga_order, hidden)
-VALUES (:name, :order, :flags, "", :hidden);
+INSERT INTO categories(_id, name, sort, flags, manga_order, hidden)
+VALUES (
+    max((SELECT max(_id) FROM categories), (SELECT last_deleted_id FROM category_id_reservation WHERE singleton = 1)) + 1,
+    :name, :order, :flags, "", :hidden
+);
+-- KMK <--
 
 delete:
 DELETE FROM categories

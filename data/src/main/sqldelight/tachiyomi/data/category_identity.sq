@@ -1,0 +1,46 @@
+-- KMK -->
+-- A null local reference is an explicit deletion. Remote identities survive local ID changes.
+CREATE TABLE category_identity(
+    sync_key TEXT NOT NULL PRIMARY KEY CHECK(length(sync_key) = 32 AND sync_key NOT GLOB '*[^0-9a-f]*'),
+    category_id INTEGER UNIQUE CHECK(category_id > 0),
+    revision INTEGER NOT NULL CHECK(revision > 0 AND revision < 9223372036854775807),
+    FOREIGN KEY(category_id) REFERENCES categories (_id) ON DELETE SET NULL
+);
+
+getIdentities:
+SELECT * FROM category_identity ORDER BY sync_key;
+
+getLiveIdentities:
+SELECT * FROM category_identity WHERE category_id IS NOT NULL ORDER BY category_id;
+
+getLegacyCategories:
+SELECT C._id AS id, C.name
+FROM categories C
+WHERE C._id > 0 AND NOT EXISTS (SELECT 1 FROM category_identity I WHERE I.category_id = C._id)
+ORDER BY C._id;
+
+claimLegacyIdentity:
+INSERT INTO category_identity(sync_key, category_id, revision)
+VALUES (:syncKey, :categoryId, 1)
+ON CONFLICT(sync_key) DO NOTHING;
+
+-- A newly created category or a legacy name whose key is already taken needs a fresh key.
+ensureIdentity:
+INSERT INTO category_identity(sync_key, category_id, revision)
+SELECT lower(hex(randomblob(16))), C._id, 1
+FROM categories C
+WHERE C._id = :categoryId AND C._id > 0
+    AND NOT EXISTS (SELECT 1 FROM category_identity I WHERE I.category_id = C._id);
+
+putIdentity:
+INSERT INTO category_identity(sync_key, category_id, revision)
+VALUES (:syncKey, :categoryId, :revision)
+ON CONFLICT(sync_key) DO UPDATE SET category_id = :categoryId, revision = :revision
+WHERE category_id IS NOT :categoryId OR revision != :revision;
+
+renameCategory:
+UPDATE categories SET name = :name WHERE _id = :categoryId AND _id > 0 AND name != :name;
+
+advanceIdentity:
+UPDATE category_identity SET revision = revision + 1 WHERE category_id = :categoryId;
+-- KMK <--

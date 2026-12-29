@@ -37,25 +37,29 @@ class CategoryRepositoryImpl(
 
     // SY -->
     override suspend fun insert(category: Category): Long {
-        return handler.awaitOneExecutable(true) {
+        // KMK -->
+        return handler.await(inTransaction = true) {
             categoriesQueries.insert(
                 name = category.name,
                 order = category.order,
                 flags = category.flags,
-                // KMK -->
                 hidden = if (category.hidden) 1L else 0L,
-                // KMK <--
             )
-            categoriesQueries.selectLastInsertedRowId()
+            val id = categoriesQueries.selectLastInsertedRowId().executeAsOne()
+            category_identityQueries.ensureIdentity(id)
+            id
         }
+        // KMK <--
     }
     // SY <--
 
+    // KMK -->
     override suspend fun updatePartial(update: CategoryUpdate) {
-        handler.await {
+        handler.await(inTransaction = true) {
             updatePartialBlocking(update)
         }
     }
+    // KMK <--
 
     override suspend fun updatePartial(updates: List<CategoryUpdate>) {
         handler.await(inTransaction = true) {
@@ -66,6 +70,15 @@ class CategoryRepositoryImpl(
     }
 
     private fun Database.updatePartialBlocking(update: CategoryUpdate) {
+        // KMK --> Changing layout or flags does not rename a category.
+        if (update.name != null && update.id > 0L) {
+            val current = categoriesQueries.getCategory(update.id).executeAsOneOrNull() ?: return
+            if (current.name != update.name) {
+                ensureLegacyCategoryIdentities()
+                category_identityQueries.advanceIdentity(update.id)
+            }
+        }
+        // KMK <--
         categoriesQueries.update(
             name = update.name,
             order = update.order,
@@ -83,11 +96,14 @@ class CategoryRepositoryImpl(
         }
     }
 
+    // KMK -->
     override suspend fun delete(categoryId: Long) {
-        handler.await {
-            categoriesQueries.delete(
-                categoryId = categoryId,
-            )
+        handler.await(inTransaction = true) {
+            if (categoriesQueries.getCategory(categoryId).executeAsOneOrNull() == null) return@await
+            ensureLegacyCategoryIdentities()
+            category_identityQueries.advanceIdentity(categoryId)
+            categoriesQueries.delete(categoryId)
         }
     }
+    // KMK <--
 }

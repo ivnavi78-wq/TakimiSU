@@ -1,0 +1,24 @@
+-- KMK -->
+-- Local preferences outlive the category transaction. Never give their ID to another shelf.
+CREATE TABLE category_id_reservation(
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    last_deleted_id INTEGER NOT NULL
+);
+
+INSERT INTO category_id_reservation(singleton, last_deleted_id) VALUES(1, 0);
+
+CREATE TRIGGER reserve_deleted_category_id AFTER DELETE ON categories
+BEGIN
+    UPDATE category_id_reservation SET last_deleted_id = old._id WHERE last_deleted_id < old._id;
+END;
+
+-- Old installations derive the same keys by category name before editing or exchanging them.
+-- A null local reference is an explicit deletion. Remote identities survive local ID changes.
+CREATE TABLE category_identity(
+    sync_key TEXT NOT NULL PRIMARY KEY CHECK(length(sync_key) = 32 AND sync_key NOT GLOB '*[^0-9a-f]*'),
+    category_id INTEGER UNIQUE CHECK(category_id > 0),
+    revision INTEGER NOT NULL CHECK(revision > 0 AND revision < 9223372036854775807),
+    FOREIGN KEY(category_id) REFERENCES categories (_id) ON DELETE SET NULL
+);
+
+-- KMK <--

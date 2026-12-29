@@ -767,6 +767,140 @@ class RestoreSqlTest(unittest.TestCase):
     def link_rows(self, name):
         return self.db.execute(query("sync_links", name).replace(":mangaIds", "(2,1)")).fetchall()
 
+    def identify_legacy_fixtures(self):
+        # UUID.nameUUIDFromBytes("TakimiSU:legacy-category:fixture".toByteArray()) without hyphens.
+        key = "de139638332e3f1e91cd407b2a278f80"
+        for category_id, name in self.db.execute(query("category_identity", "getLegacyCategories")).fetchall():
+            self.assertEqual(name, "fixture")
+            self.db.execute(query("category_identity", "claimLegacyIdentity"), dict(syncKey=key, categoryId=category_id))
+            self.db.execute(query("category_identity", "ensureIdentity"), dict(categoryId=category_id))
+        return key
+
+    def test_category_identity_migration_keys_keep_local_memberships_and_match_new_schema(self):
+        self.init_sync_links()
+        reserve = "SELECT last_deleted_id FROM category_id_reservation"
+        # Recreate the v57 layout. System, unrelated and duplicate-name categories coexist.
+        self.db.executescript("DROP TRIGGER reserve_deleted_category_id; DROP TABLE category_id_reservation;")
+        migration = (SQL.parent / "migrations/57.sqm").read_text(encoding="utf-8")
+        self.db.executescript("BEGIN;\n" + migration + "\nCOMMIT;")
+        objects = """SELECT type,name,sql FROM sqlite_master
+            WHERE tbl_name IN ('category_id_reservation','category_identity') OR name='reserve_deleted_category_id'
+            ORDER BY name"""
+        migrated = self.db.execute(objects).fetchall()
+        self.assertEqual(self.db.execute(query("category_identity", "getIdentities")).fetchall(), [])
+        key = self.identify_legacy_fixtures()
+        identities = self.db.execute(query("category_identity", "getLiveIdentities")).fetchall()
+        self.assertEqual([(i, v) for _, i, v in identities], [(3, 1), (4, 1)])
+        self.assertEqual(identities[0][0], key)
+        self.assertNotEqual(identities[0][0], identities[1][0])
+        for key, _, _ in identities:
+            self.assertRegex(key, r"^[0-9a-f]{32}$")
+        self.assertEqual(self.db.execute(reserve).fetchone(), (0,))
+        self.assertEqual(self.db.execute("SELECT manga_id,category_id FROM mangas_categories").fetchall(), [(1, 3)])
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        before = self.db.total_changes
+        self.identify_legacy_fixtures()
+        self.assertEqual(self.db.total_changes, before)
+        self.assertEqual(self.db.execute(query("category_identity", "getIdentities")).fetchall(), sorted(identities))
+        fresh = sqlite3.connect(":memory:")
+        self.addCleanup(fresh.close)
+        fresh.executescript(schema("categories", "getCategory"))
+        fresh.executescript(schema("category_identity", "getIdentities"))
+        self.assertEqual(fresh.execute(objects).fetchall(), migrated)
+
+    def test_category_local_edit_only_assigns_its_own_key(self):
+        self.init_sync_links()
+        self.db.executescript(schema("category_identity", "getIdentities"))
+        ensure = query("category_identity", "ensureIdentity")
+        live = query("category_identity", "getLiveIdentities")
+        before = self.db.total_changes
+        for category_id in (0, 3, 3, 999):
+            self.db.execute(ensure, dict(categoryId=category_id))
+        self.assertEqual(self.db.total_changes - before, 1)
+        (key, owner, revision), = self.db.execute(live).fetchall()
+        self.assertEqual((owner, revision), (3, 1))
+        legacy = self.identify_legacy_fixtures()
+        first, second = self.db.execute(live).fetchall()
+        self.assertEqual(first, (key, owner, revision))
+        self.assertNotEqual(key, legacy)
+        self.assertEqual(second, (legacy, 4, 1))
+
+    def test_legacy_name_never_steals_its_deleted_key(self):
+        self.init_sync_links()
+        self.db.executescript(schema("category_identity", "getIdentities"))
+        legacy = self.identify_legacy_fixtures()
+        self.db.execute(query("category_identity", "advanceIdentity"), {"categoryId": 3})
+        self.db.execute(query("categories", "delete"), {"categoryId": 3})
+        self.db.execute(query("categories", "insert"), dict(name="fixture", order=9, flags=0, hidden=0))
+        self.identify_legacy_fixtures()
+        rows = self.db.execute(query("category_identity", "getIdentities")).fetchall()
+        self.assertIn((legacy, None, 2), rows)
+        self.assertEqual(sorted(owner for key, owner, _ in rows if key != legacy), [4, 5])
+
+    def test_category_rename_removal_and_recreation_keep_different_owners(self):
+        self.init_sync_links()
+        self.db.executescript(schema("category_identity", "getIdentities"))
+        live = query("category_identity", "getLiveIdentities")
+        all_rows = query("category_identity", "getIdentities")
+        advance = query("category_identity", "advanceIdentity")
+        remove = query("categories", "delete")
+        insert = query("categories", "insert")
+        self.identify_legacy_fixtures()
+        untouched, (old, _, _) = self.db.execute(live).fetchall()
+        self.db.execute(advance, {"categoryId": 4})
+        self.db.execute(query("categories", "update"), dict(categoryId=4, name="New", order=None, flags=None, hidden=None))
+        self.assertEqual(self.db.execute(live).fetchall(), [untouched, (old, 4, 2)])
+        self.db.execute(query("categories", "update"), dict(categoryId=4, name=None, order=8, flags=1, hidden=1))
+        self.db.execute(query("category_identity", "renameCategory"), dict(categoryId=4, name="Synced"))
+        self.assertEqual(self.db.execute(live).fetchall(), [untouched, (old, 4, 2)])
+        self.assertEqual(self.db.execute(query("categories", "getCategory"), dict(id=4)).fetchone(), (4, "Synced", 8, 1, 1))
+        for _ in range(2):
+            self.db.execute(advance, {"categoryId": 4})
+            self.db.execute(remove, {"categoryId": 4})
+        self.assertEqual(self.db.execute(live).fetchall(), [untouched])
+        self.assertEqual(self.db.execute(all_rows).fetchall(), sorted([untouched, (old, None, 3)]))
+        # Removing a lower ID must not allow the old default-shelf preference to resolve again.
+        self.db.execute(remove, {"categoryId": 3})
+        self.db.execute(insert, dict(name="Synced", order=8, flags=2, hidden=0))
+        owner = self.db.execute(query("categories", "selectLastInsertedRowId")).fetchone()[0]
+        self.assertEqual(owner, 5)
+        self.db.execute(query("category_identity", "ensureIdentity"), dict(categoryId=owner))
+        (new, local, version), = self.db.execute(live).fetchall()
+        self.assertEqual((local, version), (5, 1))
+        self.assertNotEqual(new, old)
+        self.assertIn((old, None, 3), self.db.execute(all_rows).fetchall())
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_category_restore_specific_identity_constraints_and_rollback(self):
+        self.init_sync_links()
+        self.db.executescript(schema("category_identity", "getIdentities"))
+        put = query("category_identity", "putIdentity")
+        rows = query("category_identity", "getIdentities")
+        initial = dict(syncKey="a" * 32, categoryId=3, revision=6)
+        self.db.execute(put, initial)
+        self.db.execute(put, dict(initial, syncKey="b" * 32, categoryId=None, revision=10))
+        self.db.commit()
+        original = self.db.execute(rows).fetchall()
+        before = self.db.total_changes
+        for key, owner, version in original:
+            self.db.execute(put, dict(syncKey=key, categoryId=owner, revision=version))
+        self.assertEqual(self.db.total_changes, before)
+        for spec in [dict(syncKey=""), dict(syncKey="z" * 32), dict(categoryId=0),
+                     dict(categoryId=111), dict(syncKey="c" * 32), dict(revision=0), dict(revision=2**63-1)]:
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute(put, dict(initial, **spec))
+        self.db.rollback()
+        # Simulate failed category restore after a deletion and a second identity update.
+        with self.assertRaises(sqlite3.IntegrityError), self.db:
+            self.db.execute(query("categories", "delete"), {"categoryId": 3})
+            self.db.execute(put, dict(initial, categoryId=None, revision=7))
+            self.db.execute(put, dict(initial, syncKey="b" * 32, categoryId=4, revision=11))
+            self.db.execute(put, dict(initial, syncKey="d" * 32, categoryId=4))
+        self.assertEqual(self.db.execute(rows).fetchall(), original)
+        self.assertEqual(self.db.execute("SELECT category_id FROM mangas_categories").fetchall(), [(3,)])
+        self.assertEqual(self.db.execute("SELECT last_deleted_id FROM category_id_reservation").fetchone(), (0,))
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_link_migrations_keep_legacy_and_v56_revisions_and_match_fresh_schema(self):
         self.init_sync_links()
         migration = (SQL.parent / "migrations/55.sqm").read_text(encoding="utf-8")

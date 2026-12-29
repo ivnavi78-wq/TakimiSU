@@ -8,13 +8,23 @@ import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
+import app.cash.sqldelight.db.SqlDriver
 import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteConfiguration
 import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteDatabaseType
 import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteDriver
 import com.eygraber.sqldelight.androidx.driver.DefaultAndroidxSqliteConnectionFactory
 import net.zetetic.database.sqlcipher.driver.SQLCipherDriver
 import org.junit.Test
+import tachiyomi.data.Chapters
 import tachiyomi.data.Database
+import tachiyomi.data.DateColumnAdapter
+import tachiyomi.data.History
+import tachiyomi.data.Mangas
+import tachiyomi.data.MemoColumnAdapter
+import tachiyomi.data.StringListColumnAdapter
+import tachiyomi.data.UpdateStrategyColumnAdapter
+import tachiyomi.data.category.ensureLegacyCategoryIdentities
+import tachiyomi.data.category.legacyCategoryKey
 
 // KMK -->
 /** Upgrade just the affected v50 tables using the application's generated schema. */
@@ -104,12 +114,59 @@ class UpgradeContractsTest {
         check(number("SELECT count(*) FROM local_history_global_reset") == 0L)
     }
 
+    private fun initializeLegacyCategories(driver: SqlDriver, readingId: Long) {
+        val database = Database(
+            driver = driver,
+            historyAdapter = History.Adapter(last_readAdapter = DateColumnAdapter),
+            mangasAdapter = Mangas.Adapter(
+                genreAdapter = StringListColumnAdapter,
+                update_strategyAdapter = UpdateStrategyColumnAdapter,
+                memoAdapter = MemoColumnAdapter,
+            ),
+            chaptersAdapter = Chapters.Adapter(memoAdapter = MemoColumnAdapter),
+        )
+        database.transaction {
+            val queries = database.category_identityQueries
+            check(queries.getIdentities().executeAsList().isEmpty())
+            database.ensureLegacyCategoryIdentities()
+            val first = queries.getIdentities().executeAsList()
+            val key = first.single { it.category_id == readingId }.sync_key
+            // Two installations, different IDs, one byte-for-byte stable key for the same shelf.
+            check(key == "ea8c8297f5e43ae4b9ef8ef578bf7313" && key == legacyCategoryKey("Читаю 📚"))
+            database.ensureLegacyCategoryIdentities()
+            check(queries.getIdentities().executeAsList() == first)
+        }
+    }
+
+    private fun SQLiteConnection.verifyCategoryIdentities() {
+        check(number("SELECT count(*) FROM category_identity") == 2L)
+        check(
+            number(
+                "SELECT count(DISTINCT sync_key) FROM category_identity WHERE category_id IN (5,7) " +
+                    "AND revision=1 AND length(sync_key)=32 AND sync_key NOT GLOB '*[^0-9a-f]*'",
+            ) == 2L,
+        )
+        execSQL("BEGIN")
+        try {
+            execSQL("UPDATE category_identity SET revision=revision+1 WHERE category_id=7")
+            execSQL("DELETE FROM categories WHERE _id=7")
+            execSQL("DELETE FROM categories WHERE _id=5")
+            check(number("SELECT count(*) FROM category_identity WHERE category_id IS NULL AND revision=2") == 1L)
+            check(number("SELECT count(*) FROM category_identity WHERE category_id IS NULL") == 2L)
+            check(number("SELECT last_deleted_id FROM category_id_reservation") == 7L)
+        } finally {
+            execSQL("ROLLBACK")
+        }
+        check(number("SELECT last_deleted_id FROM category_id_reservation") == 0L)
+        check(number("SELECT count(*) FROM category_identity WHERE category_id IS NOT NULL AND revision=1") == 2L)
+    }
+
     private fun SQLiteConnection.verifySyncLinks() {
         check(number("SELECT count(*) FROM category_link_state") == 0L)
         check(number("SELECT count(*) FROM track_link_state") == 0L)
         execSQL("BEGIN")
         try {
-            execSQL("INSERT INTO categories VALUES(29)")
+            execSQL("INSERT INTO categories VALUES(29,'Other')")
             execSQL("INSERT INTO category_link_state VALUES(1,29,1,1)")
             execSQL("INSERT INTO track_link_state VALUES(1,4,11,2,1)")
             execSQL("INSERT INTO track_link_state VALUES(1,4,12,4,1)")
@@ -137,12 +194,14 @@ class UpgradeContractsTest {
 
     private fun exercise(kind: String, factory: () -> SQLiteDriver) {
         val name = "upgrade-$kind.db"
+        val (readingId, laterId) = if (kind == "plain") 5L to 7L else 7L to 5L
         val path = context.getDatabasePath(name).absolutePath
         context.deleteDatabase(name)
         val seedStart = SystemClock.elapsedRealtime()
         val before = factory().open(path).use {
             it.execSQL("PRAGMA foreign_keys=ON")
-            it.execSQL("CREATE TABLE categories(_id INTEGER PRIMARY KEY)")
+            it.execSQL("CREATE TABLE categories(_id INTEGER PRIMARY KEY,name TEXT NOT NULL)")
+            it.execSQL("INSERT INTO categories VALUES(0,''),($readingId,'Читаю 📚'),($laterId,'Later')")
             it.execSQL("CREATE TABLE mangas(_id INTEGER PRIMARY KEY,url TEXT,source INTEGER,description TEXT,favorite INTEGER,last_modified_at INTEGER,version INTEGER,is_syncing INTEGER)")
             it.execSQL(
                 """
@@ -182,6 +241,7 @@ class UpgradeContractsTest {
         )
         try {
             driver.execute(null, "UPDATE mangas SET description='one' WHERE _id=1", 0).value
+            initializeLegacyCategories(driver, readingId)
         } finally {
             driver.close()
         }
@@ -192,6 +252,7 @@ class UpgradeContractsTest {
             check(it.number("PRAGMA user_version") == Database.Schema.version)
             check(it.number("SELECT count(*) FROM mangas WHERE url='/m1' AND source=1") == 3L)
             it.verifyLocalHistoryResets()
+            it.verifyCategoryIdentities()
             it.verifySyncLinks()
             it.verifyFixture()
             it.plan("SELECT * FROM mangas WHERE url='/m1' AND source=1", "idx_mangas_url_source")
