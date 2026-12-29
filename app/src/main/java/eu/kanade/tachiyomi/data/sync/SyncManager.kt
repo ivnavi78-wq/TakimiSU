@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryRemoval
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupHistoryChapterIdentity
@@ -43,6 +44,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.GetSyncChapterComparisonByMangaId
 import tachiyomi.data.MemoColumnAdapter
+import tachiyomi.data.category.ensureLegacyCategoryIdentities
 import tachiyomi.data.manga.MangaMapper.mapManga
 import tachiyomi.data.track.TrackMapper
 import tachiyomi.domain.category.interactor.GetCategories
@@ -129,8 +131,21 @@ class SyncManager(
         // Take a short DB snapshot, never hold its transaction across network calls.
         // KMK -->
         // Reuse the exported objects. Never hold a second copy of all chapters for the guard.
+        val categoryIdentities = if (syncOptions.categories) {
+            handler.await(inTransaction = true) {
+                ensureLegacyCategoryIdentities()
+                category_identityQueries.getIdentities().executeAsList()
+            }
+        } else {
+            emptyList()
+        }
         val chapterExports = mutableMapOf<Long, List<BackupChapter>>()
         suspend fun readLocalState(expected: List<List<*>>? = null, verifyChapters: Boolean = false): List<List<*>> = handler.await(inTransaction = true) {
+            if (syncOptions.categories) {
+                check(category_identityQueries.getIdentities().executeAsList() == categoryIdentities) {
+                    "Local sync state changed; retry required"
+                }
+            }
             val readers: List<() -> List<*>> = listOf(
                 {
                     if (syncOptions.libraryEntries) mangasQueries.getSyncMangaState(includeRead).executeAsList() else emptyList()
@@ -278,6 +293,11 @@ class SyncManager(
         val backup = Backup(
             backupManga = backupManga,
             backupCategories = backupCreator.backupCategories(backupOptions),
+            // KMK -->
+            categoryRemovals = categoryIdentities.filter { it.category_id == null }.map {
+                BackupCategoryRemoval(it.sync_key, it.revision)
+            },
+            // KMK <--
             backupSources = backupCreator.backupSources(backupManga),
             backupPreferences = backupCreator.backupAppPreferences(backupOptions, forSync = true),
             backupSourcePreferences = backupCreator.backupSourcePreferences(backupOptions),
@@ -360,6 +380,17 @@ class SyncManager(
         } else {
             emptyMap()
         }
+        // KMK --> Project just the category transaction. Renaming a shelf never rewrites all of its titles.
+        val incomingNames = remoteBackup.backupCategories.associate { it.syncKey to it.name }
+        val deletedKeys = remoteBackup.categoryRemovals.mapTo(HashSet()) { it.syncKey }
+        val projectedNames = mutableMapOf<Long, String>()
+        val removedIds = mutableSetOf<Long>()
+        for (identity in categoryIdentities) {
+            val id = identity.category_id ?: continue
+            if (identity.sync_key in deletedKeys) removedIds.add(id)
+            incomingNames[identity.sync_key]?.let { projectedNames[id] = it }
+        }
+        // KMK <--
         val (filteredFavorites, nonFavorites) = if (syncOptions.libraryEntries) {
             // KMK --> Omitted local owners may be present in the cloud, including as tombstones.
             val applicable = if (conflicts.isEmpty()) {
@@ -369,7 +400,14 @@ class SyncManager(
                     backupManga = SyncSnapshotPolicy.withoutConflicts(remoteBackup.backupManga, conflicts.keys),
                 )
             }
-            filterFavoritesAndNonFavorites(applicable, syncOptions, applyLocalManga, backupManga.associateBy { it.source to it.url })
+            filterFavoritesAndNonFavorites(
+                applicable,
+                syncOptions,
+                applyLocalManga,
+                backupManga.associateBy { it.source to it.url },
+                projectedNames,
+                removedIds,
+            )
             // KMK <--
         } else {
             emptyList<BackupManga>() to emptyList()
@@ -410,12 +448,12 @@ class SyncManager(
                     emptyMap()
                 }
                 val categories = if (syncOptions.categories) {
-                    categoriesQueries.getSyncCategoryIdsByMangaIds(mangaIds).executeAsList().groupBy { it.manga_id }
+                    categoriesQueries.getSyncCategoryIdsByMangaIds(mangaIds).executeAsList().filterNot { it.category_id in removedIds }.groupBy { it.manga_id }
                 } else {
                     emptyMap()
                 }
                 val categoryLinks = if (syncOptions.categories) {
-                    sync_linksQueries.getCategoryLinks(mangaIds).executeAsList().groupBy { it.manga_id }
+                    sync_linksQueries.getCategoryLinks(mangaIds).executeAsList().filterNot { it.category_id in removedIds }.groupBy { it.manga_id }
                 } else {
                     emptyMap()
                 }
@@ -476,6 +514,7 @@ class SyncManager(
             backupCategories = remoteBackup.backupCategories,
             backupSources = remoteBackup.backupSources,
             // KMK -->
+            categoryRemovals = if (syncOptions.categories) remoteBackup.categoryRemovals else emptyList(),
             // The remote device may sync private settings even when this one doesn't
             backupPreferences = remoteBackup.backupPreferences.filter { BackupPreferencePolicy.allowApp(it.key, syncOptions.privateSettings, forSync = true) },
             backupSourcePreferences = remoteBackup.backupSourcePreferences.map {
@@ -494,7 +533,7 @@ class SyncManager(
         )
 
         // KMK --> The full export was checked after upload. Recheck each affected owner inside its write transaction.
-        requireUnchangedLocalState(verifyChapters = false)
+        if (!syncOptions.categories) requireUnchangedLocalState(verifyChapters = false)
         // KMK <--
         val guardedMangaRestorer = MangaRestorer(isSync = true, beforeRestore = { incoming, actual ->
             currentCoroutineContext().ensureActive()
@@ -524,6 +563,9 @@ class SyncManager(
             isSync = true,
             mangaRestorer = guardedMangaRestorer,
             progressNotificationId = Notifications.ID_SYNC_PROGRESS,
+            // KMK --> Validate links before applying any category cascades inside the same transaction.
+            beforeCategoryApply = { requireUnchangedLocalState(verifyChapters = false) },
+            // KMK <--
         )
         val failures = restorer.restore(
             newSyncData,
@@ -613,6 +655,8 @@ class SyncManager(
     private suspend fun readFilterState(
         candidates: List<Pair<Manga, BackupManga>>,
         options: SyncSettings,
+        projectedNames: Map<Long, String>,
+        removedIds: Set<Long>,
     ): Map<Long, FilterState> = handler.await(inTransaction = true) {
         val sameVersion = candidates.filter { (local, remote) ->
             local.version == remote.version && local.favorite == remote.favorite
@@ -620,12 +664,14 @@ class SyncManager(
         val ids = sameVersion.map { it.first.id }.distinct()
         if (ids.isEmpty()) return@await emptyMap()
         val names = if (options.categories) {
-            categoriesQueries.getCategories().executeAsList().filter { it.id != 0L }.associate { it.id to it.name }
+            categoriesQueries.getCategories().executeAsList()
+                .filter { it.id != 0L && it.id !in removedIds }
+                .associate { it.id to (projectedNames[it.id] ?: it.name) }
         } else {
             emptyMap()
         }
         val categoryLinks = if (options.categories) {
-            sync_linksQueries.getCategoryLinks(ids).executeAsList().groupBy { it.manga_id }
+            sync_linksQueries.getCategoryLinks(ids).executeAsList().filterNot { it.category_id in removedIds }.groupBy { it.manga_id }
                 .mapValues { (_, rows) -> rows.associate { names.getValue(it.category_id) to (it.revision to it.removed) } }
         } else {
             emptyMap()
@@ -851,6 +897,8 @@ class SyncManager(
         syncOptions: SyncSettings,
         localMangaMap: Map<Pair<Long, String>, List<Manga>>,
         exportedLocal: Map<Pair<Long, String>, BackupManga>,
+        projectedNames: Map<Long, String>,
+        removedIds: Set<Long>,
     ): Pair<List<BackupManga>, List<BackupManga>> {
         val favorites = mutableListOf<BackupManga>()
         val nonFavorites = mutableListOf<BackupManga>()
@@ -869,7 +917,7 @@ class SyncManager(
                 val candidates = matches.mapNotNull { (local, remote) ->
                     if (local != null && acceptsSyncEntry(local, remote, syncOptions.readEntries)) local to remote else null
                 }
-                val states = readFilterState(candidates, syncOptions)
+                val states = readFilterState(candidates, syncOptions, projectedNames, removedIds)
                 for ((local, remote) in matches) {
                     currentCoroutineContext().ensureActive()
                     if (acceptsSyncEntry(local, remote, syncOptions.readEntries)) {
