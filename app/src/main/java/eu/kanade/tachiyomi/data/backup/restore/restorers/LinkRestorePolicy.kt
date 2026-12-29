@@ -38,25 +38,40 @@ internal object LinkRestorePolicy {
         return Categories(active, writes)
     }
 
-    data class Binding(val track: Track?, val link: BackupTrackLink?)
+    data class Binding(val track: Track?, val writes: List<BackupTrackLink>)
 
+    /** One service can retain removals for several titles, but only one active binding. */
     fun binding(
         current: Track?,
-        localLink: BackupTrackLink?,
+        localLinks: List<BackupTrackLink>,
         incoming: Track?,
-        incomingLink: BackupTrackLink?,
+        incomingLinks: List<BackupTrackLink>,
         isSync: Boolean,
     ): Binding {
-        // An archive can seed removals on a new device but cannot disconnect an existing account.
-        if (!isSync && current != null && incomingLink?.removed == true) return Binding(current, localLink)
-        val track = when {
-            current == null -> incoming
-            incoming == null -> current
-            else -> TrackerRestorePolicy.mergeExisting(current, incoming)
+        // Importing an archive cannot disconnect the local account. Other removals still matter.
+        val edits = if (isSync || current == null) {
+            incomingLinks
+        } else {
+            incomingLinks.filterNot { it.removed && it.mediaId == current.remoteId && it.syncId == current.trackerId }
         }
-        val chosen = BackupLinkPolicy.track(localLink, incomingLink, track?.remoteId)
-        check(track == null || chosen == null || chosen.mediaId == track.remoteId) { "Conflicting tracker link" }
-        return Binding(track.takeUnless { chosen?.removed == true }, chosen)
+        val winners = BackupLinkPolicy.mergeTrackLinks(localLinks, edits)
+        fun Track.survives() = winners.none { it.removed && it.mediaId == remoteId && it.syncId == trackerId }
+
+        // Resolve both sides before comparing identities. Rebinding never copies progress from the old title.
+        val local = current?.takeIf { it.survives() }
+        val remote = incoming?.takeIf { it.survives() }
+        val track = when {
+            local == null -> remote
+            remote == null -> local
+            else -> TrackerRestorePolicy.mergeExisting(local, remote)
+        }
+        check(winners.all { it.removed || (track != null && it.syncId == track.trackerId && it.mediaId == track.remoteId) }) {
+            "Conflicting tracker link"
+        }
+        val unchanged = localLinks.toHashSet()
+        // Release the unique active slot before inserting a new binding, regardless of archive order.
+        val (removals, additions) = winners.filterNot { it in unchanged }.partition { it.removed }
+        return Binding(track, removals + additions)
     }
 }
 // KMK <--

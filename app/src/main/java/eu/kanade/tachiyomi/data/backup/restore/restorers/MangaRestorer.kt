@@ -727,25 +727,30 @@ class MangaRestorer(
         val current = localTracks.associateBy { it.trackerId }
         check(current.size == localTracks.size) { "Ambiguous local tracker identity" }
         val incoming = backup.tracking.associateBy { it.syncId.toLong() }
-        val links = backup.trackLinks.associateBy { it.syncId }
+        val links = backup.trackLinks.groupBy { it.syncId }
 
         handler.await(true) {
-            val local = sync_linksQueries.getTrackLinks(listOf(manga.id)).executeAsList().associate {
-                it.sync_id to BackupTrackLink(it.sync_id, it.remote_id, it.revision, it.removed)
-            }
+            val local = sync_linksQueries.getTrackLinks(listOf(manga.id)).executeAsList()
+                .groupBy({ it.sync_id }) { BackupTrackLink(it.sync_id, it.remote_id, it.revision, it.removed) }
             for (id in incoming.keys + links.keys) {
                 val previous = current[id]
-                val result = LinkRestorePolicy.binding(previous, local[id], incoming[id]?.getTrackImpl(), links[id], isSync)
+                val result = LinkRestorePolicy.binding(
+                    previous,
+                    local[id].orEmpty(),
+                    incoming[id]?.getTrackImpl(),
+                    links[id].orEmpty(),
+                    isSync,
+                )
                 val track = result.track
-                val link = result.link
-                if (track != previous) {
-                    when {
-                        track == null -> {
-                            check(link != null && link.removed && link.mediaId == previous?.remoteId)
-                            manga_syncQueries.delete(manga.id, id)
-                        }
-                        previous == null -> insertTrackRow(track.copy(id = 0, mangaId = manga.id))
-                        else -> manga_syncQueries.update(
+                if (previous != null && previous.remoteId != track?.remoteId) {
+                    check(isSync && result.writes.any { it.removed && it.syncId == id && it.mediaId == previous.remoteId })
+                    manga_syncQueries.delete(manga.id, id)
+                }
+                if (track != null && track != previous) {
+                    if (track.remoteId != previous?.remoteId) {
+                        insertTrackRow(track.copy(id = 0, mangaId = manga.id))
+                    } else {
+                        manga_syncQueries.update(
                             track.mangaId,
                             track.trackerId,
                             track.remoteId,
@@ -763,12 +768,8 @@ class MangaRestorer(
                         )
                     }
                 }
-                if (link != local[id]) {
-                    if (link == null) {
-                        sync_linksQueries.clearTrackLink(manga.id, id)
-                    } else {
-                        sync_linksQueries.putTrackLink(manga.id, id, link.mediaId, link.revision, link.removed)
-                    }
+                for (link in result.writes) {
+                    sync_linksQueries.putTrackLink(manga.id, id, link.mediaId, link.revision, link.removed)
                 }
             }
         }

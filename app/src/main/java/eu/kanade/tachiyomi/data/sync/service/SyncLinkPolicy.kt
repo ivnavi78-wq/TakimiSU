@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
 import eu.kanade.tachiyomi.data.backup.models.BackupLinkPolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 
 // KMK -->
@@ -45,22 +46,17 @@ internal class SyncLinkPolicy(mergedCategories: List<BackupCategory>) {
     }
 
     fun mergeTracks(target: BackupManga, preferred: BackupManga, other: BackupManga) {
-        // Validate both live bindings before resolving edits. Never merge progress across media.
-        val tracks = TrackerRestorePolicy.mergeSnapshots(preferred.tracking, other.tracking)
-        if (preferred.trackLinks.isEmpty() && other.trackLinks.isEmpty()) {
-            target.tracking = tracks
+        val edits = BackupLinkPolicy.mergeTrackLinks(preferred.trackLinks, other.trackLinks)
+        target.trackLinks = edits
+        if (edits.none { it.removed }) {
+            target.tracking = TrackerRestorePolicy.mergeSnapshots(preferred.tracking, other.tracking)
             return
         }
-        val active = tracks.associateBy { it.syncId.toLong() }.toMutableMap()
-        val left = preferred.trackLinks.associateBy { it.syncId }
-        val right = other.trackLinks.associateBy { it.syncId }
-        target.trackLinks = (left.keys + right.keys).mapNotNull { id ->
-            val media = active[id]?.getTrackImpl()?.remoteId
-            val edit = BackupLinkPolicy.track(left[id], right[id], media)
-            if (edit?.removed == true) active.remove(id)
-            edit
-        }
-        target.tracking = active.values.toList()
+
+        // Resolve explicit removals first. Two surviving live works still fail the binding check.
+        val removed = edits.filter { it.removed }.mapTo(HashSet()) { it.syncId to it.mediaId }
+        fun List<BackupTracking>.retained() = filterNot { (it.syncId.toLong() to it.getTrackImpl().remoteId) in removed }
+        target.tracking = TrackerRestorePolicy.mergeSnapshots(preferred.tracking.retained(), other.tracking.retained())
     }
 }
 // KMK <--

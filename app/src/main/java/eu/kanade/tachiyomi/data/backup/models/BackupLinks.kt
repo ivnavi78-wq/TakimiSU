@@ -34,18 +34,14 @@ internal object BackupLinkPolicy {
     @Suppress("DEPRECATION")
     fun validTracks(manga: BackupManga): Boolean {
         if (manga.trackLinks.isEmpty()) return true
-        val seen = HashSet<Long>()
-        val active = manga.tracking.associateBy { it.syncId.toLong() }
+        val seen = HashSet<Pair<Long, Long>>()
+        val active = manga.tracking.associate { track ->
+            if (track.mediaIdInt != 0 && track.mediaId != 0L && track.mediaIdInt.toLong() != track.mediaId) return false
+            track.syncId.toLong() to (track.mediaIdInt.takeIf { it != 0 }?.toLong() ?: track.mediaId)
+        }
         return active.size == manga.tracking.size && manga.trackLinks.all {
-            val track = active[it.syncId]
             it.revision in 1 until Long.MAX_VALUE && it.mediaId != 0L && it.syncId.toInt().toLong() == it.syncId &&
-                seen.add(it.syncId) && if (track == null) {
-                    it.removed
-                } else {
-                    !it.removed && (track.mediaId == 0L || track.mediaId == it.mediaId) &&
-                        (track.mediaIdInt == 0 || track.mediaIdInt.toLong() == it.mediaId) &&
-                        (track.mediaId != 0L || track.mediaIdInt != 0)
-                }
+                seen.add(it.syncId to it.mediaId) && it.removed == (active[it.syncId] != it.mediaId)
         }
     }
 
@@ -58,18 +54,19 @@ internal object BackupLinkPolicy {
         else -> a
     }
 
-    fun track(a: BackupTrackLink?, b: BackupTrackLink?, activeMediaId: Long?): BackupTrackLink? {
-        fun BackupTrackLink.matches() = !removed || activeMediaId == null || mediaId == activeMediaId
-        val left = a?.takeIf { it.matches() }
-        val right = b?.takeIf { it.matches() }
-        return when {
-            left == null -> right
-            right == null -> left
-            left.revision != right.revision -> if (left.revision > right.revision) left else right
-            left.removed != right.removed -> if (left.removed) right else left
-            left.mediaId > right.mediaId -> left
-            else -> right
+    /** A later rebind must not discard proof that an earlier work was disconnected. */
+    fun mergeTrackLinks(a: List<BackupTrackLink>, b: List<BackupTrackLink>): List<BackupTrackLink> {
+        if (a.isEmpty()) return b
+        if (b.isEmpty()) return a
+        val byMedia = a.associateByTo(linkedMapOf()) { it.syncId to it.mediaId }
+        for (edit in b) {
+            val key = edit.syncId to edit.mediaId
+            val old = byMedia[key]
+            if (old == null || edit.revision > old.revision || (edit.revision == old.revision && !edit.removed)) {
+                byMedia[key] = edit
+            }
         }
+        return byMedia.values.toList()
     }
 }
 // KMK <--

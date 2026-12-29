@@ -111,7 +111,50 @@ class SyncServiceMergeTest {
         old.trackLinks = emptyList()
         val other = mergedManga(cleared, old)
         other.tracking.single().mediaId shouldBe 88L
-        other.trackLinks.isEmpty() shouldBe true
+        other.trackLinks shouldBe cleared.trackLinks
+    }
+
+    @Test
+    fun `a stale third writer cannot revive the old binding or transfer its progress to the new work`() {
+        fun copy(links: List<BackupTrackLink>, media: Long?, progress: Float) = Backup(
+            listOf(
+                manga(true, 5, 100).apply {
+                    trackLinks = links
+                    tracking = if (media == null) emptyList() else listOf(BackupTracking(3, 7, mediaId = media, lastChapterRead = progress))
+                },
+            ),
+        )
+        val removed = BackupTrackLink(3, 11, 2, true)
+        val connected = BackupTrackLink(3, 22, 1, false)
+        val detached = copy(listOf(removed), null, 0f)
+        val rebound = copy(listOf(connected, removed), 22, 4f)
+        val stale = copy(listOf(removed.copy(revision = 1, removed = false)), 11, 97f)
+        val legacy = copy(emptyList(), 11, 102f)
+        fun merge(a: Backup, b: Backup) = service.merge(a, b).backup!!
+        for (previous in listOf(stale, legacy)) {
+            val inputs = listOf(detached, rebound, previous)
+            for (a in inputs) {
+                for (b in inputs - a) {
+                    val c = inputs.single { it !== a && it !== b }
+                    for (out in listOf(merge(merge(a, b), c), merge(a, merge(b, c)))) {
+                        val row = merge(previous, out).backupManga.single()
+                        row.tracking.single().mediaId shouldBe 22L
+                        row.tracking.single().lastChapterRead shouldBe 4f
+                        row.trackLinks.toSet() shouldBe setOf(connected, removed)
+                    }
+                }
+            }
+        }
+        // Rebinding a second time keeps evidence for both former works, even with no live row left.
+        val removedAgain = connected.copy(revision = 2, removed = true)
+        val off = merge(rebound, copy(listOf(removedAgain), null, 0f))
+        val final = merge(stale, merge(rebound, off)).backupManga.single()
+        final.tracking.isEmpty() shouldBe true
+        final.trackLinks.toSet() shouldBe setOf(removedAgain, removed)
+        // Two independently connected works need an explicit decision.
+        val collision = copy(listOf(connected), 22, 4f)
+        assertThrows(IllegalStateException::class.java) { merge(collision, stale) }
+        assertThrows(IllegalStateException::class.java) { merge(stale, collision) }
     }
 
     @Test
