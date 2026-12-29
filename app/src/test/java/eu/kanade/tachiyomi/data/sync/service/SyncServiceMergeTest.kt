@@ -4,6 +4,7 @@ import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryRemoval
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -11,6 +12,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
@@ -21,6 +23,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.Preference
+import tachiyomi.data.category.legacyCategoryKey
 
 class SyncServiceMergeTest {
 
@@ -42,6 +45,149 @@ class SyncServiceMergeTest {
     }
 
     // KMK -->
+    @Test
+    fun `category rename and removal follow the shelf during reading including an old writer and a held favorite`() {
+        val key = legacyCategoryKey("Было")
+        val gone = legacyCategoryKey("Удалено")
+        val removal = BackupCategoryRemoval(gone, 2)
+        val change = Backup(
+            emptyList(),
+            listOf(BackupCategory("Стало", 8, 70, syncKey = key, revision = 2)),
+            categoryRemovals = listOf(removal),
+        )
+        for (old in listOf(false, true)) {
+            val original = listOf("Было", "Удалено").mapIndexed { index, name ->
+                BackupCategory(name, index.toLong(), index + 1L).apply {
+                    if (!old) {
+                        syncKey = legacyCategoryKey(name)
+                        revision = 1
+                    }
+                }
+            }
+            for (removed in listOf(false, true)) {
+                val entry = manga(true, 99, 80, if (removed) listOf(0L) else listOf(1L, 0L)).apply {
+                    categoryLinks = listOf(BackupCategoryLink(0, 1, false), BackupCategoryLink(1, 5, removed))
+                }
+                val stale = Backup(listOf(entry), original)
+                val held = change.copy(backupManga = listOf(manga(false, 99, 80)))
+                for ((one, two) in listOf(change to stale, stale to change, held to stale)) {
+                    val result = service.merge(one, two).backup!!
+                    val decoded = ProtoBuf.decodeFromByteArray(Backup.serializer(), ProtoBuf.encodeToByteArray(Backup.serializer(), result))
+                    for (out in listOf(decoded, service.merge(stale, decoded).backup!!)) {
+                        out.categoryRemovals shouldBe listOf(removal)
+                        out.backupCategories.single().let {
+                            it.name shouldBe "Стало"
+                            it.syncKey shouldBe key
+                            it.revision shouldBe 2L
+                            out.backupManga.single().categories shouldBe listOf(it.order)
+                            out.backupManga.single().categoryLinks shouldBe listOf(BackupCategoryLink(it.order, 1, false))
+                        }
+                    }
+                }
+                entry.categoryLinks.size shouldBe 2
+            }
+        }
+    }
+
+    @Test
+    fun `two independent shelves sharing their name and local id survive repeats and keep separate preferences`() {
+        val a = "a".repeat(32)
+        val b = "b".repeat(32)
+        val c = "c".repeat(32)
+        fun shelf(key: String, name: String = "Read", order: Long = 4) = BackupCategory(name, order, order, syncKey = key, revision = 1)
+        val first = listOf(shelf(a), shelf(c, "Read (2)", 5))
+        val second = listOf(shelf(b))
+        val pref = BackupPreference("default_category", IntPreferenceValue(4))
+        for ((left, right) in listOf(first to second, second to first)) {
+            val plan = SyncCategoryPlan.merge(left, right)
+            val repeated = SyncCategoryPlan.merge(second, plan.categories)
+            for (current in listOf(plan, repeated)) {
+                val rows = current.categories.associateBy { it.syncKey }
+                rows.mapValues { it.value.name } shouldBe mapOf(a to "Read", b to "Read (3)", c to "Read (2)")
+                rows.getValue(b).revision shouldBe 2L
+                for (original in listOf(first, second)) {
+                    val owner = rows.getValue(original.first().syncKey)
+                    val mapped = SyncMergePolicy.remapCategoryPreferences(listOf(pref), original, current)
+                    mapped.single().value shouldBe IntPreferenceValue(owner.id.toInt())
+                    current.remapOrders(listOf(4), original.associateBy { it.order }) shouldBe listOf(owner.order)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `equal revisions resolve deterministically and a more recent removal clears the last shelf`() {
+        val key = "d".repeat(32)
+        fun active(name: String, revision: Long) = Backup(
+            listOf(manga(true, 5, 50, listOf(5))),
+            listOf(BackupCategory(name, 5, 1, syncKey = key, revision = revision)),
+        )
+        fun deleted(revision: Long) = Backup(emptyList(), categoryRemovals = listOf(BackupCategoryRemoval(key, revision)))
+        for (another in listOf(active("Z", 2), deleted(2))) {
+            val current = active("A", 2)
+            for ((x, y) in listOf(current to another, another to current)) {
+                val winner = service.merge(x, y).backup!!
+                winner.backupCategories.single().name shouldBe "A"
+                winner.categoryRemovals.isEmpty() shouldBe true
+                val cleared = service.merge(winner, deleted(3)).backup!!
+                cleared.backupCategories.isEmpty() shouldBe true
+                cleared.backupManga.single().categories.isEmpty() shouldBe true
+                val replayed = service.merge(current, cleared).backup!!
+                replayed.categoryRemovals shouldBe deleted(3).categoryRemovals
+                service.merge(replayed, active("New", 4)).backup!!.backupCategories.single().name shouldBe "New"
+            }
+        }
+    }
+
+    @Test
+    fun `disabled category sync keeps the remote definition and ignores local deletion`() {
+        val settings = SyncPreferences(
+            InMemoryPreferenceStore(
+                sequenceOf(
+                    InMemoryPreferenceStore.InMemoryPreference("sync_categories", false, true),
+                    InMemoryPreferenceStore.InMemoryPreference("sync_service", 0, 0),
+                ),
+            ),
+        )
+        settings.getSyncSettings().categories shouldBe false
+        val disabled = object : SyncService(mockk(), Json, settings) {
+            override suspend fun doSync(syncData: SyncData, beforeUpload: suspend () -> Unit): Backup? = null
+            fun merge(local: Backup, remote: Backup) = mergeSyncData(SyncData(local), SyncData(remote))
+        }
+        val key = "d".repeat(32)
+        val local = Backup(emptyList(), categoryRemovals = listOf(BackupCategoryRemoval(key, 8)))
+        val remote = Backup(
+            listOf(manga(true, 2, 100, listOf(7))),
+            listOf(BackupCategory("Keep", 7, 4, syncKey = key, revision = 2)),
+            categoryRemovals = listOf(BackupCategoryRemoval("b".repeat(32), 4)),
+        )
+        val out = disabled.merge(local, remote).backup!!
+        out.categoryRemovals shouldBe remote.categoryRemovals
+        out.backupCategories.single().syncKey shouldBe key
+        categoryNames(out) shouldBe listOf("Keep")
+    }
+
+    @Test
+    fun `malformed and conflicting category identities never reach publication`() {
+        val key = "a".repeat(32)
+        val active = BackupCategory("A", 1, syncKey = key, revision = 1)
+        val removal = BackupCategoryRemoval(key, 2)
+        val bad = listOf(
+            Backup(emptyList(), listOf(active), categoryRemovals = listOf(removal)),
+            Backup(emptyList(), listOf(active, BackupCategory("B", 2, syncKey = key, revision = 3))),
+            Backup(emptyList(), categoryRemovals = listOf(removal, removal)),
+            Backup(emptyList(), listOf(BackupCategory("Bad", 3, syncKey = key))),
+            Backup(emptyList(), listOf(BackupCategory("Bad", 3, revision = 1))),
+            Backup(emptyList(), categoryRemovals = listOf(removal.copy(syncKey = "G".repeat(32)))),
+            Backup(emptyList(), categoryRemovals = listOf(removal.copy(revision = Long.MAX_VALUE))),
+            Backup(emptyList(), categoryRemovals = listOf(removal.copy(revision = -1))),
+        )
+        for (invalid in bad) {
+            assertThrows(IllegalStateException::class.java) { service.validateUpload(invalid) }
+            assertThrows(IllegalStateException::class.java) { service.merge(Backup(emptyList()), invalid) }
+        }
+    }
+
     @Test
     fun `moves and unlinks survive a higher page version and reversed category orders in both directions`() {
         val moved = Backup(

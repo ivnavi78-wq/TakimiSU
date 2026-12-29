@@ -75,41 +75,48 @@ abstract class SyncService(
         favoriteConflicts.clear()
         chapterConflicts.clear()
         // KMK <--
-        SyncSnapshotPolicy.validate(requireNotNull(localSyncData.backup))
-        SyncSnapshotPolicy.validate(requireNotNull(remoteSyncData.backup))
-        val mergedCategoriesList =
-            mergeCategoriesLists(localSyncData.backup?.backupCategories, remoteSyncData.backup?.backupCategories)
-
-        val mergedMangaList = mergeMangaLists(
-            localSyncData.backup?.backupManga,
-            remoteSyncData.backup?.backupManga,
-            localSyncData.backup?.backupCategories ?: emptyList(),
-            remoteSyncData.backup?.backupCategories ?: emptyList(),
-            mergedCategoriesList,
+        // KMK -->
+        val local = requireNotNull(localSyncData.backup)
+        val remote = requireNotNull(remoteSyncData.backup)
+        SyncSnapshotPolicy.validate(local)
+        SyncSnapshotPolicy.validate(remote)
+        val localCategories = if (exchangeSettings.categories) local.backupCategories else emptyList()
+        val plan = SyncCategoryPlan.merge(
+            localCategories,
+            remote.backupCategories,
+            if (exchangeSettings.categories) local.categoryRemovals + remote.categoryRemovals else remote.categoryRemovals,
         )
+        val mergedMangaList = mergeMangaLists(
+            local.backupManga,
+            remote.backupManga,
+            localCategories,
+            remote.backupCategories,
+            plan,
+        )
+        // KMK <--
 
         val mergedSourcesList =
-            mergeSourcesLists(localSyncData.backup?.backupSources, remoteSyncData.backup?.backupSources)
+            mergeSourcesLists(local.backupSources, remote.backupSources)
         val mergedPreferencesList = mergePreferencesLists(
-            SyncMergePolicy.remapCategoryPreferences(localSyncData.backup?.backupPreferences.orEmpty(), localSyncData.backup?.backupCategories.orEmpty(), mergedCategoriesList),
-            SyncMergePolicy.remapCategoryPreferences(remoteSyncData.backup?.backupPreferences.orEmpty(), remoteSyncData.backup?.backupCategories.orEmpty(), mergedCategoriesList),
+            SyncMergePolicy.remapCategoryPreferences(local.backupPreferences, localCategories, plan),
+            SyncMergePolicy.remapCategoryPreferences(remote.backupPreferences, remote.backupCategories, plan),
         )
         val mergedSourcePreferencesList = mergeSourcePreferencesLists(
-            localSyncData.backup?.backupSourcePreferences,
-            remoteSyncData.backup?.backupSourcePreferences,
+            local.backupSourcePreferences,
+            remote.backupSourcePreferences,
         )
 
         // SY -->
         val mergedSavedSearchesList = mergeSavedSearchesLists(
-            localSyncData.backup?.backupSavedSearches,
-            remoteSyncData.backup?.backupSavedSearches,
+            local.backupSavedSearches,
+            remote.backupSavedSearches,
         )
         // SY <--
 
         // Create the merged Backup object
         val stores = (
-            remoteSyncData.backup?.backupExtensionStores.orEmpty() +
-                localSyncData.backup?.backupExtensionStores.orEmpty()
+            remote.backupExtensionStores +
+                local.backupExtensionStores
             ).groupBy { it.indexUrl }
         check(stores.values.all { copies -> copies.map { it.signingKey }.distinct().size == 1 }) {
             "Conflicting extension repository signing keys"
@@ -117,7 +124,10 @@ abstract class SyncService(
         val includePrivate = exchangeSettings.privateSettings
         val mergedBackup = Backup(
             backupManga = mergedMangaList,
-            backupCategories = mergedCategoriesList,
+            // KMK -->
+            backupCategories = plan.categories,
+            categoryRemovals = plan.removals,
+            // KMK <--
             backupSources = mergedSourcesList,
             backupPreferences = mergedPreferencesList.filter { BackupPreferencePolicy.allowApp(it.key, includePrivate, forSync = true) },
             // KMK -->
@@ -127,8 +137,8 @@ abstract class SyncService(
             // KMK <--
             backupExtensionStores = stores.values.map { it.last() },
             backupFeeds = (
-                remoteSyncData.backup?.backupFeeds.orEmpty() +
-                    localSyncData.backup?.backupFeeds.orEmpty()
+                remote.backupFeeds +
+                    local.backupFeeds
                 ).distinct(),
 
             // SY -->
@@ -156,7 +166,7 @@ abstract class SyncService(
         remoteMangaList: List<BackupManga>?,
         localCategories: List<BackupCategory>,
         remoteCategories: List<BackupCategory>,
-        mergedCategories: List<BackupCategory>,
+        mergedCategories: SyncCategoryPlan,
     ): List<BackupManga> {
         val logTag = "MergeMangaLists"
 
@@ -271,20 +281,6 @@ abstract class SyncService(
         }
 
         return mergedList
-    }
-
-    /**
-     * Merges two lists of SyncCategory objects, prioritizing the category with the most recent order value.
-     *
-     * @param localCategoriesList The list of local SyncCategory objects.
-     * @param remoteCategoriesList The list of remote SyncCategory objects.
-     * @return The merged list of SyncCategory objects.
-     */
-    private fun mergeCategoriesLists(
-        localCategoriesList: List<BackupCategory>?,
-        remoteCategoriesList: List<BackupCategory>?,
-    ): List<BackupCategory> {
-        return SyncMergePolicy.mergeCategories(localCategoriesList.orEmpty(), remoteCategoriesList.orEmpty())
     }
 
     private fun mergeSourcesLists(

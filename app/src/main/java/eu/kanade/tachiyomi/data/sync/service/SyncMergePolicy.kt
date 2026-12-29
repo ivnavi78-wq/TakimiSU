@@ -18,41 +18,15 @@ internal object SyncMergePolicy {
     fun mergePreferences(local: List<BackupPreference>, remote: List<BackupPreference>): List<BackupPreference> =
         (remote + local).associateBy { it.key }.values.toList()
 
-    /** Category orders are snapshot-local references, not globally unique IDs. */
-    fun mergeCategories(local: List<BackupCategory>, remote: List<BackupCategory>): List<BackupCategory> {
-        for (categories in listOf(local, remote)) {
-            check(
-                categories.map { it.name }.distinct().size == categories.size &&
-                    categories.map { it.order }.distinct().size == categories.size,
-            ) { "Ambiguous category mapping" }
-        }
-        return (local.sortedBy { it.order } + remote.sortedBy { it.order })
-            .distinctBy { it.name }
-            .mapIndexed { index, category ->
-                BackupCategory(category.name, index.toLong(), index.toLong() + 1L, category.flags, category.hidden)
-            }
-    }
-
-    fun remapCategoryOrders(
-        orders: List<Long>,
-        original: Map<Long, BackupCategory>,
-        merged: Map<String, BackupCategory>,
-    ): List<Long> = orders.mapNotNull { order ->
-        // Older snapshots could include the implicit system category (-1).
-        if (order == -1L && order !in original) return@mapNotNull null
-        val category = checkNotNull(original[order]) { "Unresolved sync category" }
-        checkNotNull(merged[category.name]) { "Unresolved merged category" }.order
-    }.distinct()
-
+    // KMK -->
     fun remapCategoryPreferences(
         preferences: List<BackupPreference>,
         original: List<BackupCategory>,
-        merged: List<BackupCategory>,
+        merged: SyncCategoryPlan,
     ): List<BackupPreference> {
-        val mergedByName = merged.associateBy { it.name }
         // KMK --> Older archives omit category IDs. Zero always denotes the implicit system category.
         val idMap = BackupCategorySnapshotPolicy.preferenceOwners(original).values.mapNotNull { owner ->
-            mergedByName[owner.name]?.id?.let { owner.id to it }
+            merged.target(owner)?.id?.let { owner.id to it }
         }.toMap() + (Category.UNCATEGORIZED_ID to Category.UNCATEGORIZED_ID)
         // KMK <--
         val keys = LibraryPreferences.categoryPreferenceKeys + DownloadPreferences.categoryPreferenceKeys
@@ -74,6 +48,8 @@ internal object SyncMergePolicy {
             }
         }
     }
+
+    // KMK <--
 
     // KMK -->
     fun mergeChapters(

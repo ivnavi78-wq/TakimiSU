@@ -119,13 +119,13 @@ class SyncMergePolicyTest {
     @Test
     fun `category remapping rejects dangling orders but permits implicit system category`() {
         val original = mapOf(7L to BackupCategory("Fixture", order = 7))
-        val merged = mapOf("Fixture" to BackupCategory("Fixture", order = 1))
-        assertEquals(listOf(1L), SyncMergePolicy.remapCategoryOrders(listOf(-1L, 7L, 7L), original, merged))
+        val merged = SyncCategoryPlan(listOf(BackupCategory("Fixture", order = 1)))
+        assertEquals(listOf(1L), merged.remapOrders(listOf(-1L, 7L, 7L), original))
         assertThrows(IllegalStateException::class.java) {
-            SyncMergePolicy.remapCategoryOrders(listOf(7L, 8L), original, merged)
+            merged.remapOrders(listOf(7L, 8L), original)
         }
         assertThrows(IllegalStateException::class.java) {
-            SyncMergePolicy.remapCategoryOrders(listOf(7L), original, emptyMap())
+            SyncCategoryPlan(emptyList()).remapOrders(listOf(7L), original)
         }
     }
 
@@ -170,27 +170,27 @@ class SyncMergePolicyTest {
     fun `same order on different devices does not collapse categories`() {
         val local = listOf(BackupCategory("A", order = 1, id = 7))
         val remote = listOf(BackupCategory("B", order = 1, id = 7))
-        val merged = SyncMergePolicy.mergeCategories(local, remote)
-        assertEquals(listOf("A", "B"), merged.map { it.name })
-        assertEquals(2, merged.map { it.order }.distinct().size)
-        assertEquals(2, merged.map { it.id }.distinct().size)
+        val merged = SyncCategoryPlan.merge(local, remote)
+        assertEquals(listOf("A", "B"), merged.categories.map { it.name })
+        assertEquals(2, merged.categories.map { it.order }.distinct().size)
+        assertEquals(2, merged.categories.map { it.id }.distinct().size)
         val pref = BackupPreference("default_category", IntPreferenceValue(7))
         val mapped = SyncMergePolicy.remapCategoryPreferences(listOf(pref), remote, merged).single()
-        assertEquals(IntPreferenceValue(merged.last().id.toInt()), mapped.value)
+        assertEquals(IntPreferenceValue(merged.categories.last().id.toInt()), mapped.value)
     }
 
     // KMK -->
     @Test
     fun `legacy missing category id cannot hijack system defaults or filter sets`() {
         val legacy = listOf(BackupCategory("Legacy", order = 4), BackupCategory("Remote", order = 7, id = 82))
-        val merged = SyncMergePolicy.mergeCategories(listOf(BackupCategory("Local", order = 2, id = 82)), legacy)
+        val merged = SyncCategoryPlan.merge(listOf(BackupCategory("Local", order = 2, id = 82)), legacy)
         val system = BackupPreference("default_category", IntPreferenceValue(0))
         val filters = BackupPreference("download_new_categories", StringSetPreferenceValue(setOf("0", "82")))
         val mapped = SyncMergePolicy.remapCategoryPreferences(listOf(system, filters), legacy, merged)
         assertEquals(system, mapped.first())
-        val remote = merged.single { it.name == "Remote" }.id.toString()
+        val remote = merged.categories.single { it.name == "Remote" }.id.toString()
         assertEquals(StringSetPreferenceValue(setOf("0", remote)), mapped.last().value)
-        assertEquals(listOf(system), SyncMergePolicy.remapCategoryPreferences(listOf(system), emptyList(), emptyList()))
+        assertEquals(listOf(system), SyncMergePolicy.remapCategoryPreferences(listOf(system), emptyList(), SyncCategoryPlan(emptyList())))
         val duplicate = legacy + BackupCategory("Ambiguous", order = 8, id = 82)
         assertTrue(SyncMergePolicy.remapCategoryPreferences(listOf(filters), duplicate, merged).isEmpty())
     }
@@ -218,7 +218,7 @@ class SyncMergePolicyTest {
     fun `ambiguous order within one snapshot fails closed`() {
         val local = listOf(BackupCategory("A", order = 1), BackupCategory("B", order = 1))
         assertThrows(IllegalStateException::class.java) {
-            SyncMergePolicy.mergeCategories(local, emptyList())
+            SyncCategoryPlan.merge(local, emptyList())
         }
     }
 }

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.sync.service
 
+import eu.kanade.tachiyomi.data.backup.BackupCategorySnapshotPolicy
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupLinkPolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -40,6 +41,9 @@ internal object SyncSnapshotPolicy {
     /** Validate both sides, including entries with no counterpart and initial uploads. */
     fun validate(backup: Backup) {
         requireUniqueManga(backup.backupManga)
+        // KMK -->
+        BackupCategorySnapshotPolicy.validateIdentities(backup.backupCategories, backup.categoryRemovals)
+        // KMK <--
         // KMK -->
         var affectedManga = 0
         var duplicateRows = 0

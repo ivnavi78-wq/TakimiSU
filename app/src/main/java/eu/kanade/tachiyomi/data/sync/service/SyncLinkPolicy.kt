@@ -9,16 +9,17 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 
 // KMK -->
 /** Category order belongs to one snapshot only, including orders in removal records. */
-internal class SyncLinkPolicy(mergedCategories: List<BackupCategory>) {
-    private val byName = mergedCategories.associateBy { it.name }
+internal class SyncLinkPolicy(private val plan: SyncCategoryPlan) {
 
     fun remap(target: BackupManga, source: BackupManga, original: Map<Long, BackupCategory>) {
-        target.categories = SyncMergePolicy.remapCategoryOrders(source.categories, original, byName)
+        target.categories = plan.remapOrders(source.categories, original)
         target.categoryLinks = remapLinks(source, original)
     }
 
     private fun remapLinks(source: BackupManga, original: Map<Long, BackupCategory>) =
-        source.categoryLinks.map { it.copy(order = byName.getValue(original.getValue(it.order).name).order) }
+        source.categoryLinks.mapNotNull { edit ->
+            plan.target(original.getValue(edit.order))?.let { edit.copy(order = it.order) }
+        }
 
     fun mergeCategories(
         target: BackupManga,
@@ -32,8 +33,8 @@ internal class SyncLinkPolicy(mergedCategories: List<BackupCategory>) {
             remap(target, legacyWinner, if (legacyWinner === local) localOrders else remoteOrders)
             return
         }
-        val active = SyncMergePolicy.remapCategoryOrders(local.categories, localOrders, byName).toMutableSet()
-        active.addAll(SyncMergePolicy.remapCategoryOrders(remote.categories, remoteOrders, byName))
+        val active = plan.remapOrders(local.categories, localOrders).toMutableSet()
+        active.addAll(plan.remapOrders(remote.categories, remoteOrders))
         val links = linkedMapOf<Long, BackupCategoryLink>()
         for (edit in remapLinks(local, localOrders) + remapLinks(remote, remoteOrders)) {
             links[edit.order] = checkNotNull(BackupLinkPolicy.category(links[edit.order], edit))
