@@ -40,8 +40,8 @@ class UpgradeContractsTest {
         execSQL(
             """
             WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < $upperBound)
-            INSERT INTO chapters(_id,manga_id,url,last_modified_at)
-            SELECT (_id-1) + ($extra * (_id-1) * (_id-1) / $denominator) + n, _id, '/c'||n, 0
+            INSERT INTO chapters(_id,manga_id,url,last_modified_at,bookmark,version)
+            SELECT (_id-1) + ($extra * (_id-1) * (_id-1) / $denominator) + n, _id, '/c'||n, 0, n=1, 7
             FROM mangas CROSS JOIN seq
             WHERE n <= 1 + ($extra * _id * _id / $denominator)
                          - ($extra * (_id-1) * (_id-1) / $denominator)
@@ -67,6 +67,17 @@ class UpgradeContractsTest {
         check(number("SELECT count(*) FROM chapters WHERE manga_id=$TITLES AND url='/c498'") == 1L)
         prepare("PRAGMA foreign_key_check").use { check(!it.step()) }
         prepare("PRAGMA integrity_check").use { check(it.step() && it.getText(0) == "ok" && !it.step()) }
+    }
+
+    private fun SQLiteConnection.verifyBookmarkVersions() {
+        check(number("SELECT count(*) FROM chapters WHERE version=7 AND bookmark_version=0") == CHAPTERS)
+        check(number("SELECT count(*) FROM chapters WHERE bookmark=1") == TITLES)
+        val owner = number("SELECT version FROM mangas WHERE _id=1")
+        repeat(2) { execSQL("UPDATE chapters SET bookmark=0 WHERE _id=1") }
+        check(number("SELECT count(*) FROM chapters WHERE _id=1 AND bookmark=0 AND bookmark_version=1 AND version=7") == 1L)
+        execSQL("UPDATE chapters SET last_page_read=3 WHERE _id=1")
+        check(number("SELECT count(*) FROM chapters WHERE _id=1 AND bookmark_version=1 AND version=8") == 1L)
+        check(number("SELECT version FROM mangas WHERE _id=1") == owner + 2)
     }
 
     private fun SQLiteConnection.verifyLocalHistoryResets() {
@@ -108,7 +119,26 @@ class UpgradeContractsTest {
         val before = factory().open(path).use {
             it.execSQL("PRAGMA foreign_keys=ON")
             it.execSQL("CREATE TABLE mangas(_id INTEGER PRIMARY KEY,url TEXT,source INTEGER,description TEXT,favorite INTEGER,last_modified_at INTEGER,version INTEGER,is_syncing INTEGER)")
-            it.execSQL("CREATE TABLE chapters(_id INTEGER PRIMARY KEY,manga_id INTEGER NOT NULL REFERENCES mangas(_id),url TEXT,last_modified_at INTEGER)")
+            it.execSQL(
+                """
+                CREATE TABLE chapters(
+                    _id INTEGER PRIMARY KEY, manga_id INTEGER NOT NULL REFERENCES mangas(_id), url TEXT,
+                    read INTEGER NOT NULL DEFAULT 0, bookmark INTEGER NOT NULL, last_page_read INTEGER NOT NULL DEFAULT 0,
+                    last_modified_at INTEGER, version INTEGER NOT NULL DEFAULT 0, is_syncing INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+            // Before migration, bookmark edits also advanced the chapter's progress version.
+            it.execSQL(
+                """
+                CREATE TRIGGER update_chapter_and_manga_version AFTER UPDATE ON chapters
+                WHEN new.is_syncing=0 AND (new.read!=old.read OR new.bookmark!=old.bookmark OR new.last_page_read!=old.last_page_read)
+                BEGIN
+                    UPDATE chapters SET version=version+1 WHERE _id=new._id;
+                    UPDATE mangas SET version=version+1 WHERE _id=new.manga_id AND is_syncing=0;
+                END
+                """.trimIndent(),
+            )
             it.execSQL("CREATE INDEX mangas_url_index ON mangas(url)")
             it.execSQL("CREATE INDEX chapters_manga_id_index ON chapters(manga_id)")
             it.execSQL("WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<$TITLES) INSERT INTO mangas SELECT i,'/m'||(i%900),i%3,NULL,1,0,3,0 FROM seq")
@@ -147,6 +177,7 @@ class UpgradeContractsTest {
             it.execSQL("UPDATE chapters SET url='/updated' WHERE _id=1")
             check(it.number("SELECT version FROM mangas WHERE _id=1") == 5L)
             check(it.number("SELECT last_modified_at FROM chapters WHERE _id=1") > 0)
+            it.verifyBookmarkVersions()
             val verifyMs = SystemClock.elapsedRealtime() - verifyStart
             Log.i(
                 "R1-upgrade",

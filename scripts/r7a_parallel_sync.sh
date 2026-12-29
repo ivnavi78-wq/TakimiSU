@@ -102,7 +102,7 @@ run_peer() {
     local serial="emulator-$1" role=$2 output="evidence/peer-$2.txt"
     local package=app.takimisu.dev method=interleavedExchange
     adb -s "$serial" shell log -t R7A-check "r7a-start-$method"
-    timeout 540 adb -s "$serial" shell am instrument -w -r -e peer "$role" \
+    timeout 540 adb -s "$serial" shell am instrument -w -r -e peer "$role" -e clients "${R7A_CLIENTS:-current}" \
         -e class "eu.kanade.tachiyomi.r7a.ParallelSyncTest#$method" "$package.test/androidx.test.runner.AndroidJUnitRunner" \
         > "$output"
     grep -Eq '^OK \(1 test\)' "$output"

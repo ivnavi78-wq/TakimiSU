@@ -28,6 +28,8 @@ import org.junit.Test
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
@@ -44,11 +46,18 @@ class ParallelSyncTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val role = checkNotNull(InstrumentationRegistry.getArguments().getString("peer")).also { check(it == "a" || it == "b") }
     private val first = role == "a"
+    private val mixed = when (InstrumentationRegistry.getArguments().getString("clients")) {
+        "current" -> false
+        "mixed" -> true
+        else -> error("Expected a current or mixed pair")
+    }
     private val peer = if (first) "b" else "a"
     private val manager = SyncManager(context)
     private val sync = Injekt.get<SyncPreferences>()
     private val db = Injekt.get<DatabaseHandler>()
     private val history = Injekt.get<HistoryRepository>()
+    private val chapters = Injekt.get<ChapterRepository>()
+    private val bookmarkUrl = "/bookmarks"
     private val historyUrl = "/retained"
     private val historyChapter = "/retained/1"
     private val oldSessions = listOf(
@@ -72,6 +81,63 @@ class ParallelSyncTest {
     private suspend fun owner(url: String = "/work") = Injekt.get<GetMangaByUrlAndSourceId>().await(url, source)
 
     private suspend fun chapter() = Injekt.get<GetChaptersByMangaId>().awaitStrict(checkNotNull(owner()).id).single()
+
+    private suspend fun bookmarkChapter(number: Int = 1) =
+        checkNotNull(chapters.getChapterByUrlAndMangaId("$bookmarkUrl/$number", checkNotNull(owner(bookmarkUrl)).id))
+
+    private suspend fun markWhilePeerReads(restorer: MangaRestorer) {
+        restorer.restore(
+            BackupManga(
+                source,
+                bookmarkUrl,
+                "Bookmarks",
+                version = 1,
+                favoriteModifiedAt = 125,
+                chapters = listOf(
+                    BackupChapter("$bookmarkUrl/1", "One", version = 1),
+                    BackupChapter("$bookmarkUrl/2", "Two", version = 1),
+                ),
+            ),
+            emptyList(),
+        )
+        val id = bookmarkChapter().id
+        if (first) {
+            // More bookmark actions than page turns must not beat the other reader's progress.
+            for (mark in listOf(true, false, true)) chapters.update(ChapterUpdate(id, bookmark = mark))
+            check(bookmarkChapter().let { it.bookmark && it.bookmarkVersion == 3L && it.version == 1L })
+            chapters.update(ChapterUpdate(bookmarkChapter(2).id, bookmark = true))
+        } else {
+            chapters.update(ChapterUpdate(id, lastPageRead = 7))
+            check(bookmarkChapter().let { !it.bookmark && it.bookmarkVersion == 0L && it.version == 2L })
+        }
+    }
+
+    private suspend fun unmarkWhilePeerReads(): Boolean {
+        val row = bookmarkChapter()
+        check(row.bookmark && row.bookmarkVersion == 3L)
+        // An older test APK never turned to page 7. Future mixed pairs may both support the new field.
+        val legacyPeer = first && mixed && row.lastPageRead == 0L
+        if (!legacyPeer) check(row.lastPageRead == 7L && row.version == 2L)
+        if (!first || legacyPeer) chapters.update(ChapterUpdate(row.id, bookmark = false))
+        val untouched = bookmarkChapter(2)
+        check(untouched.bookmark && untouched.bookmarkVersion == 1L && untouched.version == 1L)
+        if (first) {
+            // Page turns on chapter one must not help the removal on chapter two win a legacy tie.
+            for (page in 8L..10L) chapters.update(ChapterUpdate(row.id, lastPageRead = page, read = page == 10L))
+            chapters.update(ChapterUpdate(untouched.id, bookmark = false))
+        }
+        return legacyPeer
+    }
+
+    private fun checkPublishedBookmarks(releases: List<BackupChapter>, legacyWriter: Boolean) {
+        val read = releases.single { it.url == "$bookmarkUrl/1" }
+        check(!read.bookmark && read.read && read.lastPageRead == 10L)
+        check(read.bookmarkVersion == if (legacyWriter) 0L else 4L)
+        // Legacy B reasserts its old true on tied progress. A must retain and republish the removal.
+        val untouched = releases.single { it.url == "$bookmarkUrl/2" }
+        check(!untouched.read && untouched.lastPageRead == 0L && untouched.version == 1L)
+        check(untouched.bookmark == legacyWriter && untouched.bookmarkVersion == if (legacyWriter) 0L else 2L)
+    }
 
     private fun barrier(name: String) {
         val request = Request.Builder().url("$base/barrier/$name/$role").build()
@@ -179,6 +245,7 @@ class ParallelSyncTest {
             }
             check(owner("/outside") == null && !chapter().read && !chapter().bookmark)
         }
+        markWhilePeerReads(restorer)
         barrier("seeded")
         race("removal", first)
 
@@ -215,6 +282,7 @@ class ParallelSyncTest {
             }
             check(owner()?.version == local.version + 1L && owner()?.ogDescription == "Revised")
         }
+        val legacyPeer = unmarkWhilePeerReads()
         barrier("readded")
         race("return", !first)
         if (!first) exchange()
@@ -224,6 +292,11 @@ class ParallelSyncTest {
         val stableOwner = checkNotNull(owner())
         check(stableOwner.ogDescription == "Revised")
         val stableChapter = chapter()
+        val stableBookmark = bookmarkChapter()
+        check(!stableBookmark.bookmark && stableBookmark.bookmarkVersion == 4L)
+        check(stableBookmark.read && stableBookmark.lastPageRead == 10L)
+        val stableRemoval = bookmarkChapter(2)
+        check(!stableRemoval.bookmark && stableRemoval.bookmarkVersion == 2L && stableRemoval.version == 1L)
         val historyOwner = checkNotNull(owner(historyUrl)).id
         val historyChapterId = Injekt.get<GetChaptersByMangaId>().awaitStrict(historyOwner).single().id
         checkLocalHistory(historyOwner, historyChapterId, oldSessions, 500)
@@ -233,17 +306,25 @@ class ParallelSyncTest {
         checkLocalHistory(historyOwner, historyChapterId, retained, 500)
         val elapsed = mutableListOf<Long>()
         for (i in 0 until 3) {
-            if (!first) barrier("repeat-$i")
+            if (first) {
+                val fromB = pull("shared/$role").backupManga.single { it.url == bookmarkUrl }
+                checkPublishedBookmarks(fromB.chapters, legacyPeer)
+            } else {
+                barrier("repeat-$i")
+            }
             val before = SystemClock.elapsedRealtime()
             exchange()
             elapsed += SystemClock.elapsedRealtime() - before
             check(owner() == stableOwner && chapter() == stableChapter)
+            check(bookmarkChapter() == stableBookmark && bookmarkChapter(2) == stableRemoval)
             checkLocalHistory(historyOwner, historyChapterId, retained, 500)
-            if (first && i == 0) {
-                // B is waiting for repeat-0, so it cannot have repaired an erroneous deletion by A.
-                checkSharedHistory(pull("shared/$role").backupManga, oldSessions, 500)
+            if (first) {
+                // B is still waiting, so this is exactly A's upload.
+                val shared = pull("shared/$role").backupManga
+                checkSharedHistory(shared, oldSessions, 500)
+                checkPublishedBookmarks(shared.single { it.url == bookmarkUrl }.chapters, legacyWriter = false)
+                barrier("repeat-$i")
             }
-            if (first) barrier("repeat-$i")
             barrier("measured-$i")
         }
         val localTime = System.currentTimeMillis().coerceAtLeast(clearedAt + 1L)
@@ -255,7 +336,7 @@ class ParallelSyncTest {
         val fresh = BackupReadingSession("after", newTime, 700)
         checkLocalHistory(historyOwner, historyChapterId, retained + fresh, 1_200)
         val peerSessions = if (first) oldSessions + fresh else listOf(fresh)
-        selectionMatrix(peerSessions)
+        selectionMatrix(peerSessions, legacyPeer)
         Log.i("R7A-check", "history reset PASS local_sessions=${retained.size + 1} peer_sessions=${peerSessions.size}")
         File(context.filesDir, "peer-result.txt").writeText("peer=$role masks=64 repeat_ms=${elapsed.joinToString(",")}\n")
     }
@@ -327,7 +408,7 @@ class ParallelSyncTest {
         check(row.readingSessions.sortedBy { it.endedAtMillis } == expected)
     }
 
-    private suspend fun selectionMatrix(peerSessions: List<BackupReadingSession>) {
+    private suspend fun selectionMatrix(peerSessions: List<BackupReadingSession>, legacyPeer: Boolean) {
         val categories = listOf(BackupCategory("Shelf-$role", order = 1, id = 7))
         CategoriesRestorer()(categories)
         MangaRestorer(true).restore(
@@ -360,6 +441,12 @@ class ParallelSyncTest {
                 checkSharedHistory(data.backupManga, peerSessions, 1_200)
             } else {
                 check(data.backupManga.single { it.url == historyUrl }.history.isEmpty())
+            }
+            val releases = data.backupManga.single { it.url == bookmarkUrl }.chapters
+            if (selected.chapters) {
+                checkPublishedBookmarks(releases, legacyPeer)
+            } else {
+                check(releases.isEmpty())
             }
             val row = data.backupManga.single { it.url == "/matrix-$peer" }
             check(data.backupManga.none { it.url == "/matrix-$role" })
