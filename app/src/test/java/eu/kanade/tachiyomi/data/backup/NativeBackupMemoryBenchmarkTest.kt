@@ -120,6 +120,12 @@ class NativeBackupMemoryBenchmarkTest {
             val positions = rows.sumOf { title -> title.chapters.count { it.lastPageRead > 0 } }
             assertEquals(largeTitles, positions)
             check(read in 1 until total && bookmarks in 1 until total)
+            // KMK -->
+            val removals = rows.sumOf { title -> title.chapters.count { !it.bookmark && it.bookmarkVersion == 2L } }
+            check(removals in 1 until total)
+            check(rows.all { title -> title.chapters.all { it.bookmark == (it.bookmarkVersion == 1L) } })
+            println("backup_large bookmark_additions=$bookmarks bookmark_removals=$removals")
+            // KMK <--
             val longestUrl = rows.maxOf { title -> title.chapters.maxOf { it.url.length } }
             check(longestUrl >= 200)
             println(
@@ -199,6 +205,13 @@ class NativeBackupMemoryBenchmarkTest {
                 scanlator = group,
                 read = n < active,
                 bookmark = (index + n) % 17 == 0,
+                // KMK -->
+                bookmarkVersion = when ((index + n) % 17) {
+                    0 -> 1L
+                    1 -> 2L
+                    else -> 0L
+                },
+                // KMK <--
                 lastPageRead = if (n == active) index % 79 + 1L else 0L,
                 chapterNumber = n.toFloat(),
                 sourceOrder = (count - n).toLong(),

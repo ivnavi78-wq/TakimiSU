@@ -27,13 +27,26 @@ internal object RestoreConflictPolicy {
         if (a > 0 && b > 0) minOf(a, b) else maxOf(a, b)
     // KMK <--
 
-    /** A newer version can explicitly remove a bookmark; equal versions preserve it. */
-    fun syncedBookmark(local: Boolean, localVersion: Long, incoming: Boolean, incomingVersion: Long): Boolean =
-        when {
-            localVersion > incomingVersion -> local
-            incomingVersion > localVersion -> incoming
+    // KMK -->
+    /** Only two legacy snapshots need to fall back to their shared reading and bookmark counter. */
+    fun syncedBookmark(
+        local: Boolean,
+        localVersion: Long,
+        incoming: Boolean,
+        incomingVersion: Long,
+        localBookmarkVersion: Long = 0L,
+        incomingBookmarkVersion: Long = 0L,
+    ): Boolean {
+        val legacy = localBookmarkVersion == 0L && incomingBookmarkVersion == 0L
+        val localRevision = if (legacy) localVersion else localBookmarkVersion
+        val incomingRevision = if (legacy) incomingVersion else incomingBookmarkVersion
+        return when {
+            localRevision > incomingRevision -> local
+            incomingRevision > localRevision -> incoming
             else -> local || incoming
         }
+    }
+    // KMK <--
 
     /** Keep the local library date unless an incoming favorite is a newer library event. */
     fun restoredDateAdded(
@@ -69,13 +82,30 @@ internal object RestoreConflictPolicy {
         }.distinct()
     }
 
-    /** A manual import is additive, not an instruction to reset current reading progress. */
+    // KMK -->
+    /** Manual import adds progress and bookmarks while keeping the local release identity. */
     fun mergeManualProgress(incoming: Chapter, local: Chapter): Chapter =
-        incoming.copy(
+        local.copy(
             read = incoming.read || local.read,
             bookmark = incoming.bookmark || local.bookmark,
+            bookmarkVersion = manualBookmarkVersion(incoming, local),
             lastPageRead = maxOf(incoming.lastPageRead, local.lastPageRead),
             version = maxOf(incoming.version, local.version),
             memo = if (local.version >= incoming.version) local.memo else incoming.memo,
+            sourceOrder = maxOf(incoming.sourceOrder, local.sourceOrder),
+            dateUpload = publicationDate(incoming.dateUpload, local.dateUpload),
         )
+
+    private fun manualBookmarkVersion(incoming: Chapter, local: Chapter): Long {
+        val latest = maxOf(local.bookmarkVersion, incoming.bookmarkVersion)
+        if (local.bookmark == incoming.bookmark) return latest
+        if (latest == 0L) return if (incoming.bookmark) 1L else 0L
+
+        // Re-adding a bookmark over a newer removal is a new choice. Replaying the import must keep it.
+        val marked = if (local.bookmark) local else incoming
+        if (marked.bookmarkVersion == latest) return latest
+        require(latest < Long.MAX_VALUE - 1L) { "Bookmark revision exhausted" }
+        return latest + 1L
+    }
+    // KMK <--
 }

@@ -64,11 +64,13 @@ class MangaBackupCreator(
                 val excludedScanlators = excluded_scanlatorsQueries.getBackupExcludedScanlatorsByMangaIds(ids).executeAsList()
                     .groupBy({ it.manga_id }, { it.scanlator })
                 val chapters = if (options.chapters) {
-                    chaptersQueries.getBackupChaptersByMangaIds(ids) { id, mangaId, url, name, scanlator, read, bookmark, lastPageRead, chapterNumber, sourceOrder, dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo ->
+                    // KMK -->
+                    chaptersQueries.getBackupChaptersByMangaIds(ids) { id, mangaId, url, name, scanlator, read, bookmark, lastPageRead, chapterNumber, sourceOrder, dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo, bookmarkVersion ->
                         mangaId to backupChapterMapper(
                             id, mangaId, url, name, scanlator, read, bookmark, lastPageRead, chapterNumber,
-                            sourceOrder, dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo,
+                            sourceOrder, dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo, bookmarkVersion,
                         )
+                        // KMK <--
                     }.executeAsList().groupBy({ it.first }, { it.second })
                 } else {
                     emptyMap()

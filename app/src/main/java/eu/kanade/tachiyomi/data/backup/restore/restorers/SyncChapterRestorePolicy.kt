@@ -23,12 +23,19 @@ internal object SyncChapterRestorePolicy {
     fun merge(incoming: Chapter, local: Chapter): Chapter {
         val winner = if (local.version > incoming.version) local else incoming
         val tied = local.version == incoming.version
-        return incoming.copy(
-            id = local.id,
+        return local.copy(
             name = winner.name,
             scanlator = winner.scanlator,
             chapterNumber = winner.chapterNumber,
-            bookmark = RestoreConflictPolicy.syncedBookmark(local.bookmark, local.version, incoming.bookmark, incoming.version),
+            bookmark = RestoreConflictPolicy.syncedBookmark(
+                local.bookmark,
+                local.version,
+                incoming.bookmark,
+                incoming.version,
+                local.bookmarkVersion,
+                incoming.bookmarkVersion,
+            ),
+            bookmarkVersion = maxOf(local.bookmarkVersion, incoming.bookmarkVersion),
             read = if (tied) incoming.read || local.read else winner.read,
             lastPageRead = if (tied) maxOf(incoming.lastPageRead, local.lastPageRead) else winner.lastPageRead,
             version = maxOf(incoming.version, local.version),

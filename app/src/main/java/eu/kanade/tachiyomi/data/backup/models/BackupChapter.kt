@@ -26,7 +26,14 @@ class BackupChapter(
     @ProtoNumber(11) var lastModifiedAt: Long = 0,
     @ProtoNumber(12) var version: Long = 0,
     @ProtoNumber(13) var memo: ByteArray = JsonObjectEmptyBytes,
+    // KMK --> Zero means the archive has no separate evidence of a bookmark edit.
+    @ProtoNumber(600) val bookmarkVersion: Long = 0L,
+    // KMK <--
 ) {
+    // KMK -->
+    fun hasValidBookmarkVersion(): Boolean = bookmarkVersion in 0L until Long.MAX_VALUE
+    // KMK <--
+
     fun toChapterImpl(): Chapter {
         return Chapter.create().copy(
             url = this@BackupChapter.url,
@@ -42,6 +49,9 @@ class BackupChapter(
             lastModifiedAt = this@BackupChapter.lastModifiedAt,
             version = this@BackupChapter.version,
             memo = MemoColumnAdapter.decode(this@BackupChapter.memo),
+            // KMK -->
+            bookmarkVersion = this@BackupChapter.bookmarkVersion,
+            // KMK <--
         )
     }
 }
@@ -63,6 +73,9 @@ val backupChapterMapper = {
         version: Long,
         _: Long,
         memo: JsonObject,
+        // KMK -->
+        bookmarkVersion: Long,
+    // KMK <--
     ->
     BackupChapter(
         url = url,
@@ -78,5 +91,8 @@ val backupChapterMapper = {
         lastModifiedAt = lastModifiedAt,
         version = version,
         memo = MemoColumnAdapter.encode(memo),
+        // KMK -->
+        bookmarkVersion = bookmarkVersion,
+        // KMK <--
     )
 }

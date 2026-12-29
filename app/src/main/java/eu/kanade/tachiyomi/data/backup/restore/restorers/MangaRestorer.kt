@@ -35,7 +35,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.ZonedDateTime
 import java.util.Date
-import kotlin.math.max
 
 class MangaRestorer(
     private var isSync: Boolean = false,
@@ -306,7 +305,12 @@ class MangaRestorer(
         if (backupChapters.isEmpty()) return
         val localChapters = getChaptersByMangaId.awaitStrict(manga.id, applyFilter = false)
         val localByUrl = localChapters.groupBy { it.url }
-        val incoming = backupChapters.map { it.toChapterImpl().copy(mangaId = manga.id) }
+        // KMK -->
+        val incoming = backupChapters.map {
+            require(it.hasValidBookmarkVersion()) { "Invalid bookmark revision" }
+            it.toChapterImpl().copy(mangaId = manga.id)
+        }
+        // KMK <--
         val incomingByUrl = incoming.groupBy { it.url }
         if (!isSync) {
             val duplicates = incomingByUrl.filterValues { it.size > 1 }
@@ -371,23 +375,18 @@ class MangaRestorer(
                 }
             }
         }
-        // KMK <--
 
+        // Compare the actual SQL result with the local row, including changes to the bookmark revision alone.
         val (existingChapters, newChapters) = matches
-            .mapNotNull { (chapter, dbChapter) ->
+            .mapNotNull { (chapter, local) ->
                 when {
-                    dbChapter == null -> chapter // New chapter
-                    chapter.forComparison() == dbChapter.forComparison() -> {
-                        if (chapter.version > dbChapter.version) {
-                            chapter.copy(id = dbChapter.id)
-                        } else {
-                            null // Same state; skip
-                        }
-                    }
-                    else -> updateChapterBasedOnSyncState(chapter, dbChapter) // Update existed chapter
+                    local == null -> chapter
+                    isSync -> SyncChapterRestorePolicy.merge(chapter, local).takeUnless { it == local }
+                    else -> RestoreConflictPolicy.mergeManualProgress(chapter, local).takeUnless { it == local }
                 }
             }
             .partition { it.id > 0 }
+        // KMK <--
 
         insertNewChapters(newChapters)
         updateExistingChapters(existingChapters)
@@ -404,36 +403,6 @@ class MangaRestorer(
         }
         // KMK <--
     }
-
-    private fun updateChapterBasedOnSyncState(chapter: Chapter, dbChapter: Chapter): Chapter {
-        return if (isSync) {
-            // KMK -->
-            SyncChapterRestorePolicy.merge(chapter, dbChapter)
-            // KMK <--
-        } else {
-            RestoreConflictPolicy.mergeManualProgress(chapter.copyFrom(dbChapter), dbChapter)
-                .copy(
-                    id = dbChapter.id,
-                    sourceOrder = max(chapter.sourceOrder, dbChapter.sourceOrder),
-                    // KMK -->
-                    dateUpload = RestoreConflictPolicy.publicationDate(chapter.dateUpload, dbChapter.dateUpload),
-                    // KMK <--
-                )
-        }
-    }
-
-    private fun Chapter.forComparison() =
-        this.copy(
-            id = 0L,
-            mangaId = 0L,
-            dateFetch = 0L,
-            // KMK -->
-            // dateUpload = 0L, some time source loses dateUpload so we overwrite with backup
-            // sourceOrder = 0L, although sourceOrder will be updated on refresh, we want to avoid order mixed up anyway
-            // KMK <--
-            lastModifiedAt = 0L,
-            version = 0L,
-        )
 
     private suspend fun insertNewChapters(chapters: List<Chapter>) {
         handler.await(true) {
@@ -452,6 +421,9 @@ class MangaRestorer(
                     chapter.dateUpload,
                     chapter.version,
                     chapter.memo,
+                    // KMK -->
+                    chapter.bookmarkVersion,
+                    // KMK <--
                 )
             }
         }
@@ -473,6 +445,7 @@ class MangaRestorer(
                         dateUpload = chapter.dateUpload,
                         version = chapter.version,
                         memo = chapter.memo,
+                        bookmarkVersion = chapter.bookmarkVersion,
                         chapterId = chapter.id,
                     )
                 } else {
@@ -492,6 +465,7 @@ class MangaRestorer(
                         version = chapter.version,
                         isSyncing = 1,
                         memo = chapter.memo.let(MemoColumnAdapter::encode),
+                        bookmarkVersion = chapter.bookmarkVersion,
                     )
                 }
                 // KMK <--

@@ -24,5 +24,8 @@ class ManualChapterRestorePolicyTest {
         assertFalse(ManualChapterRestorePolicy.sameRows(listOf(chapter, other), listOf(chapter, chapter)))
         assertFalse(ManualChapterRestorePolicy.sameRows(listOf(chapter, chapter), listOf(chapter)))
         assertFalse(ManualChapterRestorePolicy.sameRows(listOf(chapter), listOf(chapter.copy(lastPageRead = 3))))
+        // KMK -->
+        assertFalse(ManualChapterRestorePolicy.sameRows(listOf(chapter), listOf(chapter.copy(bookmarkVersion = 2L))))
+        // KMK <--
     }
 }
