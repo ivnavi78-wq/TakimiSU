@@ -35,6 +35,10 @@ class ChapterImpl : Chapter {
 
     override var version: Long = 0
 
+    // KMK -->
+    override var bookmarkVersion: Long = 0
+    // KMK <--
+
     override var memo: JsonObject = JsonObject.EMPTY
 
     override fun equals(other: Any?): Boolean {

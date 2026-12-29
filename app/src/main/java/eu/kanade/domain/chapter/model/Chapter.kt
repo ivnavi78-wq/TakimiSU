@@ -45,4 +45,8 @@ fun Chapter.toDbChapter(): DbChapter = ChapterImpl().also {
     // SY -->
     it.last_modified = lastModifiedAt
     // SY <--
+    // KMK -->
+    it.version = version
+    it.bookmarkVersion = bookmarkVersion
+    // KMK <--
 }
