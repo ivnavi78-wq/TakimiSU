@@ -1,5 +1,11 @@
 # TakimiSU — открытые задачи аудита
 
+## R2 · категории и трекеры · кандидат №228 · 29 декабря 2026 года
+
+[Проверки и ограничения](audit/acceptance-228.md) · [Build №146](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52478760455) · [Android №80](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52478760448) · [Остаток](audit/remaining.md)
+
+В SYNC-02 воспроизведено возвращение всей категории после переименования A в B или удаления A. Проверить устойчивую связь между определениями на разных установках при перестановке, конфликте имён и старой копии. Не объединять тёзок по совпадению локальных ID и не удалять тайтлы из библиотеки при изменении категории.
+
 ## R2 · закладки и прогресс глав · кандидат №226 · 29 декабря 2026 года
 
 [Проверки и ограничения](audit/acceptance-226.md) · [Build №144](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366157) · [Android №78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366027) · [Остаток](audit/remaining.md)

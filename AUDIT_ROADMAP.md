@@ -1,5 +1,11 @@
 # TakimiSU — дорожная карта разработки и полного аудита
 
+## R2 · категории и трекеры · кандидат №228 · 29 декабря 2026 года
+
+[Проверки и ограничения](audit/acceptance-228.md) · [Build №146](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52478760455) · [Android №80](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52478760448) · [Остаток](audit/remaining.md)
+
+Перенос отдельного тайтла, снятие последней категории и смена произведения получили независимые версии. Далее проверить перенос переименования и удаления целой категории, затем возврат старого снимка с отключёнными разделами. Остаются физические проверки очереди, ReManga и Радара.
+
 ## R2 · закладки и прогресс глав · кандидат №226 · 29 декабря 2026 года
 
 [Проверки и ограничения](audit/acceptance-226.md) · [Build №144](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366157) · [Android №78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366027) · [Остаток](audit/remaining.md)

@@ -1,5 +1,13 @@
 # TakimiSU — полезные upstream-идеи и решения о переносе
 
+## UP-016 · категории и перепривязка трекеров · 29 декабря 2026 года
+
+Частично применено · SYNC-02 · P1 · [Проверки №228](audit/acceptance-228.md).
+
+В [Mihon](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/MangaRestorer.kt) восстановление разрешает позиции категорий через определения архива. [Репозиторий Mihon](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/data/src/main/java/tachiyomi/data/backup/RestoreRepositoryImpl.kt) и [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/data/src/main/java/tachiyomi/data/backup/RestoreRepositoryImpl.kt) оставляют существующую запись трекера, продвигая прогресс при большем значении. В TakimiSU это правило применяется после сверки произведения.
+
+В [Komikku](https://github.com/komikku-app/komikku/blob/fe08057440d1cab4e400e3a1919cfbe7bbbd8cbb/app/src/main/java/eu/kanade/tachiyomi/data/sync/service/SyncService.kt) и [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY/blob/c66aa229944b015a28a0a8b92579be8c36178fe1/app/src/main/java/eu/kanade/tachiyomi/data/sync/service/SyncService.kt) при слиянии пересчитывают позиции по имени, на выбор тайтла влияет общая версия. Сохранили сопоставление по имени и старые поля 17 и 18. Для снятия связей потребовались отдельные версии. Числовой ID локальной категории нельзя использовать как общий ключ двух установок. Перенос переименования всей категории отложен до проверки общей идентичности.
+
 ## UP-015 · перенос закладки главы · 29 декабря 2026 года
 
 SYNC-02 · P1 · [сравнение и проверка №226](audit/acceptance-226.md). Для ручного восстановления сохранено объединение отметок, как в [Mihon](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/data/src/main/java/tachiyomi/data/backup/RestoreRepositoryImpl.kt). Его [BackupChapter](https://github.com/mihonapp/mihon/blob/f7f294511bd6ffaf67cd9bd4dec5f643888c8346/app/src/main/java/eu/kanade/tachiyomi/data/backup/models/BackupChapter.kt) хранит флаг 5, поле 12 оставлено незадействованным.

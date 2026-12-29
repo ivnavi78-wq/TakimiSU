@@ -14,9 +14,9 @@ Severity: **race** = only under a thread-timing window, **minor** = small user i
 
 In `SyncMergePolicy.mergeChapter`, a pre-226 client ignores the independent bookmark revision. Start with a shared bookmark, remove it on the new device without turning a page and sync through an older device. The old writer may publish the bookmark again at equal reading progress. The new device retains its explicit removal. Update both writers to preserve independent edits. The pinned Komikku and TachiyomiSY clients also use a shared chapter version. See [paired reproduction and limits](audit/acceptance-226.md).
 
-### Category removal and tracker unlink lack an explicit revision
+### Renaming or deleting a whole category can restore its old name from a peer
 
-In `SyncService.mergeMangaLists`, removing the last category link and unlinking a tracker produce empty lists just like omitting those sections from a snapshot. With equal versions a peer can restore both. A category move can also lose to two page turns. Portable deletion evidence must identify the affected relationship and survive disabled sections. Keep the same-media check in `TrackerRestorePolicy`. Upstream resolution is unverified. See SYNC-02 in [the open register](audit/remaining.md).
+In `SyncMergePolicy.mergeCategories`, create category A with a title, sync it, then rename A to B on one device. The other writer can bring back A alongside B. Deleting the whole category also removes its membership revisions via the foreign key. A peer that kept A can publish it again. Explicitly removing individual memberships is handled separately. Category row IDs are local and can coincide on independent installations. A portable category identity and explicit definition changes must be tested before propagating a whole-category deletion. The pinned Komikku and TachiyomiSY versions also map categories by name. See [reproduction](audit/acceptance-228.md).
 
 ### Some WebDAV providers acknowledge overlapping writes to the same revision
 

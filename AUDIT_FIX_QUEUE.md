@@ -1,5 +1,11 @@
 # TakimiSU targeted fix queue
 
+## R2 · категории и трекеры · кандидат №228 · 29 декабря 2026 года
+
+[Проверки и ограничения](audit/acceptance-228.md) · [Build №146](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52478760455) · [Android №80](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52478760448) · [Остаток](audit/remaining.md)
+
+Исправлено возвращение старой категории при перелистывании и отвязанного произведения после перепривязки. Когда у одного сервиса два разных активных произведения без явного снятия, обмен останавливается до устранения конфликта. Отдельно воспроизведён возврат самой полки после её удаления или переименования.
+
 ## R2 · закладки и прогресс глав · кандидат №226 · 29 декабря 2026 года
 
 [Проверки и ограничения](audit/acceptance-226.md) · [Build №144](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366157) · [Android №78](https://github.com/ivnavi78-wq/TakimiSU/actions/runs/52455366027) · [Остаток](audit/remaining.md)
