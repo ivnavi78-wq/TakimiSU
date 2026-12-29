@@ -12,7 +12,6 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
-import eu.kanade.tachiyomi.data.backup.restore.restorers.TrackerRestorePolicy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
@@ -179,25 +178,31 @@ abstract class SyncService(
 
         val localCategoriesMapByOrder = localCategories.associateBy { it.order }
         val remoteCategoriesMapByOrder = remoteCategories.associateBy { it.order }
-        val mergedCategoriesMapByName = mergedCategories.associateBy { it.name }
-
-        fun remapCategories(manga: BackupManga, original: Map<Long, BackupCategory>): List<Long> =
-            SyncMergePolicy.remapCategoryOrders(manga.categories, original, mergedCategoriesMapByName)
-
-        val syncCategories = exchangeSettings.categories
+        // KMK -->
+        val links = SyncLinkPolicy(mergedCategories)
+        fun BackupManga.remoteCopy() = copyForMerge().also { links.remap(it, this, remoteCategoriesMapByOrder) }
+        // KMK <--
         val mergedList = (localMangaMap.keys + remoteMangaMap.keys).map { key ->
             val local = localMangaMap[key]
             val remote = remoteMangaMap[key]
             when {
-                local == null -> requireNotNull(remote).copyForMerge().apply {
-                    categories = remapCategories(remote, remoteCategoriesMapByOrder)
+                local == null -> requireNotNull(remote).remoteCopy().apply {
                     // KMK -->
                     history = SyncMergePolicy.mergeHistory(remote.history, emptyList(), remote.chapters, mergedChapters = remote.chapters)
                     // KMK <--
                 }
                 remote == null -> local.copyForMerge().apply {
-                    categories = remapCategories(local, localCategoriesMapByOrder)
                     // KMK -->
+                    if (exchangeSettings.categories) {
+                        links.remap(this, local, localCategoriesMapByOrder)
+                    } else {
+                        categories = emptyList()
+                        categoryLinks = emptyList()
+                    }
+                    if (!exchangeSettings.tracking) {
+                        tracking = emptyList()
+                        trackLinks = emptyList()
+                    }
                     history = SyncMergePolicy.mergeHistory(local.history, emptyList(), local.chapters, mergedChapters = local.chapters)
                     // KMK <--
                 }
@@ -209,7 +214,7 @@ abstract class SyncService(
                     // Keep the entire cloud row intact and withhold it from local restore.
                     if (localTime > 0L && localTime == remoteTime && local.favorite != remote.favorite) {
                         favoriteConflicts.add(remote.source to remote.url)
-                        return@map remote.copyForMerge().apply { categories = remapCategories(remote, remoteCategoriesMapByOrder) }
+                        return@map remote.remoteCopy()
                     }
                     // KMK <--
                     val favoriteWinner = when {
@@ -227,26 +232,33 @@ abstract class SyncService(
                         } catch (e: SyncSnapshotPolicy.InvalidSnapshot) {
                             if (e.reason != "duplicate_chapter") throw e
                             chapterConflicts[remote.source to remote.url] = e.counts.getValue("duplicate_chapter_rows")
-                            return@map remote.copyForMerge().apply { categories = remapCategories(remote, remoteCategoriesMapByOrder) }
+                            return@map remote.remoteCopy()
                         }
                         history = SyncMergePolicy.mergeHistory(local.history, remote.history, local.chapters, remote.chapters, chapters, splitUrls)
                         // KMK <--
-                        // A tracker service ID alone does not identify the tracked media.
-                        val other = if (winner === local) remote else local
-                        tracking = TrackerRestorePolicy.mergeSnapshots(winner.tracking, other.tracking)
                         favorite = favoriteWinner.favorite
                         favoriteModifiedAt = favoriteWinner.favoriteModifiedAt
                         dateAdded = favoriteWinner.dateAdded
-                        categories = when {
-                            !syncCategories -> remapCategories(remote, remoteCategoriesMapByOrder)
-                            local.version == remote.version && localTime == remoteTime ->
-                                (
-                                    remapCategories(local, localCategoriesMapByOrder) +
-                                        remapCategories(remote, remoteCategoriesMapByOrder)
-                                    ).distinct()
-                            favoriteWinner === local -> remapCategories(local, localCategoriesMapByOrder)
-                            else -> remapCategories(remote, remoteCategoriesMapByOrder)
+                        // KMK -->
+                        if (exchangeSettings.tracking) {
+                            links.mergeTracks(this, winner, if (winner === local) remote else local)
+                        } else {
+                            tracking = remote.tracking
+                            trackLinks = remote.trackLinks
                         }
+                        if (exchangeSettings.categories) {
+                            links.mergeCategories(
+                                this,
+                                local,
+                                remote,
+                                localCategoriesMapByOrder,
+                                remoteCategoriesMapByOrder,
+                                legacyWinner = favoriteWinner.takeUnless { local.version == remote.version && localTime == remoteTime },
+                            )
+                        } else {
+                            links.remap(this, remote, remoteCategoriesMapByOrder)
+                        }
+                        // KMK <--
                     }
                 }
             }
@@ -356,5 +368,7 @@ private fun BackupManga.copyForMerge() = BackupManga(
     customModifiedAt = customModifiedAt,
     customCleared = customCleared,
     customEmptyGenre = customEmptyGenre,
+    categoryLinks = categoryLinks,
+    trackLinks = trackLinks,
     // KMK <--
 )

@@ -3,11 +3,14 @@ package eu.kanade.tachiyomi.data.sync.service
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCategoryLink
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.models.BackupTrackLink
+import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
@@ -37,6 +40,132 @@ class SyncServiceMergeTest {
 
         fun validateUpload(backup: Backup) = validateOutgoingBackup(backup)
     }
+
+    // KMK -->
+    @Test
+    fun `moves and unlinks survive a higher page version and reversed category orders in both directions`() {
+        val moved = Backup(
+            listOf(
+                manga(true, 2, 100, listOf(7)).apply {
+                    categoryLinks = listOf(BackupCategoryLink(8, 2, true), BackupCategoryLink(7, 1, false))
+                    trackLinks = listOf(BackupTrackLink(1, 123, 2, true))
+                },
+            ),
+            listOf(BackupCategory("A", 8), BackupCategory("B", 7)),
+        )
+        val reading = Backup(
+            listOf(
+                manga(true, 40, 100, listOf(7, 9)).apply {
+                    categoryLinks = listOf(BackupCategoryLink(7, 1, false))
+                    tracking = listOf(BackupTracking(1, 8, mediaId = 123, lastChapterRead = 40f), BackupTracking(2, 7, mediaId = 1))
+                    trackLinks = listOf(BackupTrackLink(1, 123, 1, false))
+                },
+            ),
+            listOf(BackupCategory("A", 7), BackupCategory("B", 8), BackupCategory("C", 9)),
+        )
+        for ((first, second) in listOf(moved to reading, reading to moved)) {
+            val result = service.merge(first, second).backup!!
+            val decoded = ProtoBuf.decodeFromByteArray(Backup.serializer(), ProtoBuf.encodeToByteArray(Backup.serializer(), result))
+            for (output in listOf(result, decoded, service.merge(reading, decoded).backup!!)) {
+                val entry = output.backupManga.single()
+                val shelves = output.backupCategories.associate { it.order to it.name }
+                categoryNames(output).toSet() shouldBe setOf("B", "C")
+                entry.categoryLinks.associate { shelves.getValue(it.order) to it.removed } shouldBe mapOf("A" to true, "B" to false)
+                entry.tracking.single().syncId shouldBe 2
+                entry.trackLinks shouldBe listOf(BackupTrackLink(1, 123, 2, true))
+                entry.version shouldBe 40L
+            }
+        }
+        reading.backupManga.single().tracking.size shouldBe 2
+        moved.backupManga.single().categoryLinks.first().order shouldBe 8L
+    }
+
+    @Test
+    fun `unversioned snapshots cannot undo a removal and a later explicit reconnect survives`() {
+        val cleared = manga(true, 1, 50).apply {
+            categoryLinks = listOf(BackupCategoryLink(1, 2, true))
+            trackLinks = listOf(BackupTrackLink(3, 6, 2, true))
+        }
+        val old = manga(true, 99, 50, listOf(1)).apply {
+            @Suppress("DEPRECATION")
+            tracking = listOf(BackupTracking(3, 8, mediaIdInt = 6))
+        }
+        for ((left, right) in listOf(old to cleared, cleared to old)) {
+            val row = mergedManga(left, right)
+            row.categories.isEmpty() shouldBe true
+            row.tracking.isEmpty() shouldBe true
+            row.categoryLinks.single() shouldBe BackupCategoryLink(0, 2, true)
+            row.trackLinks shouldBe cleared.trackLinks
+        }
+        for (revision in listOf(2L, 3L)) {
+            old.categoryLinks = listOf(BackupCategoryLink(1, revision, false))
+            old.trackLinks = listOf(BackupTrackLink(3, 6, revision, false))
+            for ((left, right) in listOf(old to cleared, cleared to old)) {
+                val row = mergedManga(left, right)
+                row.categories shouldBe listOf(0L)
+                row.tracking.single().getTrackImpl().remoteId shouldBe 6L
+                row.trackLinks shouldBe old.trackLinks
+            }
+        }
+        old.tracking = listOf(BackupTracking(3, 8, mediaId = 88))
+        old.trackLinks = emptyList()
+        val other = mergedManga(cleared, old)
+        other.tracking.single().mediaId shouldBe 88L
+        other.trackLinks.isEmpty() shouldBe true
+    }
+
+    @Test
+    fun `held and one sided entries retain correctly mapped removals`() {
+        val remote = manga(false, 3, 200).apply {
+            categoryLinks = listOf(BackupCategoryLink(1, 5, true))
+            trackLinks = listOf(BackupTrackLink(7, 8, 5, true))
+        }
+        for (local in listOf(emptyList(), listOf(manga(true, 3, 200)))) {
+            val output = service.merge(Backup(local, listOf(BackupCategory("Other", 1))), Backup(listOf(remote), categories)).backup!!
+            val entry = output.backupManga.single()
+            entry.categoryLinks.single().let { link ->
+                output.backupCategories.single { it.order == link.order }.name shouldBe "Reading"
+                link.removed shouldBe true
+            }
+            entry.trackLinks shouldBe remote.trackLinks
+        }
+    }
+
+    @Test
+    fun `reject malformed or contradictory edits before first upload and merge`() {
+        val category = BackupCategoryLink(1, 1, true)
+        val track = BackupTrackLink(7, 8, 1, true)
+        val bad = listOf(
+            listOf(category, category),
+            listOf(category.copy(order = 3)),
+            listOf(category.copy(order = -1)),
+            listOf(category.copy(revision = -1)),
+            listOf(category.copy(removed = false)),
+        ).map { edits -> manga(true, 1, 0).apply { categoryLinks = edits } } + listOf(
+            listOf(track, track),
+            listOf(track.copy(mediaId = 0)),
+            listOf(track.copy(syncId = Long.MAX_VALUE)),
+            listOf(track.copy(revision = Long.MAX_VALUE)),
+            listOf(track.copy(revision = 0)),
+            listOf(track.copy(removed = false)),
+        ).map { edits -> manga(true, 1, 0).apply { trackLinks = edits } } + listOf(
+            manga(true, 1, 0, listOf(1)).apply { categoryLinks = listOf(category) },
+            manga(true, 1, 0).apply {
+                tracking = listOf(BackupTracking(7, 1, mediaId = 9))
+                trackLinks = listOf(track.copy(removed = false))
+            },
+            manga(true, 1, 0).apply {
+                tracking = listOf(BackupTracking(7, 1, mediaId = 8))
+                trackLinks = listOf(track)
+            },
+        )
+        for (entry in bad) {
+            val backup = Backup(listOf(entry), categories)
+            assertThrows(SyncSnapshotPolicy.InvalidSnapshot::class.java) { service.validateUpload(backup) }
+            assertThrows(SyncSnapshotPolicy.InvalidSnapshot::class.java) { service.merge(Backup(emptyList()), backup) }
+        }
+    }
+    // KMK <--
 
     @Test
     fun `first upload refuses connection secrets and local identity preferences`() {

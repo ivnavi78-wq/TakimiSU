@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync.service
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupLinkPolicy
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CustomMetadataPolicy
@@ -46,6 +47,7 @@ internal object SyncSnapshotPolicy {
             validateCondition(CustomMetadataPolicy.valid(manga), "custom_revision")
             validateCondition(manga.chapters.all { it.hasValidBookmarkVersion() }, "bookmark_version")
             TrackerRestorePolicy.validate(manga.tracking)
+            validateCondition(BackupLinkPolicy.validTracks(manga), "tracker_link_revision")
             // An old and a new reader must not resolve the same tracker row to different titles.
             @Suppress("DEPRECATION")
             validateCondition(
@@ -112,6 +114,9 @@ internal object SyncSnapshotPolicy {
             "ambiguous_category",
         )
         val categoryOrders = backup.backupCategories.map { it.order }.toHashSet()
+        // KMK -->
+        validateCondition(backup.backupManga.all { BackupLinkPolicy.validCategories(it, categoryOrders::contains) }, "category_link_revision")
+        // KMK <--
         validateCondition(backup.backupManga.all { manga -> manga.categories.all { it == -1L || it in categoryOrders } }, "unresolved_category")
         validateCondition(
             backup.backupExtensionStores.groupBy { it.indexUrl }.values.all { copies ->
